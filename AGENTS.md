@@ -69,6 +69,9 @@ that instruction wins over the general rules below.
 
 ## 4. The look: "PlayStation 1 or better"
 
+**Target (maintainer): PS1 is the floor, PlayStation 2 is the goal.** The Pi holds 60 fps at about 8 ms with the current
+games, so spend the headroom: rounder meshes, richer textures, smoother lighting, atmosphere, soft shadows, particles.
+
 Every game must look like a PS1-era 3D game (think Spyro, Crash, Klonoa, Rayman 3D) **or better**. Flat coloured
 discs and rectangles drawn with 2D primitives are not acceptable as the main content.
 
