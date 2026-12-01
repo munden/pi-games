@@ -1,0 +1,5 @@
+# Poses the launcher icon (make icon GAME=rail-rush): SMASH mode, skip two story pictures and the area card, first stop of the harbour.
+tap 20 0 700 400
+tap 45 0 480 270
+tap 68 0 480 270
+tap 94 0 480 270
