@@ -24,10 +24,11 @@ static int chosen = -1, chosen_t, idle_ticks;
 static float slide;                    /* page transition 0..1 */
 static int slide_dir;
 static Spark sparks[MAX_SPARKS];
-static int hold_wifi, hold_setup;       /* grown-up tags at the bottom: hold 1.5 s */
+static int hold_wifi, hold_setup, hold_update;       /* grown-up tags at the bottom: hold 1.5 s */
 #define TAG_Y 520.0f
-#define TAG_WIFI_X 395.0f
-#define TAG_SETUP_X 565.0f
+#define TAG_WIFI_X 310.0f
+#define TAG_SETUP_X 480.0f
+#define TAG_UPDATE_X 650.0f
 #define HOLD_TICKS 90
 extern const PG_Game wifi_game;
 
@@ -150,16 +151,18 @@ static void update(void)
         if (!hit) { burst(w.x, w.y, 8); pg_sfx_chime(pg_rand_int(0, 9), 0.5f); }
     }
     idle_ticks = any ? 0 : idle_ticks + 1;
-    bool on_wifi = false, on_setup = false;
+    bool on_wifi = false, on_setup = false, on_update = false;
     for (int i = 0; i < PG_MAX_TOUCH; i++) {
         if (t[i].state != PG_TOUCH_HELD) continue;
         if (fabsf(t[i].x - TAG_WIFI_X) < 75 && fabsf(t[i].y - TAG_Y) < 22) on_wifi = true;
         if (fabsf(t[i].x - TAG_SETUP_X) < 75 && fabsf(t[i].y - TAG_Y) < 22) on_setup = true;
+        if (fabsf(t[i].x - TAG_UPDATE_X) < 75 && fabsf(t[i].y - TAG_Y) < 22) on_update = true;
     }
     hold_wifi = on_wifi ? hold_wifi + 1 : 0;
     hold_setup = on_setup ? hold_setup + 1 : 0;
-    if (chosen < 0 && (hold_wifi >= HOLD_TICKS || hold_setup >= HOLD_TICKS)) {
-        printf("%s\n", hold_wifi >= HOLD_TICKS ? "@wifi" : "@setup");
+    hold_update = on_update ? hold_update + 1 : 0;
+    if (chosen < 0 && (hold_wifi >= HOLD_TICKS || hold_setup >= HOLD_TICKS || hold_update >= HOLD_TICKS)) {
+        printf("%s\n", hold_wifi >= HOLD_TICKS ? "@wifi" : hold_setup >= HOLD_TICKS ? "@setup" : "@update");
         fflush(stdout);
         pg_quit();
     }
@@ -232,10 +235,10 @@ static void render(SDL_Renderer *r)
     }
     pg3d_end(r);
     /* grown-up tags: small, text, and they need a 1.5 s hold, so a child's taps do nothing */
-    const float tx[2] = { TAG_WIFI_X, TAG_SETUP_X };
-    const char *tl[2] = { "WI-FI", "SCREEN" };
-    const int th[2] = { hold_wifi, hold_setup };
-    for (int k = 0; k < 2; k++) {
+    const float tx[3] = { TAG_WIFI_X, TAG_SETUP_X, TAG_UPDATE_X };
+    const char *tl[3] = { "WI-FI", "SCREEN", "UPDATE" };
+    const int th[3] = { hold_wifi, hold_setup, hold_update };
+    for (int k = 0; k < 3; k++) {
         pg_rect(r, tx[k], TAG_Y, 140, 30, 0, pg_rgba(30, 36, 70, 150));
         if (th[k] > 0) pg_rect(r, tx[k] - 70 + 70.0f * (float)th[k] / HOLD_TICKS, TAG_Y, 140.0f * (float)th[k] / HOLD_TICKS, 30, 0, pg_rgba(90, 200, 130, 200));
         pg_text(r, tx[k] - (float)pg_text_width_px(tl[k], 2) * 0.5f, TAG_Y - 7, 2, pg_rgb(235, 240, 255), "%s", tl[k]);
@@ -248,8 +251,32 @@ static void shutdown(void)
 }
 
 static const PG_Game game = { "menu", "Games", init, update, render, shutdown };
+/* A plain message screen shown while tools/pg works (updating, building). Text from $PG_MENU_MSG, lines split by '|'. */
+static char msg_buf[256];
+static int msg_init(SDL_Renderer *r) { (void)r; const char *m = getenv("PG_MENU_MSG"); snprintf(msg_buf, sizeof msg_buf, "%.250s", m ? m : "PLEASE WAIT"); return 0; }
+static void msg_update(void) {}
+static void msg_render(SDL_Renderer *r)
+{
+    SDL_SetRenderDrawColor(r, 18, 22, 48, 255);
+    SDL_RenderClear(r);
+    char tmp[256]; snprintf(tmp, sizeof tmp, "%s", msg_buf);
+    float y = 210;
+    for (char *line = tmp; line; ) {
+        char *bar = strchr(line, '|');
+        if (bar) *bar = 0;
+        pg_text(r, (PG_W - (float)pg_text_width_px(line, 3)) * 0.5f, y, 3, pg_rgb(235, 240, 255), "%s", line);
+        y += 36; line = bar ? bar + 1 : NULL;
+    }
+    for (int k = 0; k < 5; k++) {                          /* moving dots: the screen is alive while the Pi builds */
+        float a = 0.35f + 0.65f * (0.5f + 0.5f * sinf(pg_time() * 4.0f - (float)k * 0.9f));
+        pg_disc(r, 400.0f + 40.0f * (float)k, y + 30, 9, pg_rgba(120, 200, 150, (uint8_t)(a * 255.0f)));
+    }
+}
+static const PG_Game msg_game = { "menu-msg", "Please wait", msg_init, msg_update, msg_render, NULL };
+
 int main(int argc, char **argv)
 {
     const char *mode = getenv("PG_MENU_MODE");
+    if (mode && !strcmp(mode, "msg")) return pg_run(&msg_game, argc, argv);
     return pg_run(mode && !strcmp(mode, "wifi") ? &wifi_game : &game, argc, argv);
 }

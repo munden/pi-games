@@ -10,6 +10,7 @@
 #   pg installed                  what is installed
 #   pg setup                      fit the picture to the screen and calibrate touch (for the grown-up)
 #   pg autostart on|off           start the menu automatically at boot (systemd)
+#   pg update                     pull the latest games from the repository and rebuild (also in the menu: hold UPDATE)
 #   pg wifi                       on-screen Wi-Fi setup (network list + keyboard); also in the menu: hold WI-FI
 #   pg menu                       on-screen touch menu: tap a game to play, parent exit returns to the menu
 #   pg run ID [game options]      run an installed game (cwd = its install directory)
@@ -229,6 +230,20 @@ UNIT
     esac
 }
 
+# Update from the repository: fast-forward pull, rebuild, and show a message screen while the Pi works.
+cmd_update() {
+    log=$PG_HOME/update.log; mkdir -p "$PG_HOME"
+    PG_MENU_MODE=msg PG_MENU_MSG="UPDATING THE GAMES|THIS CAN TAKE A FEW MINUTES" "$BUILD/apps/menu/menu" >/dev/null 2>&1 &
+    mpid=$!
+    ok=1
+    { git -C "$ROOT" pull --ff-only && make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} sdk tools games apps; } >"$log" 2>&1 || ok=0
+    if [ "$ok" = 1 ] && [ "$BUILD" != "$ROOT/build" ]; then make -C "$ROOT" --no-print-directory ${PG_MAKE_ARGS:-} >>"$log" 2>&1 || ok=0; fi
+    kill "$mpid" 2>/dev/null; wait "$mpid" 2>/dev/null || true
+    if [ "$ok" = 1 ]; then m="UPDATED"; else m="UPDATE FAILED|THE OLD GAMES ARE STILL HERE|DETAILS: $log"; fi
+    PG_MENU_MODE=msg PG_MENU_MSG="$m" "$BUILD/apps/menu/menu" --frames 240 >/dev/null 2>&1 || true
+    return 0
+}
+
 # On-screen touch menu: pick a game, play it, come back to the menu. A parent leaving a game lands in the menu again;
 # leaving the menu itself the same way ends the loop. Shows installed games, else the games built in the repo (plain "make").
 cmd_menu() {
@@ -255,6 +270,7 @@ cmd_menu() {
         case $id in
             @wifi)  cmd_wifi; continue;;
             @setup) "$menu" --setup || true; continue;;
+            @update) cmd_update; rm -f "$list"; exec "$self" menu;;       # restart with the new script and menu
         esac
         if [ "$mode" = installed ]; then ( cd "$INSTALLED/$id" && "./$id" ) || true
         else "$ROOT/build/games/$id/$id" || true; fi
@@ -274,11 +290,12 @@ case $cmd in
     run)           cmd_run "$@";;
     menu)          cmd_menu;;
     wifi)          cmd_wifi;;
+    update)        make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} apps >/dev/null; cmd_update;;
     autostart)     cmd_autostart "$@";;
     setup)         make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} apps >/dev/null && exec "$BUILD/apps/menu/menu" --setup;;
     catalog)       cat_ catalog;;
     validate)      cat_ validate "$@";;
     env)           echo "repo:      $ROOT"; echo "home:      $PG_HOME"; echo "installed: $INSTALLED"; echo "build:     $BUILD";;
-    help|-h|--help) sed -n '2,21p' "$self" | sed 's/^# \{0,1\}//';;
+    help|-h|--help) sed -n '2,22p' "$self" | sed 's/^# \{0,1\}//';;
     *)             die "unknown command '$cmd' (try: pg help)";;
 esac
