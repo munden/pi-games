@@ -422,6 +422,94 @@ static void evdev_inject(int kind, int64_t id, float nx, float ny)
     else touch_up(fid, nx, ny, true);
 }
 
+/* ============================================================ game controllers */
+/* PS5 / Xbox (any SDL game controller, USB or Bluetooth). Each controller drives an on-screen pointer that acts as one
+ * finger, so every touch game works unchanged: left stick or d-pad moves it, A / Cross (or either trigger) presses.
+ * Hold START + BACK/SHARE for 2 s to leave the game (the controller's version of the parent gate). */
+#define MAX_PADS 4
+#define PAD_FINGER ((int64_t)9000000)
+typedef struct { SDL_GameController *gc; SDL_JoystickID id; float x, y; bool down; int idle, quit_hold; } Pad;
+static Pad pads[MAX_PADS];
+
+static void pad_add(int device_index)
+{
+    if (!SDL_IsGameController(device_index)) return;
+    for (int i = 0; i < MAX_PADS; i++) {
+        if (pads[i].gc) continue;
+        SDL_GameController *gc = SDL_GameControllerOpen(device_index);
+        if (!gc) return;
+        pads[i] = (Pad){ gc, SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(gc)), PG_W * 0.5f, PG_H * 0.5f, false, 100000, 0 };
+        pg_log("controller %d connected: %s", i, SDL_GameControllerName(gc) ? SDL_GameControllerName(gc) : "?");
+        return;
+    }
+}
+
+static void pad_finger(int i, int kind)
+{
+    float nx = (G.dest.x + pads[i].x * G.dest.w / (float)PG_W) / (float)G.out_w;
+    float ny = (G.dest.y + pads[i].y * G.dest.h / (float)PG_H) / (float)G.out_h;
+    if (kind == 0) touch_down(PAD_FINGER + i, nx, ny, false);
+    else if (kind == 1) touch_move(PAD_FINGER + i, nx, ny, false);
+    else touch_up(PAD_FINGER + i, nx, ny, false);
+}
+
+static void pad_remove(SDL_JoystickID id)
+{
+    for (int i = 0; i < MAX_PADS; i++)
+        if (pads[i].gc && pads[i].id == id) {
+            if (pads[i].down) pad_finger(i, 2);
+            SDL_GameControllerClose(pads[i].gc);
+            memset(&pads[i], 0, sizeof pads[i]);
+            pg_log("controller %d disconnected", i);
+        }
+}
+
+/* once per tick */
+static void pads_tick(void)
+{
+    for (int i = 0; i < MAX_PADS; i++) {
+        Pad *p = &pads[i];
+        if (!p->gc) continue;
+        float ax = (float)SDL_GameControllerGetAxis(p->gc, SDL_CONTROLLER_AXIS_LEFTX) / 32767.0f;
+        float ay = (float)SDL_GameControllerGetAxis(p->gc, SDL_CONTROLLER_AXIS_LEFTY) / 32767.0f;
+        float m = sqrtf(ax * ax + ay * ay);
+        if (m < 0.18f) ax = ay = 0;
+        else { float k = (m - 0.18f) / 0.82f; k = k > 1 ? 1 : k; ax = ax / m * k * k; ay = ay / m * k * k; }     /* fine near the centre, fast at the edge */
+        if (SDL_GameControllerGetButton(p->gc, SDL_CONTROLLER_BUTTON_DPAD_LEFT))  ax = -0.45f;
+        if (SDL_GameControllerGetButton(p->gc, SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) ax = 0.45f;
+        if (SDL_GameControllerGetButton(p->gc, SDL_CONTROLLER_BUTTON_DPAD_UP))    ay = -0.45f;
+        if (SDL_GameControllerGetButton(p->gc, SDL_CONTROLLER_BUTTON_DPAD_DOWN))  ay = 0.45f;
+        bool moved = ax != 0 || ay != 0;
+        p->x += ax * 780.0f * PG_DT; p->y += ay * 780.0f * PG_DT;
+        p->x = p->x < 0 ? 0 : p->x > PG_W - 1 ? PG_W - 1 : p->x;
+        p->y = p->y < 0 ? 0 : p->y > PG_H - 1 ? PG_H - 1 : p->y;
+        bool press = SDL_GameControllerGetButton(p->gc, SDL_CONTROLLER_BUTTON_A)
+                  || SDL_GameControllerGetAxis(p->gc, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 12000
+                  || SDL_GameControllerGetAxis(p->gc, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 12000;
+        if (press && !p->down) { p->down = true; pad_finger(i, 0); }
+        else if (!press && p->down) { p->down = false; pad_finger(i, 2); }
+        else if (p->down && moved) pad_finger(i, 1);
+        p->idle = (moved || press) ? 0 : p->idle + 1;
+        bool leave = SDL_GameControllerGetButton(p->gc, SDL_CONTROLLER_BUTTON_START) && SDL_GameControllerGetButton(p->gc, SDL_CONTROLLER_BUTTON_BACK);
+        p->quit_hold = leave ? p->quit_hold + 1 : 0;
+        if (p->quit_hold >= GATE_TICKS) { pg_log("controller exit: leaving"); G.quit = true; }
+    }
+}
+
+static void pads_draw(SDL_Renderer *r)
+{
+    static const uint32_t col[MAX_PADS] = { 0x4DD2FF, 0xFF7AB0, 0xFFD24D, 0x7DFF8A };
+    for (int i = 0; i < MAX_PADS; i++) {
+        const Pad *p = &pads[i];
+        if (!p->gc || p->idle > 60 * 6) continue;                 /* the pointer hides after 6 s without input */
+        PG_Color c = pg_hex(col[i]);
+        pg_ring(r, p->x, p->y, p->down ? 13.0f : 18.0f, 5, pg_rgba(20, 24, 40, 200));
+        pg_ring(r, p->x, p->y, p->down ? 13.0f : 18.0f, 3, c);
+        pg_disc(r, p->x, p->y, 3.5f, c);
+        if (p->quit_hold > 20) pg_ring(r, p->x, p->y, 22.0f + 30.0f * (float)p->quit_hold / GATE_TICKS, 4, pg_rgba(255, 255, 255, 170));
+    }
+}
+
 static void pump_events(void)
 {
     if (G.evdev) {
@@ -432,6 +520,8 @@ static void pump_events(void)
     while (SDL_PollEvent(&ev)) {
         switch (ev.type) {
         case SDL_QUIT: G.quit = true; break;
+        case SDL_CONTROLLERDEVICEADDED:   pad_add(ev.cdevice.which); break;
+        case SDL_CONTROLLERDEVICEREMOVED: pad_remove(ev.cdevice.which); break;
         case SDL_KEYDOWN:
             if (ev.key.keysym.sym == SDLK_ESCAPE) G.quit = true;
             break;
@@ -844,6 +934,7 @@ static bool init_video(const char *title)
     SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) { pg_log("SDL_Init failed: %s", SDL_GetError()); return false; }
+    if (!G.headless && SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) pg_log("no game controller support (%s)", SDL_GetError());
     const char *drv = SDL_GetCurrentVideoDriver();
     G.kms = drv && !strcmp(drv, "kmsdrm");
     const char *mt = getenv("PG_MOUSE_TOUCH");
@@ -885,6 +976,7 @@ static void tick_once(const PG_Game *g)
 {
     script_apply(G.tick);
     touch_tick_begin();
+    pads_tick();
     gate_update();
     double t0 = now_s();
     g->update();
@@ -903,6 +995,7 @@ static void render_frame(const PG_Game *g)
     g->render(G.ren);
     SDL_SetRenderTarget(G.ren, G.canvas);
     gate_draw(G.ren);
+    pads_draw(G.ren);
     if (G.show_fps && !G.headless) pg_text(G.ren, 8, PG_H - 18, 2, pg_rgb(255, 255, 0), "%.1f MS", G.frame_ms);
     double upd_ms = G.work_acc_ms;
     double work = G.work_acc_ms + (now_s() - t0) * 1000.0;

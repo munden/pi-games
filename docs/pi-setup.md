@@ -88,3 +88,14 @@ If no Wi-Fi network is saved when the menu starts, it opens a Wi-Fi screen first
 on the on-screen keyboard, press JOIN (or SKIP). Later, hold **both bottom corners** of the menu for 1.5 s: three hidden buttons appear for 10 s
 (**WI-FI**, **SCREEN** for the screen-fit and touch setup, **UPDATE** to pull and rebuild); tap one. Connecting uses `nmcli` (with
 `sudo -n` when available). Not yet verified on the device.
+
+## 7. Game controllers (PS5, Xbox) over Bluetooth
+
+The Zero 2 W has Bluetooth 4.2. In the menu, hold both bottom corners, tap **GAMEPAD**, and put the controller in pairing
+mode (PS5: hold Create + PS until the light bar flashes; Xbox: hold the pair button until the logo flashes quickly).
+Or from SSH: `tools/pg gamepad`. A paired controller reconnects by itself when you press its PS / Xbox button.
+
+In every game and the menu a controller drives an on-screen pointer that acts as one finger: left stick or d-pad moves
+it, A / Cross or either trigger presses, START + BACK/SHARE held for 2 s leaves the game. Up to four controllers.
+Wired USB controllers work the same way with no pairing. Not yet verified with real controllers; Xbox pads over
+Bluetooth are known to need current controller firmware on Linux.

@@ -28,9 +28,10 @@ static int corner_hold, reveal;         /* grown-up tags: hidden until both bott
 #define REVEAL_TICKS 600
 #define CORNER 96.0f       /* grown-up tags at the bottom: hold 1.5 s */
 #define TAG_Y 520.0f
-#define TAG_WIFI_X 310.0f
-#define TAG_SETUP_X 480.0f
-#define TAG_UPDATE_X 650.0f
+#define TAG_WIFI_X 225.0f
+#define TAG_SETUP_X 395.0f
+#define TAG_UPDATE_X 565.0f
+#define TAG_PAD_X 735.0f
 #define HOLD_TICKS 90
 extern const PG_Game wifi_game;
 
@@ -165,6 +166,7 @@ static void update(void)
             if (fabsf(t[i].x - TAG_WIFI_X) < 80) pick = "@wifi";
             else if (fabsf(t[i].x - TAG_SETUP_X) < 80) pick = "@setup";
             else if (fabsf(t[i].x - TAG_UPDATE_X) < 80) pick = "@update";
+            else if (fabsf(t[i].x - TAG_PAD_X) < 80) pick = "@pad";
         }
     }
     corner_hold = (bl && br) ? corner_hold + 1 : 0;
@@ -250,9 +252,9 @@ static void render(SDL_Renderer *r)
         pg_ring(r, PG_W - 44, PG_H - 44, 12 + 26 * k, 5, pg_rgba(255, 255, 255, 170));
     }
     if (reveal > 0) {
-        const float tx[3] = { TAG_WIFI_X, TAG_SETUP_X, TAG_UPDATE_X };
-        const char *tl[3] = { "WI-FI", "SCREEN", "UPDATE" };
-        for (int k = 0; k < 3; k++) {
+        const float tx[4] = { TAG_WIFI_X, TAG_SETUP_X, TAG_UPDATE_X, TAG_PAD_X };
+        const char *tl[4] = { "WI-FI", "SCREEN", "UPDATE", "GAMEPAD" };
+        for (int k = 0; k < 4; k++) {
             pg_rect(r, tx[k], TAG_Y - 4, 150, 44, 0, pg_rgba(30, 36, 70, 225));
             pg_text(r, tx[k] - (float)pg_text_width_px(tl[k], 3) * 0.5f, TAG_Y - 14, 3, pg_rgb(235, 240, 255), "%s", tl[k]);
         }

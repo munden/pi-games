@@ -11,6 +11,7 @@
 #   pg setup                      fit the picture to the screen and calibrate touch (for the grown-up)
 #   pg autostart on|off           start the menu automatically at boot (systemd)
 #   pg update                     pull the latest games from the repository and rebuild (also in the menu: hold UPDATE)
+#   pg gamepad                    pair a Bluetooth PS5 / Xbox controller (also in the menu's hidden buttons)
 #   pg wifi                       on-screen Wi-Fi setup (network list + keyboard); also in the menu: hold WI-FI
 #   pg menu                       on-screen touch menu: tap a game to play, parent exit returns to the menu
 #   pg run ID [game options]      run an installed game (cwd = its install directory)
@@ -250,6 +251,32 @@ cmd_update() {
     return 0
 }
 
+# Pair Bluetooth game controllers (PS5 DualSense, Xbox). Scans for 20 s and pairs every controller it finds.
+cmd_pad() {
+    command -v bluetoothctl >/dev/null 2>&1 || { PG_MENU_MODE=msg PG_MENU_MSG="BLUETOOTH TOOLS ARE NOT INSTALLED|RUN: SUDO APT INSTALL BLUEZ" "$BUILD/apps/menu/menu" --frames 360 >/dev/null 2>&1; return 0; }
+    log=$PG_HOME/bluetooth.log; mkdir -p "$PG_HOME"; : > "$log"
+    PG_MENU_MODE=msg PG_MENU_LOG="$log" PG_MENU_MSG="PAIRING A CONTROLLER|PS5: HOLD CREATE + PS UNTIL THE LIGHT FLASHES|XBOX: HOLD THE PAIR BUTTON UNTIL THE LOGO FLASHES" "$BUILD/apps/menu/menu" >/dev/null 2>&1 &
+    mpid=$!
+    n=0
+    {
+        echo "== SEARCHING FOR 20 SECONDS"
+        sudo -n rfkill unblock bluetooth 2>/dev/null || true
+        bluetoothctl power on
+        bluetoothctl --timeout 20 scan on >/dev/null 2>&1
+        echo "== PAIRING"
+        bluetoothctl devices | grep -iE 'controller|dualsense|xbox|gamepad' | while read -r _ mac name; do
+            echo "found $name"
+            bluetoothctl pair "$mac"; bluetoothctl trust "$mac"; bluetoothctl connect "$mac"
+        done
+        echo "== DONE"
+    } >>"$log" 2>&1
+    n=$(grep -c 'Connection successful' "$log" || true)
+    kill "$mpid" 2>/dev/null; wait "$mpid" 2>/dev/null || true
+    if [ "${n:-0}" -gt 0 ]; then m="CONTROLLER CONNECTED|LEFT STICK MOVES THE POINTER, A OR CROSS PRESSES|START + SHARE FOR 2 SECONDS LEAVES A GAME"
+    else m="NO CONTROLLER CONNECTED|PUT IT IN PAIRING MODE AND TRY AGAIN|DETAILS: $log"; fi
+    PG_MENU_MODE=msg PG_MENU_MSG="$m" "$BUILD/apps/menu/menu" --frames 420 >/dev/null 2>&1 || true
+}
+
 # On-screen touch menu: pick a game, play it, come back to the menu. A parent leaving a game lands in the menu again;
 # leaving the menu itself the same way ends the loop. Shows installed games, else the games built in the repo (plain "make").
 # Where a game built from the repo lives: "make" builds into build/, "pg update" into $BUILD. Take the newer one.
@@ -284,6 +311,7 @@ cmd_menu() {
         case $id in
             @wifi)  cmd_wifi; continue;;
             @setup) "$menu" --setup || true; continue;;
+            @pad)   cmd_pad; continue;;
             @update) cmd_update; rm -f "$list"; exec "$self" menu;;       # restart with the new script and menu
         esac
         if [ "$mode" = installed ]; then ( cd "$INSTALLED/$id" && "./$id" ) || true
@@ -304,12 +332,13 @@ case $cmd in
     run)           cmd_run "$@";;
     menu)          cmd_menu;;
     wifi)          cmd_wifi;;
+    gamepad)       make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} apps >/dev/null; cmd_pad;;
     update)        make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} apps >/dev/null; cmd_update;;
     autostart)     cmd_autostart "$@";;
     setup)         make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} apps >/dev/null && exec "$BUILD/apps/menu/menu" --setup;;
     catalog)       cat_ catalog;;
     validate)      cat_ validate "$@";;
     env)           echo "repo:      $ROOT"; echo "home:      $PG_HOME"; echo "installed: $INSTALLED"; echo "build:     $BUILD";;
-    help|-h|--help) sed -n '2,22p' "$self" | sed 's/^# \{0,1\}//';;
+    help|-h|--help) sed -n '2,23p' "$self" | sed 's/^# \{0,1\}//';;
     *)             die "unknown command '$cmd' (try: pg help)";;
 esac
