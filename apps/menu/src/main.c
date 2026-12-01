@@ -24,7 +24,9 @@ static int chosen = -1, chosen_t, idle_ticks;
 static float slide;                    /* page transition 0..1 */
 static int slide_dir;
 static Spark sparks[MAX_SPARKS];
-static int hold_wifi, hold_setup, hold_update;       /* grown-up tags at the bottom: hold 1.5 s */
+static int corner_hold, reveal;         /* grown-up tags: hidden until both bottom corners are held for 1.5 s */
+#define REVEAL_TICKS 600
+#define CORNER 96.0f       /* grown-up tags at the bottom: hold 1.5 s */
 #define TAG_Y 520.0f
 #define TAG_WIFI_X 310.0f
 #define TAG_SETUP_X 480.0f
@@ -132,12 +134,14 @@ static void update(void)
         if (t[i].state == PG_TOUCH_NONE) continue;
         any = true;
         if (t[i].state != PG_TOUCH_DOWN || chosen >= 0) continue;
+        if (t[i].y > PG_H - CORNER && (t[i].x < CORNER || t[i].x > PG_W - CORNER)) continue;      /* grown-up corners */
+        if (reveal > 0 && fabsf(t[i].y - TAG_Y) < 30) continue;
         PG_V3 w;
         if (!pg3d_plane_z(t[i].x, t[i].y, 0, &w)) continue;
         bool hit = false;
         if (n_pages > 1) {
-            if (page > 0 && hypotf(w.x + 400, w.y + 200) < 80)           { page--; slide = 1; slide_dir = -1; hit = true; pg_sfx_whoosh(0.4f); }
-            else if (page < n_pages - 1 && hypotf(w.x - 400, w.y + 200) < 80) { page++; slide = 1; slide_dir = 1; hit = true; pg_sfx_whoosh(0.4f); }
+            if (page > 0 && hypotf(w.x + 420, w.y + 20) < 80)           { page--; slide = 1; slide_dir = -1; hit = true; pg_sfx_whoosh(0.4f); }
+            else if (page < n_pages - 1 && hypotf(w.x - 420, w.y + 20) < 80) { page++; slide = 1; slide_dir = 1; hit = true; pg_sfx_whoosh(0.4f); }
         }
         int cnt = page_count(page);
         for (int k = 0; k < cnt && !hit; k++) {
@@ -151,18 +155,23 @@ static void update(void)
         if (!hit) { burst(w.x, w.y, 8); pg_sfx_chime(pg_rand_int(0, 9), 0.5f); }
     }
     idle_ticks = any ? 0 : idle_ticks + 1;
-    bool on_wifi = false, on_setup = false, on_update = false;
+    bool bl = false, br = false;
+    const char *pick = NULL;
     for (int i = 0; i < PG_MAX_TOUCH; i++) {
-        if (t[i].state != PG_TOUCH_HELD) continue;
-        if (fabsf(t[i].x - TAG_WIFI_X) < 75 && fabsf(t[i].y - TAG_Y) < 22) on_wifi = true;
-        if (fabsf(t[i].x - TAG_SETUP_X) < 75 && fabsf(t[i].y - TAG_Y) < 22) on_setup = true;
-        if (fabsf(t[i].x - TAG_UPDATE_X) < 75 && fabsf(t[i].y - TAG_Y) < 22) on_update = true;
+        if (t[i].state == PG_TOUCH_NONE || t[i].state == PG_TOUCH_UP) continue;
+        if (t[i].y > PG_H - CORNER && t[i].x < CORNER) bl = true;
+        if (t[i].y > PG_H - CORNER && t[i].x > PG_W - CORNER) br = true;
+        if (reveal > 0 && t[i].state == PG_TOUCH_DOWN && fabsf(t[i].y - TAG_Y) < 30) {
+            if (fabsf(t[i].x - TAG_WIFI_X) < 80) pick = "@wifi";
+            else if (fabsf(t[i].x - TAG_SETUP_X) < 80) pick = "@setup";
+            else if (fabsf(t[i].x - TAG_UPDATE_X) < 80) pick = "@update";
+        }
     }
-    hold_wifi = on_wifi ? hold_wifi + 1 : 0;
-    hold_setup = on_setup ? hold_setup + 1 : 0;
-    hold_update = on_update ? hold_update + 1 : 0;
-    if (chosen < 0 && (hold_wifi >= HOLD_TICKS || hold_setup >= HOLD_TICKS || hold_update >= HOLD_TICKS)) {
-        printf("%s\n", hold_wifi >= HOLD_TICKS ? "@wifi" : hold_setup >= HOLD_TICKS ? "@setup" : "@update");
+    corner_hold = (bl && br) ? corner_hold + 1 : 0;
+    if (corner_hold == HOLD_TICKS) { reveal = REVEAL_TICKS; pg_sfx_tap(0.5f); }
+    if (reveal > 0) reveal--;
+    if (chosen < 0 && pick) {
+        printf("%s\n", pick);
         fflush(stdout);
         pg_quit();
     }
@@ -211,7 +220,7 @@ static void render(SDL_Renderer *r)
         for (int side = -1; side <= 1; side += 2) {
             if ((side < 0 && page == 0) || (side > 0 && page == n_pages - 1)) continue;
             float pulse = 1.0f + 0.08f * sinf(tm * 4.0f);
-            PG_M4 m = pg_m4_mul(pg_m4_translate(side * 400.0f, -200, 40), pg_m4_mul(pg_m4_rot_z(-side * PG_PI * 0.5f), pg_m4_scale(pulse, pulse, 0.7f)));
+            PG_M4 m = pg_m4_mul(pg_m4_translate(side * 420.0f, -20, 40), pg_m4_mul(pg_m4_rot_z(-side * PG_PI * 0.5f), pg_m4_scale(pulse, pulse, 0.7f)));
             pg3d_mesh(m_arrow, t_arrow, &m, pg_rgb(255, 255, 255), 0);
         }
         for (int p = 0; p < n_pages; p++)
@@ -234,14 +243,19 @@ static void render(SDL_Renderer *r)
         }
     }
     pg3d_end(r);
-    /* grown-up tags: small, text, and they need a 1.5 s hold, so a child's taps do nothing */
-    const float tx[3] = { TAG_WIFI_X, TAG_SETUP_X, TAG_UPDATE_X };
-    const char *tl[3] = { "WI-FI", "SCREEN", "UPDATE" };
-    const int th[3] = { hold_wifi, hold_setup, hold_update };
-    for (int k = 0; k < 3; k++) {
-        pg_rect(r, tx[k], TAG_Y, 140, 30, 0, pg_rgba(30, 36, 70, 150));
-        if (th[k] > 0) pg_rect(r, tx[k] - 70 + 70.0f * (float)th[k] / HOLD_TICKS, TAG_Y, 140.0f * (float)th[k] / HOLD_TICKS, 30, 0, pg_rgba(90, 200, 130, 200));
-        pg_text(r, tx[k] - (float)pg_text_width_px(tl[k], 2) * 0.5f, TAG_Y - 7, 2, pg_rgb(235, 240, 255), "%s", tl[k]);
+    /* grown-up tags: invisible until both bottom corners have been held for 1.5 s, then shown for 10 s */
+    if (corner_hold > 10 && reveal == 0) {
+        float k = (float)corner_hold / HOLD_TICKS;
+        pg_ring(r, 44, PG_H - 44, 12 + 26 * k, 5, pg_rgba(255, 255, 255, 170));
+        pg_ring(r, PG_W - 44, PG_H - 44, 12 + 26 * k, 5, pg_rgba(255, 255, 255, 170));
+    }
+    if (reveal > 0) {
+        const float tx[3] = { TAG_WIFI_X, TAG_SETUP_X, TAG_UPDATE_X };
+        const char *tl[3] = { "WI-FI", "SCREEN", "UPDATE" };
+        for (int k = 0; k < 3; k++) {
+            pg_rect(r, tx[k], TAG_Y - 4, 150, 44, 0, pg_rgba(30, 36, 70, 225));
+            pg_text(r, tx[k] - (float)pg_text_width_px(tl[k], 3) * 0.5f, TAG_Y - 14, 3, pg_rgb(235, 240, 255), "%s", tl[k]);
+        }
     }
 }
 

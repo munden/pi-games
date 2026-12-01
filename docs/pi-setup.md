@@ -85,6 +85,6 @@ tools/pg autostart on      # installs a systemd service that runs the touch menu
 tools/pg autostart off     # removes it
 ```
 If no Wi-Fi network is saved when the menu starts, it opens a Wi-Fi screen first: pick the network, type the password
-on the on-screen keyboard, press JOIN (or SKIP). Later, hold the small **WI-FI** tag at the bottom of the menu for
-1.5 s to open it again; **SCREEN** next to it opens the screen-fit and touch setup. Connecting uses `nmcli` (with
+on the on-screen keyboard, press JOIN (or SKIP). Later, hold **both bottom corners** of the menu for 1.5 s: three hidden buttons appear for 10 s
+(**WI-FI**, **SCREEN** for the screen-fit and touch setup, **UPDATE** to pull and rebuild); tap one. Connecting uses `nmcli` (with
 `sudo -n` when available). Not yet verified on the device.
