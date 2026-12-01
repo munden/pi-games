@@ -1,0 +1,9 @@
+# pick red, paint a wave, two hands, rainbow pot, more strokes, ten fingers
+tap 20 0 78 484
+drag 40 50 0 120 300 420 120
+drag 60 50 1 420 120 700 330
+tap 120 2 764 484
+wave 140 80 2 480 220 110 1.5
+drag 150 40 3 150 100 800 380
+tap 230 4 372 484
+fuzz 240 55 10

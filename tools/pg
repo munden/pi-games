@@ -8,6 +8,7 @@
 #   pg subscriptions              show what you are subscribed to
 #   pg sync [--no-pull] [--no-prune]   git pull, build subscribed games, install them, prune the rest
 #   pg installed                  what is installed
+#   pg setup                      fit the picture to the screen and calibrate touch (for the grown-up)
 #   pg menu                       on-screen touch menu: tap a game to play, parent exit returns to the menu
 #   pg run ID [game options]      run an installed game (cwd = its install directory)
 #   pg catalog                    JSON catalog of every valid game in this checkout
@@ -200,9 +201,10 @@ case $cmd in
     installed)     cmd_installed;;
     run)           cmd_run "$@";;
     menu)          cmd_menu;;
+    setup)         make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} apps >/dev/null && exec "$BUILD/apps/menu/menu" --setup;;
     catalog)       cat_ catalog;;
     validate)      cat_ validate "$@";;
     env)           echo "repo:      $ROOT"; echo "home:      $PG_HOME"; echo "installed: $INSTALLED"; echo "build:     $BUILD";;
-    help|-h|--help) sed -n '2,18p' "$self" | sed 's/^# \{0,1\}//';;
+    help|-h|--help) sed -n '2,19p' "$self" | sed 's/^# \{0,1\}//';;
     *)             die "unknown command '$cmd' (try: pg help)";;
 esac

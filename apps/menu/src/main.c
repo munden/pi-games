@@ -10,7 +10,7 @@
 #include <string.h>
 
 #define MAX_ITEMS 32
-#define PER_PAGE  6
+#define PER_PAGE  8
 #define MAX_SPARKS 64
 
 typedef struct { char id[48]; PG_Tex tex; float phase; } Item;
@@ -27,11 +27,9 @@ static Spark sparks[MAX_SPARKS];
 
 static void slot(int k, int count, float *x, float *y)
 {
-    static const float cx[3] = { -270, 0, 270 };
-    int row = count <= 3 ? 0 : (k < 3 ? 0 : 1), in_row = count <= 3 ? count : (row == 0 ? 3 : count - 3), col = count <= 3 ? k : (row == 0 ? k : k - 3);
-    float off = (3 - in_row) * 135.0f;                 /* centre short rows */
-    *x = cx[col] + off - (in_row == 3 ? 0 : 0);
-    *y = count <= 3 ? -10.0f : (row == 0 ? 85.0f : -125.0f);
+    int rows = count <= 4 ? 1 : 2, row = k / 4, in_row = row == 0 ? (count < 4 ? count : 4) : count - 4, col = k % 4;
+    *x = ((float)col - (float)(in_row - 1) * 0.5f) * 225.0f;
+    *y = rows == 1 ? -10.0f : (row == 0 ? 85.0f : -125.0f);
 }
 
 static int page_count(int p) { int c = n_items - p * PER_PAGE; return c > PER_PAGE ? PER_PAGE : c; }

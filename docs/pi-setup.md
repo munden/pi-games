@@ -51,6 +51,10 @@ If SDL itself reports no touch device, the runtime automatically tries reading `
 `evdev fallback: reading touch device ...`; it switches off again if SDL later finds one. `--info` shows both views.
 Set `PG_NO_EVDEV=1` to disable the fallback. Both need read access to `/dev/input` (group `input`).
 
+If the picture is cut off at the edges or touches land beside your finger, run the setup page once: `tools/pg setup`
+(or any game with `--setup`). Step 1 moves each edge of the picture until the green border just touches the edge of the
+screen (saved as `touch.cal.fit`); step 2 is the four touch targets (saved as `touch.cal`). Every game then uses both.
+
 Calibrate once (the frame sits on top of the monitor and is rarely perfectly aligned):
 
 ```sh

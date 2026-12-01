@@ -34,7 +34,7 @@ static struct {
     SDL_Renderer  *ren;
     SDL_Texture   *canvas;
     SDL_Surface   *hsurf;               /* headless render surface */
-    bool headless, fullscreen, windowed, show_fps, calibrate, info_only;
+    bool headless, fullscreen, windowed, show_fps, calibrate, setup, info_only;
     bool vsync, mouse_touch, quit, kms, seed_set, evdev;
     uint32_t max_frames, seed;
     const char *script_path, *shot_path, *icon_path;
@@ -168,6 +168,39 @@ static bool cal_save(const float *c)
     return fclose(f) == 0;
 }
 
+/* Display fit: how far the picture is pulled in from each edge of the video output (fractions of the output size:
+ * left, top, right, bottom). Set by --setup when the monitor crops or shifts the picture. All zero = normal letterbox fit. */
+static float fit[4];
+static bool  fit_on;
+static char  fit_path[620];
+
+static void fit_load(void)
+{
+    if (!cal_path[0]) return;
+    snprintf(fit_path, sizeof fit_path, "%s.fit", cal_path);
+    FILE *f = fopen(fit_path, "r");
+    if (!f) return;
+    float v[4];
+    int n = fscanf(f, "%f %f %f %f", &v[0], &v[1], &v[2], &v[3]);
+    fclose(f);
+    bool ok = n == 4;
+    for (int k = 0; ok && k < 4; k++) ok = v[k] >= 0.0f && v[k] <= 0.25f;
+    if (ok) { memcpy(fit, v, sizeof fit); fit_on = true; pg_log("display fit loaded from %s", fit_path); }
+    else pg_log("ignoring bad display fit file %s", fit_path);
+}
+
+static bool fit_save(void)
+{
+    if (!fit_path[0]) return false;
+    char tmp[640];
+    snprintf(tmp, sizeof tmp, "%s", fit_path);
+    for (char *q = tmp + 1; *q; q++) if (*q == '/') { *q = 0; mkdir(tmp, 0755); *q = '/'; }
+    FILE *f = fopen(fit_path, "w");
+    if (!f) return false;
+    fprintf(f, "%.5f %.5f %.5f %.5f\n", fit[0], fit[1], fit[2], fit[3]);
+    return fclose(f) == 0;
+}
+
 static void norm_to_canvas(float nx, float ny, bool use_cal, float *ox, float *oy)
 {
     if (use_cal && cal_on) {
@@ -175,8 +208,8 @@ static void norm_to_canvas(float nx, float ny, bool use_cal, float *ox, float *o
         float ay = cal[3] * nx + cal[4] * ny + cal[5];
         nx = ax; ny = ay;
     }
-    float cx = (nx * (float)G.out_w - G.dest.x) / G.scale;
-    float cy = (ny * (float)G.out_h - G.dest.y) / G.scale;
+    float cx = (nx * (float)G.out_w - G.dest.x) * (float)PG_W / G.dest.w;
+    float cy = (ny * (float)G.out_h - G.dest.y) * (float)PG_H / G.dest.h;
     cx = cx < 0 ? 0 : cx > PG_W - 1 ? PG_W - 1 : cx;
     cy = cy < 0 ? 0 : cy > PG_H - 1 ? PG_H - 1 : cy;
     *ox = cx; *oy = cy;
@@ -374,6 +407,10 @@ static void update_metrics(void)
     G.dest.w = PG_W * G.scale; G.dest.h = PG_H * G.scale;
     G.dest.x = ((float)G.out_w - G.dest.w) * 0.5f;
     G.dest.y = ((float)G.out_h - G.dest.h) * 0.5f;
+    if (fit_on && !G.headless) {                       /* --setup: the picture fills exactly the fitted rectangle */
+        G.dest.x = fit[0] * (float)G.out_w; G.dest.y = fit[1] * (float)G.out_h;
+        G.dest.w = (1.0f - fit[0] - fit[2]) * (float)G.out_w; G.dest.h = (1.0f - fit[1] - fit[3]) * (float)G.out_h;
+    }
 }
 
 /* fallback touch source (pg_evdev.c): same pipeline as SDL finger events */
@@ -565,8 +602,8 @@ static int   cal_step;
 static float cal_u[4], cal_v[4];
 static int   cal_msg_ticks;          /* >0: showing result, then quit */
 static bool  cal_ok;
-static const float cal_tx[4] = { 0.10f, 0.90f, 0.10f, 0.90f };
-static const float cal_ty[4] = { 0.12f, 0.12f, 0.88f, 0.88f };
+static float cal_tx[4], cal_ty[4];        /* screen-normalised target positions */
+static const float cal_cx[4] = { 110, 850, 110, 850 }, cal_cy[4] = { 80, 80, 460, 460 };   /* same targets in canvas px */
 
 static bool solve3(double A[3][4], double out[3])
 {
@@ -602,11 +639,63 @@ static bool fit_affine(const float *u, const float *v, const float *x, const flo
     return true;
 }
 
-static int calib_init(SDL_Renderer *r) { (void)r; cal_on = false; cal_step = 0; cal_msg_ticks = 0; return 0; }
+/* --setup = fit the picture to the screen (step -1), then the four touch targets (steps 0..3). --calibrate = targets only. */
+typedef struct { float x, y; int edge; float d; const char *label; } FitBtn;
+static const FitBtn fit_btn[8] = {
+    { 150, 270, 0, -1, "<" }, { 270, 270, 0, +1, ">" },       /* left edge: out / in */
+    { 690, 270, 2, +1, "<" }, { 810, 270, 2, -1, ">" },       /* right edge: in / out */
+    { 420, 105, 1, -1, "^" }, { 540, 105, 1, +1, "V" },       /* top edge: out / in */
+    { 420, 472, 3, +1, "^" }, { 540, 472, 3, -1, "V" },       /* bottom edge: in / out */
+};
+#define FIT_BW 104.0f
+#define FIT_BH 84.0f
+
+static void cal_targets(void)
+{
+    for (int k = 0; k < 4; k++) {
+        cal_tx[k] = (G.dest.x + cal_cx[k] * G.dest.w / (float)PG_W) / (float)G.out_w;
+        cal_ty[k] = (G.dest.y + cal_cy[k] * G.dest.h / (float)PG_H) / (float)G.out_h;
+    }
+}
+
+static int calib_init(SDL_Renderer *r)
+{
+    (void)r;
+    cal_on = false; cal_msg_ticks = 0;
+    cal_step = G.setup ? -1 : 0;
+    if (G.setup) fit_on = true;
+    return 0;
+}
+
+static bool in_box(const PG_Touch *t, float cx, float cy, float w, float h) { return fabsf(t->x - cx) < w * 0.5f && fabsf(t->y - cy) < h * 0.5f; }
 
 static void calib_update(void)
 {
     if (cal_msg_ticks > 0) { if (--cal_msg_ticks == 0) { if (cal_ok) pg_quit(); else cal_step = 0; } return; }
+    if (cal_step == -1) {                                  /* fit the picture */
+        for (int i = 0; i < PG_MAX_TOUCH; i++) {
+            const PG_Touch *t = &touch[i];
+            if (t->state == PG_TOUCH_NONE || t->state == PG_TOUCH_UP) continue;
+            bool fire = t->state == PG_TOUCH_DOWN || (t->ticks > 24 && t->ticks % 4 == 0);     /* hold to repeat */
+            for (int k = 0; k < 8 && fire; k++) {
+                if (!in_box(t, fit_btn[k].x, fit_btn[k].y, FIT_BW + 16, FIT_BH + 16)) continue;
+                float v = fit[fit_btn[k].edge] + fit_btn[k].d * 0.002f;
+                fit[fit_btn[k].edge] = v < 0 ? 0 : v > 0.2f ? 0.2f : v;
+                if (t->state == PG_TOUCH_DOWN) pg_sfx_tap(0.5f);
+            }
+            if (t->state != PG_TOUCH_DOWN) continue;
+            if (in_box(t, 480, 345, 200, 70)) { memset(fit, 0, sizeof fit); pg_sfx_tap(0.5f); }               /* RESET */
+            else if (in_box(t, 480, 250, 260, 90)) {                                                             /* NEXT */
+                if (!fit_save()) pg_log("could not save display fit to %s", fit_path);
+                else pg_log("display fit saved to %s", fit_path);
+                pg_sfx_chime(4, 0.5f);
+                cal_step = 0;
+                return;                                   /* the tap that pressed NEXT must not count as target 1 */
+            }
+        }
+        return;
+    }
+    cal_targets();
     for (int i = 0; i < PG_MAX_TOUCH; i++) {
         if (touch[i].state != PG_TOUCH_DOWN || cal_step >= 4) continue;
         cal_u[cal_step] = raw[i].ddx; cal_v[cal_step] = raw[i].ddy;
@@ -627,29 +716,53 @@ static void calib_update(void)
     }
 }
 
+static void text_c(SDL_Renderer *r, float cx, float y, int scale, PG_Color c, const char *m)
+{
+    pg_text(r, cx - (float)pg_text_width_px(m, scale) * 0.5f, y, scale, c, "%s", m);
+}
+
 static void calib_render(SDL_Renderer *r)
 {
     SDL_SetRenderDrawColor(r, 18, 22, 48, 255);
     SDL_RenderClear(r);
     if (cal_msg_ticks > 0) {
-        const char *m = cal_ok ? "SAVED. THANK YOU!" : "THAT LOOKED WRONG. TRY AGAIN.";
-        pg_text(r, (PG_W - pg_text_width_px(m, 4)) / 2.0f, PG_H / 2.0f - 14, 4, pg_rgb(255, 255, 255), "%s", m);
+        text_c(r, PG_W / 2.0f, PG_H / 2.0f - 14, 4, pg_rgb(255, 255, 255), cal_ok ? "SAVED. THANK YOU!" : "THAT LOOKED WRONG. TRY AGAIN.");
+        return;
+    }
+    if (cal_step == -1) {
+        PG_Color g = pg_rgb(60, 255, 120), w = pg_rgb(255, 255, 255);
+        pg_rect(r, PG_W / 2.0f, 4, PG_W, 8, 0, g); pg_rect(r, PG_W / 2.0f, PG_H - 4, PG_W, 8, 0, g);
+        pg_rect(r, 4, PG_H / 2.0f, 8, PG_H, 0, g); pg_rect(r, PG_W - 4, PG_H / 2.0f, 8, PG_H, 0, g);
+        for (int k = 0; k < 4; k++) {                      /* corner blocks: all four must be fully visible */
+            float x = (k & 1) ? PG_W - 22.0f : 22.0f, y = (k & 2) ? PG_H - 22.0f : 22.0f;
+            pg_rect(r, x, y, 44, 44, 0, g);
+        }
+        text_c(r, PG_W / 2.0f, 165, 2, w, "MOVE EACH EDGE UNTIL THE GREEN BORDER");
+        text_c(r, PG_W / 2.0f, 187, 2, w, "JUST TOUCHES THE EDGE OF THE SCREEN");
+        for (int k = 0; k < 8; k++) {
+            pg_rect(r, fit_btn[k].x, fit_btn[k].y, FIT_BW, FIT_BH, 0, pg_rgb(70, 90, 170));
+            text_c(r, fit_btn[k].x + 3, fit_btn[k].y - 21, 6, w, fit_btn[k].label);
+        }
+        pg_rect(r, 480, 250, 244, 76, 0, pg_rgb(40, 170, 90));  text_c(r, 480, 236, 4, w, "NEXT");
+        pg_rect(r, 480, 345, 184, 56, 0, pg_rgb(120, 70, 70));  text_c(r, 480, 335, 3, w, "RESET");
+        char buf[64];
+        snprintf(buf, sizeof buf, "L %.1f  T %.1f  R %.1f  B %.1f %%", fit[0] * 100, fit[1] * 100, fit[2] * 100, fit[3] * 100);
+        text_c(r, PG_W / 2.0f, 390, 2, pg_rgb(150, 160, 200), buf);
         return;
     }
     if (cal_step < 4) {
-        float x, y;
-        norm_to_canvas(cal_tx[cal_step], cal_ty[cal_step], false, &x, &y);
+        float x = cal_cx[cal_step], y = cal_cy[cal_step];
         float pulse = 1.0f + 0.12f * sinf(pg_time() * 6.0f);
         pg_glow(r, x, y, 90 * pulse, pg_rgb(80, 160, 255));
         pg_ring(r, x, y, 38 * pulse, 6, pg_rgb(255, 255, 255));
         pg_disc(r, x, y, 10, pg_rgb(255, 220, 80));
         char buf[48]; snprintf(buf, sizeof buf, "TOUCH THE CIRCLE  %d/4", cal_step + 1);
-        pg_text(r, (PG_W - pg_text_width_px(buf, 3)) / 2.0f, PG_H / 2.0f - 10, 3, pg_rgb(200, 215, 255), "%s", buf);
-        pg_text(r, (PG_W - pg_text_width_px("PRESS ESC TO CANCEL", 2)) / 2.0f, PG_H / 2.0f + 30, 2, pg_rgb(120, 130, 170), "PRESS ESC TO CANCEL");
+        text_c(r, PG_W / 2.0f, PG_H / 2.0f - 10, 3, pg_rgb(200, 215, 255), buf);
+        text_c(r, PG_W / 2.0f, PG_H / 2.0f + 30, 2, pg_rgb(120, 130, 170), "PRESS ESC TO CANCEL");
     }
 }
 
-static const PG_Game calib_game = { "calibrate", "Touch calibration", calib_init, calib_update, calib_render, NULL };
+static const PG_Game calib_game = { "calibrate", "Screen setup", calib_init, calib_update, calib_render, NULL };
 
 /* ============================================================== diagnostics */
 static int do_info(void)
@@ -691,7 +804,8 @@ static void usage(const char *prog)
         "  --seed N            seed the random generator\n"
         "  --windowed | --fullscreen\n"
         "  --fps               log performance every 2 s\n"
-        "  --calibrate         run touch calibration (for the grown-up)\n"
+        "  --setup             fit the picture to the screen, then touch calibration (for the grown-up)\n"
+        "  --calibrate         touch calibration only\n"
         "  --info              list video, audio and touch devices\n", prog);
 }
 
@@ -710,6 +824,7 @@ static bool parse_args(int argc, char **argv)
         else if (!strcmp(a, "--fullscreen"))   G.fullscreen = true;
         else if (!strcmp(a, "--fps"))          G.show_fps = true;
         else if (!strcmp(a, "--calibrate"))    G.calibrate = true;
+        else if (!strcmp(a, "--setup"))        G.calibrate = G.setup = true;
         else if (!strcmp(a, "--info"))         G.info_only = true;
         else { fprintf(stderr, "unknown option %s\n", a); return false; }
         #undef NEED
@@ -846,6 +961,7 @@ int pg_run(const PG_Game *game, int argc, char **argv)
 
     pg_srand(G.seed_set ? G.seed : G.headless ? 1u : (uint32_t)time(NULL) ^ (uint32_t)SDL_GetTicks());
     cal_load();
+    fit_load();
     if (G.script_path && !G.headless && G.max_frames == 0) pg_log("note: touch script without --frames runs until you quit");
 
     const PG_Game *g = G.calibrate ? &calib_game : game;
