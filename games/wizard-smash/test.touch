@@ -1,0 +1,20 @@
+# ice
+tap 8 0 96 474
+tap 22 0 420 330
+tap 28 0 520 320
+drag 34 18 0 300 340 560 340
+tap 60 0 470 300
+# fire
+tap 70 0 220 474
+tap 82 0 430 330
+tap 98 0 520 300
+tap 110 1 330 330
+# cut: a drag across the middle, then a steep one
+tap 128 0 344 474
+drag 140 14 0 300 330 640 300
+drag 165 12 1 440 130 500 330
+# black hole: hold, then release explodes
+tap 185 0 468 474
+hold 195 55 2 470 320
+# stress: ten fingers
+fuzz 255 45 10
