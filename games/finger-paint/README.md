@@ -1,9 +1,11 @@
 # Finger Paint
 
-A big sheet of paper on a wooden easel. Every finger paints (ten at once); fast strokes go thin, slow ones fat.
-Tap a paint pot to choose the colour for the next fingers; the last pot is a rainbow that changes as you paint.
-Tap the paper-stack button (bottom right) for a clean sheet.
+A big sheet of paper on a wooden easel. Every finger paints a smooth line (ten at once).
 
-Check on the device: strokes land under the finger (run `--setup` if not), the pots are easy to hit,
-the swish sound is quiet, and the clean-sheet button is not hit by accident too often.
-Not saved to disk: a clean sheet or leaving the game discards the painting.
+- Bottom row: seven paint pots, a rainbow pot, and a bare finger that only smudges the paint already on the paper.
+- Right column: three brush sizes, the mixing switch (new paint blends with the wet paint it crosses: blue over yellow
+  turns green), and a clean sheet.
+- Sound only when you choose something or take a clean sheet; painting is silent.
+
+Check on the device: strokes land under the finger (run `tools/pg setup` if not), the right-column buttons are easy
+to hit, and painting with ten fingers and the big brush stays smooth. Nothing is saved to disk.
