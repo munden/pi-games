@@ -9,6 +9,8 @@
 #   pg sync [--no-pull] [--no-prune]   git pull, build subscribed games, install them, prune the rest
 #   pg installed                  what is installed
 #   pg setup                      fit the picture to the screen and calibrate touch (for the grown-up)
+#   pg autostart on|off           start the menu automatically at boot (systemd)
+#   pg wifi                       on-screen Wi-Fi setup (network list + keyboard); also in the menu: hold WI-FI
 #   pg menu                       on-screen touch menu: tap a game to play, parent exit returns to the menu
 #   pg run ID [game options]      run an installed game (cwd = its install directory)
 #   pg catalog                    JSON catalog of every valid game in this checkout
@@ -162,11 +164,77 @@ cmd_run() {
     exec "./$id" "$@"
 }
 
+# Wi-Fi: the menu program shows the network list and an on-screen keyboard; the connecting happens here with nmcli.
+have_saved_wifi() { nmcli -t -f TYPE connection show 2>/dev/null | grep -q wireless; }
+nm() { sudo -n nmcli "$@" 2>/dev/null || nmcli "$@"; }
+cmd_wifi() {
+    command -v nmcli >/dev/null 2>&1 || { warn "nmcli not found: cannot set up Wi-Fi here"; return 0; }
+    make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} apps >/dev/null || die "could not build the menu"
+    wlist=$(mktemp); wmsg=""
+    while :; do
+        nm -t -f SSID device wifi list --rescan yes 2>/dev/null | awk 'length($0) && !seen[$0]++' | head -n 7 > "$wlist"
+        out=$(PG_MENU_MODE=wifi PG_WIFI_LIST="$wlist" PG_WIFI_MSG="$wmsg" "$BUILD/apps/menu/menu") || break
+        ssid=$(printf '%s\n' "$out" | sed -n 1p); pw=$(printf '%s\n' "$out" | sed -n 2p)
+        [ "$ssid" = "@rescan" ] && { wmsg=""; continue; }
+        [ -n "$ssid" ] || break
+        if [ -n "$pw" ]; then
+            nm device wifi connect "$ssid" password "$pw" >/dev/null 2>&1 || {
+                nm connection delete "$ssid" >/dev/null 2>&1
+                nm connection add type wifi con-name "$ssid" ssid "$ssid" wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$pw" >/dev/null 2>&1 && nm connection up "$ssid" >/dev/null 2>&1
+            } && break
+        else
+            nm device wifi connect "$ssid" >/dev/null 2>&1 && break
+        fi
+        wmsg="COULD NOT CONNECT. CHECK THE PASSWORD AND TRY AGAIN."
+    done
+    rm -f "$wlist"
+}
+
+# Start the menu at boot (systemd, on the first console). "pg autostart off" removes it again.
+cmd_autostart() {
+    unit=/etc/systemd/system/pi-games.service
+    case ${1:-} in
+    on)
+        u=$(id -un)
+        sudo tee "$unit" >/dev/null <<UNIT
+[Unit]
+Description=Pi Games touch menu
+After=systemd-user-sessions.service getty@tty1.service
+Conflicts=getty@tty1.service
+
+[Service]
+User=$u
+SupplementaryGroups=video render input audio
+PAMName=login
+TTYPath=/dev/tty1
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+WorkingDirectory=$ROOT
+Environment=HOME=$HOME
+ExecStart=$ROOT/tools/pg menu
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+        sudo systemctl daemon-reload && sudo systemctl enable pi-games.service
+        echo "autostart on: the menu starts at boot. Start it now with: sudo systemctl start pi-games   (stop: sudo systemctl stop pi-games)";;
+    off)
+        sudo systemctl disable --now pi-games.service 2>/dev/null || true
+        sudo rm -f "$unit"; sudo systemctl daemon-reload
+        echo "autostart off";;
+    *) die "usage: pg autostart on|off";;
+    esac
+}
+
 # On-screen touch menu: pick a game, play it, come back to the menu. A parent leaving a game lands in the menu again;
 # leaving the menu itself the same way ends the loop. Shows installed games, else the games built in the repo (plain "make").
 cmd_menu() {
     make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} apps >/dev/null || die "could not build the menu"
     menu=$BUILD/apps/menu/menu
+    if command -v nmcli >/dev/null 2>&1 && ! have_saved_wifi; then cmd_wifi; fi      # first boot: no Wi-Fi saved yet
     list=$(mktemp)
     trap 'rm -f "$list"' EXIT INT TERM
     while :; do
@@ -184,6 +252,10 @@ cmd_menu() {
         [ -s "$list" ] || die "no games to show: run 'make' in the repo, or 'pg subscribe ... && pg sync'"
         id=$(PG_MENU_LIST="$list" "$menu") || break
         [ -n "$id" ] || break
+        case $id in
+            @wifi)  cmd_wifi; continue;;
+            @setup) "$menu" --setup || true; continue;;
+        esac
         if [ "$mode" = installed ]; then ( cd "$INSTALLED/$id" && "./$id" ) || true
         else "$ROOT/build/games/$id/$id" || true; fi
     done
@@ -201,10 +273,12 @@ case $cmd in
     installed)     cmd_installed;;
     run)           cmd_run "$@";;
     menu)          cmd_menu;;
+    wifi)          cmd_wifi;;
+    autostart)     cmd_autostart "$@";;
     setup)         make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} apps >/dev/null && exec "$BUILD/apps/menu/menu" --setup;;
     catalog)       cat_ catalog;;
     validate)      cat_ validate "$@";;
     env)           echo "repo:      $ROOT"; echo "home:      $PG_HOME"; echo "installed: $INSTALLED"; echo "build:     $BUILD";;
-    help|-h|--help) sed -n '2,19p' "$self" | sed 's/^# \{0,1\}//';;
+    help|-h|--help) sed -n '2,21p' "$self" | sed 's/^# \{0,1\}//';;
     *)             die "unknown command '$cmd' (try: pg help)";;
 esac

@@ -24,6 +24,12 @@ static int chosen = -1, chosen_t, idle_ticks;
 static float slide;                    /* page transition 0..1 */
 static int slide_dir;
 static Spark sparks[MAX_SPARKS];
+static int hold_wifi, hold_setup;       /* grown-up tags at the bottom: hold 1.5 s */
+#define TAG_Y 520.0f
+#define TAG_WIFI_X 395.0f
+#define TAG_SETUP_X 565.0f
+#define HOLD_TICKS 90
+extern const PG_Game wifi_game;
 
 static void slot(int k, int count, float *x, float *y)
 {
@@ -144,6 +150,19 @@ static void update(void)
         if (!hit) { burst(w.x, w.y, 8); pg_sfx_chime(pg_rand_int(0, 9), 0.5f); }
     }
     idle_ticks = any ? 0 : idle_ticks + 1;
+    bool on_wifi = false, on_setup = false;
+    for (int i = 0; i < PG_MAX_TOUCH; i++) {
+        if (t[i].state != PG_TOUCH_HELD) continue;
+        if (fabsf(t[i].x - TAG_WIFI_X) < 75 && fabsf(t[i].y - TAG_Y) < 22) on_wifi = true;
+        if (fabsf(t[i].x - TAG_SETUP_X) < 75 && fabsf(t[i].y - TAG_Y) < 22) on_setup = true;
+    }
+    hold_wifi = on_wifi ? hold_wifi + 1 : 0;
+    hold_setup = on_setup ? hold_setup + 1 : 0;
+    if (chosen < 0 && (hold_wifi >= HOLD_TICKS || hold_setup >= HOLD_TICKS)) {
+        printf("%s\n", hold_wifi >= HOLD_TICKS ? "@wifi" : "@setup");
+        fflush(stdout);
+        pg_quit();
+    }
     for (int i = 0; i < MAX_SPARKS; i++) {
         Spark *s = &sparks[i];
         if (s->life <= 0) continue;
@@ -212,6 +231,15 @@ static void render(SDL_Renderer *r)
         }
     }
     pg3d_end(r);
+    /* grown-up tags: small, text, and they need a 1.5 s hold, so a child's taps do nothing */
+    const float tx[2] = { TAG_WIFI_X, TAG_SETUP_X };
+    const char *tl[2] = { "WI-FI", "SCREEN" };
+    const int th[2] = { hold_wifi, hold_setup };
+    for (int k = 0; k < 2; k++) {
+        pg_rect(r, tx[k], TAG_Y, 140, 30, 0, pg_rgba(30, 36, 70, 150));
+        if (th[k] > 0) pg_rect(r, tx[k] - 70 + 70.0f * (float)th[k] / HOLD_TICKS, TAG_Y, 140.0f * (float)th[k] / HOLD_TICKS, 30, 0, pg_rgba(90, 200, 130, 200));
+        pg_text(r, tx[k] - (float)pg_text_width_px(tl[k], 2) * 0.5f, TAG_Y - 7, 2, pg_rgb(235, 240, 255), "%s", tl[k]);
+    }
 }
 
 static void shutdown(void)
@@ -220,4 +248,8 @@ static void shutdown(void)
 }
 
 static const PG_Game game = { "menu", "Games", init, update, render, shutdown };
-int main(int argc, char **argv) { return pg_run(&game, argc, argv); }
+int main(int argc, char **argv)
+{
+    const char *mode = getenv("PG_MENU_MODE");
+    return pg_run(mode && !strcmp(mode, "wifi") ? &wifi_game : &game, argc, argv);
+}

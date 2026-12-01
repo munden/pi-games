@@ -77,3 +77,14 @@ Keep the Zero cool (heatsink, airflow): `vcgencmd measure_temp`, `vcgencmd get_t
 
 Starting a launcher at boot (a systemd service with `SupplementaryGroups=video render input audio` and
 `Restart=on-failure`) is outside what this repository verified; get it working over SSH first.
+
+## 6. Start at boot, and Wi-Fi from the screen
+
+```sh
+tools/pg autostart on      # installs a systemd service that runs the touch menu on the first console at every boot
+tools/pg autostart off     # removes it
+```
+If no Wi-Fi network is saved when the menu starts, it opens a Wi-Fi screen first: pick the network, type the password
+on the on-screen keyboard, press JOIN (or SKIP). Later, hold the small **WI-FI** tag at the bottom of the menu for
+1.5 s to open it again; **SCREEN** next to it opens the screen-fit and touch setup. Connecting uses `nmcli` (with
+`sudo -n` when available). Not yet verified on the device.
