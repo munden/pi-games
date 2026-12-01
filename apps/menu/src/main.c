@@ -149,10 +149,10 @@ static void update(void)
             slot(k, cnt, &x, &y);
             if (fabsf(w.x - x) < 95 && fabsf(w.y - y) < 95) {
                 chosen = page * PER_PAGE + k; chosen_t = 0; hit = true;
-                pg_sfx_chime(3 + k * 2, 0.7f); pg_sfx_sparkle(0.5f); burst(x, y, 24);
+                pg_sfx_sparkle(0.5f); burst(x, y, 24);                 /* the one sound: a game was chosen */
             }
         }
-        if (!hit) { burst(w.x, w.y, 8); pg_sfx_chime(pg_rand_int(0, 9), 0.5f); }
+        if (!hit) burst(w.x, w.y, 8);                                  /* a touch on nothing is silent */
     }
     idle_ticks = any ? 0 : idle_ticks + 1;
     bool bl = false, br = false;
