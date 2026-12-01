@@ -110,6 +110,56 @@ float        pg_frame_ms(void)  { return G.frame_ms; }
 void         pg_quit(void)      { G.quit = true; }
 SDL_Texture *pg_canvas(void)    { return G.canvas; }
 
+/* ====================================================================== saves */
+static bool save_path(const char *name, char *out, size_t n, bool make_dirs)
+{
+    if (!name || !*name || strlen(name) > 32 || !G.game || !G.game->id) return false;
+    for (const char *q = name; *q; q++) if (!(isalnum((unsigned char)*q) || *q == '-' || *q == '_')) return false;
+    const char *d = getenv("PG_SAVE_DIR");
+    char dir[560];
+    if (d && *d) snprintf(dir, sizeof dir, "%s", d);
+    else if (G.headless) return false;
+    else {
+        const char *x = getenv("XDG_DATA_HOME"), *h = getenv("HOME");
+        if (x && *x) snprintf(dir, sizeof dir, "%s/pi-games/saves/%s", x, G.game->id);
+        else if (h && *h) snprintf(dir, sizeof dir, "%s/.local/share/pi-games/saves/%s", h, G.game->id);
+        else return false;
+    }
+    if (make_dirs) {
+        char tmp[580]; snprintf(tmp, sizeof tmp, "%s/", dir);
+        for (char *q = tmp + 1; *q; q++) if (*q == '/') { *q = 0; mkdir(tmp, 0755); *q = '/'; }
+    }
+    return snprintf(out, n, "%s/%s.sav", dir, name) < (int)n;
+}
+
+bool pg_save(const char *name, const void *data, size_t size)
+{
+    char path[640], tmp[660];
+    if (!data || size == 0 || size > 4096 || !save_path(name, path, sizeof path, true)) return false;
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE *f = fopen(tmp, "wb");
+    if (!f) return false;
+    bool ok = fwrite(data, 1, size, f) == size;
+    ok = fclose(f) == 0 && ok;
+    if (ok) ok = rename(tmp, path) == 0;
+    if (!ok) remove(tmp);
+    return ok;
+}
+
+bool pg_load(const char *name, void *data, size_t size)
+{
+    char path[640];
+    if (!data || size == 0 || size > 4096 || !save_path(name, path, sizeof path, false)) return false;
+    FILE *f = fopen(path, "rb");
+    if (!f) return false;
+    unsigned char buf[4097];
+    size_t n = fread(buf, 1, sizeof buf, f);
+    fclose(f);
+    if (n != size) return false;
+    memcpy(data, buf, size);
+    return true;
+}
+
 /* ====================================================================== touch */
 typedef struct {
     bool    mapped;                 /* an SDL finger currently feeds this slot */

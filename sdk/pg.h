@@ -124,6 +124,14 @@ void pg_sfx_squish(float vol, float pitch);          /* wet bloop for jelly */
 void pg_sfx_sparkle(float vol);            /* quick rising twinkle */
 void pg_audio_set_master(float v);         /* 0..1; default 0.5. Prefer leaving it alone. */
 
+/* -------------------------------------------------------------------- saves */
+/* Small persistent data such as a high score. One file per `name` (letters, digits, '-', '_'; <= 32 chars), at most
+ * 4096 bytes, stored under ~/.local/share/pi-games/saves/<game id>/ and written atomically. Save only on events
+ * (game over, level cleared), never every frame: the device runs from an SD card. In --headless runs nothing is read or
+ * written unless $PG_SAVE_DIR is set, so tests stay deterministic. Both return false on any problem; never depend on it. */
+bool pg_save(const char *name, const void *data, size_t size);
+bool pg_load(const char *name, void *data, size_t size);       /* true only if exactly `size` bytes were read */
+
 /* -------------------------------------------------------------- controllers */
 /* Optional: PS5 / Xbox / other pads (USB or Bluetooth). By default each connected controller drives an on-screen
  * pointer that acts as one finger, so touch games work unchanged. A game that wants real controller play reads the

@@ -103,7 +103,7 @@ The reference for the bar is `games/_template` (`make shot GAME=_template`).
 | Memory | < 100 MB resident (typically < 30). No malloc/free per frame; allocate in `init`, free in `shutdown` |
 | Draw calls | go through `pg3d_*` (a handful of batches). No per-pixel CPU drawing every frame beyond a 320x180 buffer |
 | Files | no assets at all: everything procedural. A game dir holds `game.ini`, `icon.bmp`, `src/*.c|h`, optional `test.touch`, `README.md` |
-| Disk writes | none |
+| Disk writes | none, except small saves through `pg_save` / `pg_load` (high scores, progress), written only on events |
 | Threads | none (the SDK owns the audio thread) |
 | CPU use | never busy-wait; the SDK's loop sleeps/vsyncs |
 
