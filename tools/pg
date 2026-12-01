@@ -232,15 +232,21 @@ UNIT
 
 # Update from the repository: fast-forward pull, rebuild, and show a message screen while the Pi works.
 cmd_update() {
-    log=$PG_HOME/update.log; mkdir -p "$PG_HOME"
-    PG_MENU_MODE=msg PG_MENU_MSG="UPDATING THE GAMES|THIS CAN TAKE A FEW MINUTES" "$BUILD/apps/menu/menu" >/dev/null 2>&1 &
+    log=$PG_HOME/update.log; mkdir -p "$PG_HOME"; : > "$log"
+    PG_MENU_MODE=msg PG_MENU_LOG="$log" PG_MENU_MSG="UPDATING THE GAMES" "$BUILD/apps/menu/menu" >/dev/null 2>&1 &
     mpid=$!
     ok=1
-    { git -C "$ROOT" pull --ff-only && make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} sdk tools games apps; } >"$log" 2>&1 || ok=0
-    if [ "$ok" = 1 ] && [ "$BUILD" != "$ROOT/build" ]; then make -C "$ROOT" --no-print-directory ${PG_MAKE_ARGS:-} >>"$log" 2>&1 || ok=0; fi
+    {
+        echo "== DOWNLOADING THE LATEST VERSION"
+        git -C "$ROOT" pull --ff-only || exit 1
+        echo "== TOTAL $(make -C "$ROOT" -n --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} sdk tools games apps 2>/dev/null | grep -c '^cc ')"
+        echo "== BUILDING"
+        make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} sdk tools games apps || exit 1
+        echo "== FINISHING"
+    } >>"$log" 2>&1 || ok=0
     kill "$mpid" 2>/dev/null; wait "$mpid" 2>/dev/null || true
-    if [ "$ok" = 1 ]; then m="UPDATED"; else m="UPDATE FAILED|THE OLD GAMES ARE STILL HERE|DETAILS: $log"; fi
-    PG_MENU_MODE=msg PG_MENU_MSG="$m" "$BUILD/apps/menu/menu" --frames 240 >/dev/null 2>&1 || true
+    if [ "$ok" = 1 ]; then m="UPDATED"; else m="UPDATE FAILED|THE OLD GAMES ARE STILL HERE|$(tail -n 1 "$log" | cut -c1-60)"; fi
+    PG_MENU_MODE=msg PG_MENU_MSG="$m" "$BUILD/apps/menu/menu" --frames 300 >/dev/null 2>&1 || true
     return 0
 }
 

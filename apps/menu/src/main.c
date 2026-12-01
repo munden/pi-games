@@ -265,25 +265,85 @@ static void shutdown(void)
 }
 
 static const PG_Game game = { "menu", "Games", init, update, render, shutdown };
-/* A plain message screen shown while tools/pg works (updating, building). Text from $PG_MENU_MSG, lines split by '|'. */
-static char msg_buf[256];
+/* Message / progress screen shown while tools/pg works. Text from $PG_MENU_MSG ('|' splits lines). If $PG_MENU_LOG names
+ * a log file it is re-read twice a second: lines "== TOTAL n" and "== words" set the step, lines starting "cc " are counted
+ * as build progress, and the last lines are shown, so the grown-up can see it is alive and how far it is. */
+static char msg_buf[256], step_buf[64], tail[3][72];
+static int  prog_n, prog_total, last_change_tick;
+static long last_size = -1;
+
+static void log_scan(void)
+{
+    const char *path = getenv("PG_MENU_LOG");
+    FILE *f = path ? fopen(path, "r") : NULL;
+    if (!f) return;
+    char line[512];
+    int n = 0; long size = 0;
+    tail[0][0] = tail[1][0] = tail[2][0] = 0;
+    while (fgets(line, sizeof line, f)) {
+        size += (long)strlen(line);
+        line[strcspn(line, "\r\n")] = 0;
+        if (!strncmp(line, "== TOTAL ", 9)) { prog_total = atoi(line + 9); continue; }
+        if (!strncmp(line, "== ", 3)) { snprintf(step_buf, sizeof step_buf, "%.60s", line + 3); continue; }
+        const char *show = line;
+        if (!strncmp(line, "cc ", 3)) {                      /* show just the file being compiled */
+            n++;
+            const char *c = strstr(line, " -c ");
+            if (c) { show = c + 4; }
+            else { const char *o = strstr(line, " -o "); if (o) show = o + 4; }
+        }
+        if (!line[0]) continue;
+        memmove(tail[0], tail[1], sizeof tail[0]); memmove(tail[1], tail[2], sizeof tail[0]);
+        snprintf(tail[2], sizeof tail[2], "%.70s", show);
+        char *sp = strchr(tail[2], ' ');
+        if (show != line && sp) *sp = 0;
+        for (char *q = tail[2]; *q; q++) if ((unsigned char)*q < 32 || (unsigned char)*q > 126) *q = '?';
+    }
+    fclose(f);
+    prog_n = n;
+    if (size != last_size) { last_size = size; last_change_tick = (int)pg_ticks(); }
+}
+
 static int msg_init(SDL_Renderer *r) { (void)r; const char *m = getenv("PG_MENU_MSG"); snprintf(msg_buf, sizeof msg_buf, "%.250s", m ? m : "PLEASE WAIT"); return 0; }
-static void msg_update(void) {}
+static void msg_update(void) { if (pg_ticks() % 30 == 0) log_scan(); }
 static void msg_render(SDL_Renderer *r)
 {
+    PG_Color w = pg_rgb(235, 240, 255), dim = pg_rgb(150, 160, 200);
     SDL_SetRenderDrawColor(r, 18, 22, 48, 255);
     SDL_RenderClear(r);
+    bool has_log = getenv("PG_MENU_LOG") != NULL;
     char tmp[256]; snprintf(tmp, sizeof tmp, "%s", msg_buf);
-    float y = 210;
+    float y = has_log ? 70 : 210;
     for (char *line = tmp; line; ) {
         char *bar = strchr(line, '|');
         if (bar) *bar = 0;
-        pg_text(r, (PG_W - (float)pg_text_width_px(line, 3)) * 0.5f, y, 3, pg_rgb(235, 240, 255), "%s", line);
+        pg_text(r, (PG_W - (float)pg_text_width_px(line, 3)) * 0.5f, y, 3, w, "%s", line);
         y += 36; line = bar ? bar + 1 : NULL;
     }
-    for (int k = 0; k < 5; k++) {                          /* moving dots: the screen is alive while the Pi builds */
-        float a = 0.35f + 0.65f * (0.5f + 0.5f * sinf(pg_time() * 4.0f - (float)k * 0.9f));
-        pg_disc(r, 400.0f + 40.0f * (float)k, y + 30, 9, pg_rgba(120, 200, 150, (uint8_t)(a * 255.0f)));
+    if (has_log) {
+        char buf[96];
+        int secs = (int)pg_time(), quiet = ((int)pg_ticks() - last_change_tick) / 60;
+        snprintf(buf, sizeof buf, "%s", step_buf[0] ? step_buf : "STARTING");
+        pg_text(r, (PG_W - (float)pg_text_width_px(buf, 3)) * 0.5f, 170, 3, pg_rgb(255, 220, 120), "%s", buf);
+        pg_rect(r, 480, 240, 704, 40, 0, pg_rgb(50, 60, 110));                                   /* progress bar */
+        float frac = prog_total > 0 ? (float)prog_n / (float)prog_total : 0.0f;
+        if (frac > 1) frac = 1;
+        if (frac > 0) pg_rect(r, 130 + 350 * frac, 240, 700 * frac, 36, 0, pg_rgb(70, 200, 120));
+        if (prog_total > 0) snprintf(buf, sizeof buf, "%d OF %d FILES   %d%%", prog_n, prog_total, (int)(frac * 100));
+        else snprintf(buf, sizeof buf, "GETTING READY");
+        pg_text(r, (PG_W - (float)pg_text_width_px(buf, 2)) * 0.5f, 272, 2, w, "%s", buf);
+        snprintf(buf, sizeof buf, "TIME SO FAR  %d:%02d", secs / 60, secs % 60);
+        pg_text(r, (PG_W - (float)pg_text_width_px(buf, 2)) * 0.5f, 304, 2, dim, "%s", buf);
+        for (int k = 0; k < 3; k++) pg_text(r, 60, 356 + 22.0f * (float)k, 2, k == 2 ? w : dim, "%s", tail[k]);
+        if (quiet >= 20) {
+            snprintf(buf, sizeof buf, "NO NEW OUTPUT FOR %d S (BIG FILES CAN TAKE A MINUTE)", quiet);
+            pg_text(r, (PG_W - (float)pg_text_width_px(buf, 2)) * 0.5f, 440, 2, pg_rgb(255, 170, 120), "%s", buf);
+        }
+        y = 470;
+    }
+    for (int k = 0; k < 5; k++) {                          /* moving dots: if these move, the screen is not frozen */
+        float al = 0.35f + 0.65f * (0.5f + 0.5f * sinf(pg_time() * 4.0f - (float)k * 0.9f));
+        pg_disc(r, 400.0f + 40.0f * (float)k, y + 30, 9, pg_rgba(120, 200, 150, (uint8_t)(al * 255.0f)));
     }
 }
 static const PG_Game msg_game = { "menu-msg", "Please wait", msg_init, msg_update, msg_render, NULL };
