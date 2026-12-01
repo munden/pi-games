@@ -252,6 +252,14 @@ cmd_update() {
 
 # On-screen touch menu: pick a game, play it, come back to the menu. A parent leaving a game lands in the menu again;
 # leaving the menu itself the same way ends the loop. Shows installed games, else the games built in the repo (plain "make").
+# Where a game built from the repo lives: "make" builds into build/, "pg update" into $BUILD. Take the newer one.
+game_exe() {
+    a=$ROOT/build/games/$1/$1; b=$BUILD/games/$1/$1
+    if [ -x "$a" ] && [ -x "$b" ]; then if [ "$b" -nt "$a" ]; then echo "$b"; else echo "$a"; fi
+    elif [ -x "$b" ]; then echo "$b"
+    elif [ -x "$a" ]; then echo "$a"; fi
+}
+
 cmd_menu() {
     make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} apps >/dev/null || die "could not build the menu"
     menu=$BUILD/apps/menu/menu
@@ -267,7 +275,7 @@ cmd_menu() {
             for d in "$ROOT"/games/*/; do
                 id=$(basename "$d")
                 case $id in _*) continue;; esac
-                if [ -x "$ROOT/build/games/$id/$id" ] && [ -f "$d/icon.bmp" ]; then printf '%s\t%s\n' "$id" "$d/icon.bmp" >> "$list"; fi
+                if [ -n "$(game_exe "$id")" ] && [ -f "$d/icon.bmp" ]; then printf '%s\t%s\n' "$id" "$d/icon.bmp" >> "$list"; fi
             done
         fi
         [ -s "$list" ] || die "no games to show: run 'make' in the repo, or 'pg subscribe ... && pg sync'"
@@ -279,7 +287,7 @@ cmd_menu() {
             @update) cmd_update; rm -f "$list"; exec "$self" menu;;       # restart with the new script and menu
         esac
         if [ "$mode" = installed ]; then ( cd "$INSTALLED/$id" && "./$id" ) || true
-        else "$ROOT/build/games/$id/$id" || true; fi
+        else exe=$(game_exe "$id"); [ -n "$exe" ] && { "$exe" || true; }; fi
     done
 }
 
