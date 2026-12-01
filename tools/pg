@@ -8,6 +8,7 @@
 #   pg subscriptions              show what you are subscribed to
 #   pg sync [--no-pull] [--no-prune]   git pull, build subscribed games, install them, prune the rest
 #   pg installed                  what is installed
+#   pg menu                       on-screen touch menu: tap a game to play, parent exit returns to the menu
 #   pg run ID [game options]      run an installed game (cwd = its install directory)
 #   pg catalog                    JSON catalog of every valid game in this checkout
 #   pg validate [ID...]           check manifests (CI uses this)
@@ -160,6 +161,33 @@ cmd_run() {
     exec "./$id" "$@"
 }
 
+# On-screen touch menu: pick a game, play it, come back to the menu. A parent leaving a game lands in the menu again;
+# leaving the menu itself the same way ends the loop. Shows installed games, else the games built in the repo (plain "make").
+cmd_menu() {
+    make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} apps >/dev/null || die "could not build the menu"
+    menu=$BUILD/apps/menu/menu
+    list=$(mktemp)
+    trap 'rm -f "$list"' EXIT INT TERM
+    while :; do
+        mode=installed
+        if [ -s "$INSTALLED/index.tsv" ]; then
+            awk -F'\t' '{ d = $5; sub(/\/$/, "", d); print $1 "\t" d "/icon.bmp" }' "$INSTALLED/index.tsv" > "$list"
+        else
+            mode=repo; : > "$list"
+            for d in "$ROOT"/games/*/; do
+                id=$(basename "$d")
+                case $id in _*) continue;; esac
+                if [ -x "$ROOT/build/games/$id/$id" ] && [ -f "$d/icon.bmp" ]; then printf '%s\t%s\n' "$id" "$d/icon.bmp" >> "$list"; fi
+            done
+        fi
+        [ -s "$list" ] || die "no games to show: run 'make' in the repo, or 'pg subscribe ... && pg sync'"
+        id=$(PG_MENU_LIST="$list" "$menu") || break
+        [ -n "$id" ] || break
+        if [ "$mode" = installed ]; then ( cd "$INSTALLED/$id" && "./$id" ) || true
+        else "$ROOT/build/games/$id/$id" || true; fi
+    done
+}
+
 cmd=${1:-help}
 [ $# -gt 0 ] && shift
 case $cmd in
@@ -171,9 +199,10 @@ case $cmd in
     sync)          cmd_sync "$@";;
     installed)     cmd_installed;;
     run)           cmd_run "$@";;
+    menu)          cmd_menu;;
     catalog)       cat_ catalog;;
     validate)      cat_ validate "$@";;
     env)           echo "repo:      $ROOT"; echo "home:      $PG_HOME"; echo "installed: $INSTALLED"; echo "build:     $BUILD";;
-    help|-h|--help) sed -n '2,17p' "$self" | sed 's/^# \{0,1\}//';;
+    help|-h|--help) sed -n '2,18p' "$self" | sed 's/^# \{0,1\}//';;
     *)             die "unknown command '$cmd' (try: pg help)";;
 esac

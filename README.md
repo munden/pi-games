@@ -39,6 +39,7 @@ tools/pg list
 tools/pg subscribe @stable ball-pit
 tools/pg sync                 # pull, build, install under ~/.local/share/pi-games/installed/
 tools/pg run ball-pit
+tools/pg menu                 # on-screen touch menu of all games (the easel's front door)
 ```
 The contract for launchers (install layout, catalog JSON, exit codes) is `docs/subscribing.md`.
 

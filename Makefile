@@ -51,8 +51,8 @@ SDK_SRCS := $(wildcard sdk/*.c)
 SDK_OBJS := $(patsubst sdk/%.c,$(BUILD)/sdk/%.o,$(SDK_SRCS))
 LIBPG    := $(BUILD)/sdk/libpg.a
 
-.PHONY: all sdk tools games run check smoke validate lint test shot icon new perf clean help
-all: sdk tools games
+.PHONY: all sdk tools games apps run check smoke validate lint test shot icon new perf clean help
+all: sdk tools games apps
 
 help:
 	@sed -n '1,14p' Makefile
@@ -95,6 +95,19 @@ $(BUILD)/games/$(1)/%.o: games/$(1)/src/%.c
 	$$(CC) $$(CFLAGS) -Igames/$(1)/src -c $$< -o $$@
 endef
 $(foreach g,$(sort $(GAMES) $(GAMES_ALL)),$(eval $(call GAME_RULES,$(g))))
+
+# apps/<name>/src/*.c are SDK programs that are not games (the on-screen menu); same flags, same lint rules
+APPS := $(sort $(notdir $(patsubst %/,%,$(dir $(wildcard apps/*/src)))))
+define APP_RULES
+A_$(1)_OBJS := $$(patsubst apps/$(1)/src/%.c,$(BUILD)/apps/$(1)/%.o,$$(wildcard apps/$(1)/src/*.c))
+$(BUILD)/apps/$(1)/$(1): $$(A_$(1)_OBJS) $(LIBPG)
+	$$(CC) $$(LDFLAGS) -o $$@ $$(A_$(1)_OBJS) $(LIBPG) $$(LDLIBS)
+$(BUILD)/apps/$(1)/%.o: apps/$(1)/src/%.c
+	@mkdir -p $$(dir $$@)
+	$$(CC) $$(CFLAGS) -Iapps/$(1)/src -c $$< -o $$@
+endef
+$(foreach a,$(APPS),$(eval $(call APP_RULES,$(a))))
+apps: $(foreach a,$(APPS),$(BUILD)/apps/$(a)/$(a))
 
 games: $(foreach g,$(GAMES),$(BUILD)/games/$(g)/$(g))
 
