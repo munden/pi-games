@@ -426,10 +426,45 @@ static void evdev_inject(int kind, int64_t id, float nx, float ny)
 /* PS5 / Xbox (any SDL game controller, USB or Bluetooth). Each controller drives an on-screen pointer that acts as one
  * finger, so every touch game works unchanged: left stick or d-pad moves it, A / Cross (or either trigger) presses.
  * Hold START + BACK/SHARE for 2 s to leave the game (the controller's version of the parent gate). */
-#define MAX_PADS 4
+#define MAX_PADS PG_MAX_PADS
 #define PAD_FINGER ((int64_t)9000000)
 typedef struct { SDL_GameController *gc; SDL_JoystickID id; float x, y; bool down; int idle, quit_hold; } Pad;
 static Pad pads[MAX_PADS];
+static PG_Pad pad_state[MAX_PADS];
+static bool pad_pointer = true;
+
+const PG_Pad *pg_pad(int i) { static const PG_Pad none; return i >= 0 && i < MAX_PADS ? &pad_state[i] : &none; }
+void pg_pad_pointer(bool on) { pad_pointer = on; }
+
+static float stick(SDL_GameController *gc, SDL_GameControllerAxis a)
+{
+    float v = (float)SDL_GameControllerGetAxis(gc, a) / 32767.0f, m = fabsf(v);
+    if (m < 0.16f) return 0.0f;
+    m = (m - 0.16f) / 0.84f;
+    return v < 0 ? -(m > 1 ? 1 : m) : (m > 1 ? 1 : m);
+}
+
+static void pad_public(int i)
+{
+    static const struct { SDL_GameControllerButton b; uint32_t bit; } map[] = {
+        { SDL_CONTROLLER_BUTTON_A, PG_PAD_A }, { SDL_CONTROLLER_BUTTON_B, PG_PAD_B }, { SDL_CONTROLLER_BUTTON_X, PG_PAD_X }, { SDL_CONTROLLER_BUTTON_Y, PG_PAD_Y },
+        { SDL_CONTROLLER_BUTTON_LEFTSHOULDER, PG_PAD_LB }, { SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, PG_PAD_RB },
+        { SDL_CONTROLLER_BUTTON_BACK, PG_PAD_BACK }, { SDL_CONTROLLER_BUTTON_START, PG_PAD_START },
+        { SDL_CONTROLLER_BUTTON_DPAD_UP, PG_PAD_UP }, { SDL_CONTROLLER_BUTTON_DPAD_DOWN, PG_PAD_DOWN },
+        { SDL_CONTROLLER_BUTTON_DPAD_LEFT, PG_PAD_LEFT }, { SDL_CONTROLLER_BUTTON_DPAD_RIGHT, PG_PAD_RIGHT },
+        { SDL_CONTROLLER_BUTTON_LEFTSTICK, PG_PAD_LSTICK }, { SDL_CONTROLLER_BUTTON_RIGHTSTICK, PG_PAD_RSTICK },
+    };
+    PG_Pad *o = &pad_state[i];
+    SDL_GameController *gc = pads[i].gc;
+    if (!gc) { memset(o, 0, sizeof *o); return; }
+    uint32_t held = 0;
+    for (size_t k = 0; k < sizeof map / sizeof map[0]; k++) if (SDL_GameControllerGetButton(gc, map[k].b)) held |= map[k].bit;
+    o->pressed = held & ~o->held; o->held = held; o->connected = true;
+    o->lx = stick(gc, SDL_CONTROLLER_AXIS_LEFTX); o->ly = stick(gc, SDL_CONTROLLER_AXIS_LEFTY);
+    o->rx = stick(gc, SDL_CONTROLLER_AXIS_RIGHTX); o->ry = stick(gc, SDL_CONTROLLER_AXIS_RIGHTY);
+    o->lt = (float)SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERLEFT) / 32767.0f;
+    o->rt = (float)SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) / 32767.0f;
+}
 
 static void pad_add(int device_index)
 {
@@ -469,7 +504,9 @@ static void pads_tick(void)
 {
     for (int i = 0; i < MAX_PADS; i++) {
         Pad *p = &pads[i];
+        pad_public(i);
         if (!p->gc) continue;
+        if (!pad_pointer) { if (p->down) { p->down = false; pad_finger(i, 2); } p->idle = 100000; goto leave_check; }
         float ax = (float)SDL_GameControllerGetAxis(p->gc, SDL_CONTROLLER_AXIS_LEFTX) / 32767.0f;
         float ay = (float)SDL_GameControllerGetAxis(p->gc, SDL_CONTROLLER_AXIS_LEFTY) / 32767.0f;
         float m = sqrtf(ax * ax + ay * ay);
@@ -490,6 +527,7 @@ static void pads_tick(void)
         else if (!press && p->down) { p->down = false; pad_finger(i, 2); }
         else if (p->down && moved) pad_finger(i, 1);
         p->idle = (moved || press) ? 0 : p->idle + 1;
+        leave_check:;
         bool leave = SDL_GameControllerGetButton(p->gc, SDL_CONTROLLER_BUTTON_START) && SDL_GameControllerGetButton(p->gc, SDL_CONTROLLER_BUTTON_BACK);
         p->quit_hold = leave ? p->quit_hold + 1 : 0;
         if (p->quit_hold >= GATE_TICKS) { pg_log("controller exit: leaving"); G.quit = true; }
@@ -934,7 +972,16 @@ static bool init_video(const char *title)
     SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) { pg_log("SDL_Init failed: %s", SDL_GetError()); return false; }
-    if (!G.headless && SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) pg_log("no game controller support (%s)", SDL_GetError());
+    if (!G.headless) {
+        if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) pg_log("no game controller support (%s)", SDL_GetError());
+        else {                                         /* mappings taught on the menu's "OTHER" controller screen */
+            char mp[640]; const char *x = getenv("XDG_CONFIG_HOME"), *h = getenv("HOME");
+            if (x && *x) snprintf(mp, sizeof mp, "%s/pi-games/gamecontrollerdb.txt", x);
+            else snprintf(mp, sizeof mp, "%s/.config/pi-games/gamecontrollerdb.txt", h ? h : ".");
+            int n = SDL_GameControllerAddMappingsFromFile(mp);
+            if (n > 0) pg_log("loaded %d custom controller mapping(s)", n);
+        }
+    }
     const char *drv = SDL_GetCurrentVideoDriver();
     G.kms = drv && !strcmp(drv, "kmsdrm");
     const char *mt = getenv("PG_MOUSE_TOUCH");

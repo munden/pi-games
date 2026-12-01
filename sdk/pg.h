@@ -124,6 +124,22 @@ void pg_sfx_squish(float vol, float pitch);          /* wet bloop for jelly */
 void pg_sfx_sparkle(float vol);            /* quick rising twinkle */
 void pg_audio_set_master(float v);         /* 0..1; default 0.5. Prefer leaving it alone. */
 
+/* -------------------------------------------------------------- controllers */
+/* Optional: PS5 / Xbox / other pads (USB or Bluetooth). By default each connected controller drives an on-screen
+ * pointer that acts as one finger, so touch games work unchanged. A game that wants real controller play reads the
+ * state below and may call pg_pad_pointer(false) to switch the pointer off. Touch must still work on its own. */
+#define PG_MAX_PADS 4
+enum { PG_PAD_A = 1, PG_PAD_B = 2, PG_PAD_X = 4, PG_PAD_Y = 8, PG_PAD_LB = 16, PG_PAD_RB = 32, PG_PAD_BACK = 64, PG_PAD_START = 128,
+       PG_PAD_UP = 256, PG_PAD_DOWN = 512, PG_PAD_LEFT = 1024, PG_PAD_RIGHT = 2048, PG_PAD_LSTICK = 4096, PG_PAD_RSTICK = 8192 };
+typedef struct PG_Pad {
+    bool     connected;
+    float    lx, ly, rx, ry;       /* sticks -1..1 (dead zone removed), +y is down */
+    float    lt, rt;               /* triggers 0..1 */
+    uint32_t held, pressed;        /* PG_PAD_* bits: down now / went down this tick */
+} PG_Pad;
+const PG_Pad *pg_pad(int index);   /* 0..PG_MAX_PADS-1; valid inside update()/render() */
+void pg_pad_pointer(bool on);      /* default on */
+
 /* --------------------------------------------------------- 2D overlay helpers */
 /* Anti-aliased 2D shapes for overlays and effects. For the main scene use pg3d.h:
  * flat 2D shapes alone do not meet the visual bar (see AGENTS.md "Look"). */

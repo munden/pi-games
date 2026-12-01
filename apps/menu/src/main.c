@@ -33,7 +33,8 @@ static int corner_hold, reveal;         /* grown-up tags: hidden until both bott
 #define TAG_UPDATE_X 565.0f
 #define TAG_PAD_X 735.0f
 #define HOLD_TICKS 90
-extern const PG_Game wifi_game;
+extern const PG_Game wifi_game, padmenu_game, padmap_game;
+void pad_art(SDL_Renderer *r, float cx, float cy, float s, int style, uint32_t hl);
 
 static void slot(int k, int count, float *x, float *y)
 {
@@ -314,15 +315,24 @@ static void msg_render(SDL_Renderer *r)
     SDL_SetRenderDrawColor(r, 18, 22, 48, 255);
     SDL_RenderClear(r);
     bool has_log = getenv("PG_MENU_LOG") != NULL;
+    const char *art = getenv("PG_MENU_ART");          /* ps5 | xbox: show the controller and which buttons to hold */
     char tmp[256]; snprintf(tmp, sizeof tmp, "%s", msg_buf);
-    float y = has_log ? 70 : 210;
+    float y = art ? 24 : has_log ? 70 : 210;
     for (char *line = tmp; line; ) {
         char *bar = strchr(line, '|');
         if (bar) *bar = 0;
         pg_text(r, (PG_W - (float)pg_text_width_px(line, 3)) * 0.5f, y, 3, w, "%s", line);
         y += 36; line = bar ? bar + 1 : NULL;
     }
-    if (has_log) {
+    if (art) {
+        char buf[96];
+        int secs = (int)pg_time();
+        pad_art(r, 480, 300, 1.2f, !strcmp(art, "xbox") ? 1 : 0, (1u << 30) | (1u << 31));
+        snprintf(buf, sizeof buf, "%s   %d:%02d", step_buf[0] ? step_buf : "STARTING", secs / 60, secs % 60);
+        pg_text(r, (PG_W - (float)pg_text_width_px(buf, 2)) * 0.5f, 430, 2, pg_rgb(255, 220, 120), "%s", buf);
+        pg_text(r, (PG_W - (float)pg_text_width_px(tail[2], 2)) * 0.5f, 456, 2, dim, "%s", tail[2]);
+        y = 470;
+    } else if (has_log) {
         char buf[96];
         int secs = (int)pg_time(), quiet = ((int)pg_ticks() - last_change_tick) / 60;
         snprintf(buf, sizeof buf, "%s", step_buf[0] ? step_buf : "STARTING");
@@ -354,5 +364,7 @@ int main(int argc, char **argv)
 {
     const char *mode = getenv("PG_MENU_MODE");
     if (mode && !strcmp(mode, "msg")) return pg_run(&msg_game, argc, argv);
+    if (mode && !strcmp(mode, "padmenu")) return pg_run(&padmenu_game, argc, argv);
+    if (mode && !strcmp(mode, "padmap")) return pg_run(&padmap_game, argc, argv);
     return pg_run(mode && !strcmp(mode, "wifi") ? &wifi_game : &game, argc, argv);
 }

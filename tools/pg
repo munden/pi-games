@@ -251,15 +251,16 @@ cmd_update() {
     return 0
 }
 
-# Pair Bluetooth game controllers (PS5 DualSense, Xbox). Scans for 20 s and pairs every controller it finds.
-cmd_pad() {
+# Controllers: choose PS5 / XBOX (Bluetooth pairing with a picture of which buttons to hold) or OTHER (teach the buttons).
+pad_pair() {
+    kind=$1
     command -v bluetoothctl >/dev/null 2>&1 || { PG_MENU_MODE=msg PG_MENU_MSG="BLUETOOTH TOOLS ARE NOT INSTALLED|RUN: SUDO APT INSTALL BLUEZ" "$BUILD/apps/menu/menu" --frames 360 >/dev/null 2>&1; return 0; }
+    if [ "$kind" = ps5 ]; then how="PS5: HOLD CREATE + PS UNTIL THE LIGHT FLASHES"; else how="XBOX: HOLD THE PAIR BUTTON UNTIL THE LOGO FLASHES FAST"; fi
     log=$PG_HOME/bluetooth.log; mkdir -p "$PG_HOME"; : > "$log"
-    PG_MENU_MODE=msg PG_MENU_LOG="$log" PG_MENU_MSG="PAIRING A CONTROLLER|PS5: HOLD CREATE + PS UNTIL THE LIGHT FLASHES|XBOX: HOLD THE PAIR BUTTON UNTIL THE LOGO FLASHES" "$BUILD/apps/menu/menu" >/dev/null 2>&1 &
+    PG_MENU_MODE=msg PG_MENU_ART="$kind" PG_MENU_LOG="$log" PG_MENU_MSG="$how" "$BUILD/apps/menu/menu" >/dev/null 2>&1 &
     mpid=$!
-    n=0
     {
-        echo "== SEARCHING FOR 20 SECONDS"
+        echo "== SEARCHING"
         sudo -n rfkill unblock bluetooth 2>/dev/null || true
         bluetoothctl power on
         bluetoothctl --timeout 20 scan on >/dev/null 2>&1
@@ -275,6 +276,17 @@ cmd_pad() {
     if [ "${n:-0}" -gt 0 ]; then m="CONTROLLER CONNECTED|LEFT STICK MOVES THE POINTER, A OR CROSS PRESSES|START + SHARE FOR 2 SECONDS LEAVES A GAME"
     else m="NO CONTROLLER CONNECTED|PUT IT IN PAIRING MODE AND TRY AGAIN|DETAILS: $log"; fi
     PG_MENU_MODE=msg PG_MENU_MSG="$m" "$BUILD/apps/menu/menu" --frames 420 >/dev/null 2>&1 || true
+}
+cmd_pad() {
+    while :; do
+        kind=$(PG_MENU_MODE=padmenu "$BUILD/apps/menu/menu") || break
+        case $kind in
+            ps5|xbox) pad_pair "$kind";;
+            custom)   cfg=${XDG_CONFIG_HOME:-$HOME/.config}/pi-games; mkdir -p "$cfg"
+                      PG_MENU_MODE=padmap PG_PADMAP_FILE="$cfg/gamecontrollerdb.txt" "$BUILD/apps/menu/menu" >/dev/null || true;;
+            *) break;;
+        esac
+    done
 }
 
 # On-screen touch menu: pick a game, play it, come back to the menu. A parent leaving a game lands in the menu again;

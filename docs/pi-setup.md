@@ -91,11 +91,16 @@ on the on-screen keyboard, press JOIN (or SKIP). Later, hold **both bottom corne
 
 ## 7. Game controllers (PS5, Xbox) over Bluetooth
 
-The Zero 2 W has Bluetooth 4.2. In the menu, hold both bottom corners, tap **GAMEPAD**, and put the controller in pairing
-mode (PS5: hold Create + PS until the light bar flashes; Xbox: hold the pair button until the logo flashes quickly).
-Or from SSH: `tools/pg gamepad`. A paired controller reconnects by itself when you press its PS / Xbox button.
+The Zero 2 W has Bluetooth 4.2. In the menu, hold both bottom corners and tap **GAMEPAD** (or `tools/pg gamepad`):
+- **PS5** / **XBOX**: shows the controller with the buttons to hold lit up, searches for 20 s and pairs what it finds.
+- **OTHER**: a blank controller you teach. Connect any pad (USB or already paired), then press each control as it lights
+  up; the result is saved to `~/.config/pi-games/gamecontrollerdb.txt` and loaded by every game.
+A paired controller reconnects by itself when you press its PS / Xbox button.
 
 In every game and the menu a controller drives an on-screen pointer that acts as one finger: left stick or d-pad moves
 it, A / Cross or either trigger presses, START + BACK/SHARE held for 2 s leaves the game. Up to four controllers.
 Wired USB controllers work the same way with no pairing. Not yet verified with real controllers; Xbox pads over
 Bluetooth are known to need current controller firmware on Linux.
+
+Games can also read controllers directly (`pg_pad()` in `sdk/pg.h`: sticks, triggers, buttons, up to four pads) and
+switch the pointer off with `pg_pad_pointer(false)`. Touch must keep working on its own.
