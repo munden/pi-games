@@ -37,6 +37,13 @@ If you cannot measure something on the real Pi (you almost never can), design wi
 
 ## 3. The player: a 4-year-old (hard requirements)
 
+**Tone (maintainer decision, overrides older habits): not babyish.** The child is 4 but the games should feel like real
+console games a kid looks up to: Spyro, Crash, Mario 64, arcade cabinets. No pastel nursery look, no polka-dot wallpaper,
+bunting, smiley faces on everything, or toddler-toy framing. Strong, rich colours with dark values and contrast.
+Games need lasting play value (minutes, not seconds): things to combine, discover, or get better at.
+Where the maintainer has specified a mechanic for a particular game (a hold-to-select, a level timer, a 2D game),
+that instruction wins over the general rules below.
+
 1. **Touch only.** Everything works with fingers, fists and palms. Never require keyboard, mouse or gamepad.
 2. **No reading.** No menus, instructions, scores, timers or labels needed to play. Pictures and motion only.
    Letters/numbers may appear as toy content (alphabet blocks), never as instructions.
@@ -49,8 +56,8 @@ If you cannot measure something on the real Pi (you almost never can), design wi
    top corners: they belong to the parent gate.
 7. **Alive when idle.** Something gentle is always moving, and within 3 s an inviting cue shows where to touch
    (a bobbing toy, a pointing hand sprite). A child who walks up to the screen must know what to do without help.
-8. **Only taps and drags.** No long-press, double-tap, pinch, rotate, edge swipes, multi-finger gestures.
-9. **Gentle sound.** Use `pg_sfx_*`, `pg_tone`, `pg_note_hz` (pentatonic: any mix sounds nice). Nothing sudden or loud,
+8. **Only taps and drags by default.** No double-tap, pinch, rotate, edge swipes, multi-finger gestures. Press-and-hold only where the maintainer asked for it.
+9. **Sound only when it makes sense.** A sound marks an event in the world (a pop, an impact, a spell, a success), never a touch by itself: no sound on every touch, no tones whose pitch depends on where the finger is. Use `pg_sfx_*`, `pg_tone`, `pg_note_hz`. Nothing sudden or loud,
    no sound over 1.5 s, no harsh/high shrieks, no unstoppable music, no speech. `vol` <= 0.8. Never touch the master volume.
    Rate-limit collision sounds (the presets already do). Audio may be missing: the game must work in silence.
 10. **No flashing.** No full-screen flashes, nothing large flickering faster than 3 Hz, no strobing sparkles.
@@ -174,6 +181,7 @@ make shot GAME=ball-pit       # headless screenshot -> build/shots/ball-pit.png 
 make icon GAME=ball-pit       # games/ball-pit/icon.bmp
 make check GAME=ball-pit      # lint + manifest + -Werror build + headless smoke + unit tests
 make check SAN=1              # same under AddressSanitizer + UBSan (do this before you finish)
+make ... BUILD=build/<id>     # agents working in parallel: give every make command your own build dir, or builds collide
 ```
 Headless testing is the only testing agents can do, so use it properly (`docs/testing.md`):
 `--headless --frames N --touch-script F --screenshot P.png --seed N`. A touch script injects fingers by canvas
