@@ -1183,6 +1183,7 @@ int pg_run(const PG_Game *game, int argc, char **argv)
                    "work includes software rasterising; the Pi Zero 2 W runs update+cpu3d roughly 8x slower)",
                    (unsigned long long)G.tick, G.stat_sum / G.stat_n, G.stat_max, G.stat_upd / G.stat_n, G.stat_3d / G.stat_n,
                    (unsigned long long)(G.stat_tris / G.stat_n), (unsigned long long)G.stat_tris_max);
+        pg_audio_samples_off();
         if (g->shutdown) g->shutdown();
     }
 

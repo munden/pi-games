@@ -26,6 +26,20 @@ typedef struct {
     uint32_t rng, serial;
 } Voice;
 
+/* sample voices: game-made PCM, resampled with linear interpolation, 16.16-style position in a double-free way */
+#define MAX_SVOICES 24
+typedef struct {
+    bool     active;
+    const int16_t *pcm;
+    uint32_t frames, loop_a, loop_b;
+    uint64_t pos, step;                  /* 32.32 fixed point, in source frames */
+    float    gain, vol, target;          /* gain: attack/release ramp 0..1; vol slides to target */
+    float    dgain;                      /* per output frame; negative while releasing */
+    int      handle;
+} SVoice;
+static SVoice svoices[MAX_SVOICES];
+static int    shandle_ctr;
+
 static SDL_AudioDeviceID dev;
 static Voice    voices[MAX_VOICES];
 static float    master = 0.5f;
@@ -80,6 +94,25 @@ static void audio_cb(void *ud, Uint8 *stream, int len)
                 if (v->t >= v->dur) { v->active = false; break; }
             }
         }
+        for (int vi = 0; vi < MAX_SVOICES; vi++) {
+            SVoice *v = &svoices[vi];
+            if (!v->active) continue;
+            for (int i = 0; i < n; i++) {
+                uint32_t ip = (uint32_t)(v->pos >> 32);
+                if (v->loop_b) { if (ip >= v->loop_b) { v->pos -= (uint64_t)(v->loop_b - v->loop_a) << 32; ip = (uint32_t)(v->pos >> 32); } }
+                else if (ip + 1 >= v->frames) { v->active = false; break; }
+                uint32_t ip1 = ip + 1;
+                if (v->loop_b && ip1 >= v->loop_b) ip1 = v->loop_a;
+                float fr = (float)(uint32_t)(v->pos & 0xFFFFFFFFu) * (1.0f / 4294967296.0f);
+                float a = (float)v->pcm[ip], b = (float)v->pcm[ip1];
+                v->vol += (v->target - v->vol) * 0.002f;
+                mix[i] += (a + (b - a) * fr) * (1.0f / 32768.0f) * v->gain * v->vol;
+                v->gain += v->dgain;
+                if (v->gain >= 1.0f) { v->gain = 1.0f; if (v->dgain > 0) v->dgain = 0; }
+                if (v->gain <= 0.0f && v->dgain < 0) { v->active = false; break; }
+                v->pos += v->step;
+            }
+        }
         for (int i = 0; i < n; i++) {
             float y = fast_tanh(mix[i] * master) * 0.85f;
             int16_t s16 = (int16_t)(y * 32767.0f);
@@ -105,6 +138,60 @@ void pg_audio_shutdown(void)
 {
     if (dev) { SDL_CloseAudioDevice(dev); dev = 0; }
     memset(voices, 0, sizeof voices);
+    memset(svoices, 0, sizeof svoices);
+}
+
+void pg_audio_samples_off(void)
+{
+    if (dev) SDL_LockAudioDevice(dev);
+    memset(svoices, 0, sizeof svoices);
+    if (dev) SDL_UnlockAudioDevice(dev);
+}
+
+int pg_sample_play(const PG_Sample *s, float pitch, float vol)
+{
+    if (!dev || !s || !s->pcm || s->frames < 2 || s->rate < 1000) return 0;
+    pitch = pitch < 0.05f ? 0.05f : pitch > 16.0f ? 16.0f : pitch;
+    vol = vol < 0 ? 0 : vol > 1 ? 1 : vol;
+    SDL_LockAudioDevice(dev);
+    int pick = 0, oldest = 0x7FFFFFFF;
+    for (int i = 0; i < MAX_SVOICES; i++) {
+        if (!svoices[i].active) { pick = i; break; }
+        if (svoices[i].handle < oldest) { oldest = svoices[i].handle; pick = i; }
+    }
+    SVoice *v = &svoices[pick];
+    memset(v, 0, sizeof *v);
+    v->pcm = s->pcm; v->frames = (uint32_t)s->frames;
+    if (s->loop_end > s->loop_start + 1 && s->loop_start >= 0 && s->loop_end < s->frames) { v->loop_a = (uint32_t)s->loop_start; v->loop_b = (uint32_t)s->loop_end; }
+    v->step = (uint64_t)((double)pitch * (double)s->rate / (double)RATE * 4294967296.0);
+    v->vol = v->target = vol;
+    v->dgain = 1.0f / (0.002f * RATE);                 /* 2 ms attack ramp: no click even if the PCM starts loud */
+    if (++shandle_ctr <= 0) shandle_ctr = 1;
+    v->handle = shandle_ctr;
+    v->active = true;
+    int h = v->handle;
+    SDL_UnlockAudioDevice(dev);
+    return h;
+}
+
+void pg_sample_stop(int handle, float release_ms)
+{
+    if (!dev || handle <= 0) return;
+    release_ms = release_ms < 3 ? 3 : release_ms > 3000 ? 3000 : release_ms;
+    SDL_LockAudioDevice(dev);
+    for (int i = 0; i < MAX_SVOICES; i++)
+        if (svoices[i].active && svoices[i].handle == handle) svoices[i].dgain = -1.0f / (release_ms * 0.001f * RATE);
+    SDL_UnlockAudioDevice(dev);
+}
+
+void pg_sample_volume(int handle, float vol)
+{
+    if (!dev || handle <= 0) return;
+    vol = vol < 0 ? 0 : vol > 1 ? 1 : vol;
+    SDL_LockAudioDevice(dev);
+    for (int i = 0; i < MAX_SVOICES; i++)
+        if (svoices[i].active && svoices[i].handle == handle) svoices[i].target = vol;
+    SDL_UnlockAudioDevice(dev);
 }
 
 static void voice_start(PG_Wave w, float f0, float f1, float ms, float vol, float attack_ms, float delay_ms)

@@ -124,6 +124,20 @@ void pg_sfx_squish(float vol, float pitch);          /* wet bloop for jelly */
 void pg_sfx_sparkle(float vol);            /* quick rising twinkle */
 void pg_audio_set_master(float v);         /* 0..1; default 0.5. Prefer leaving it alone. */
 
+/* Game-made samples, for instruments. Synthesise mono 16-bit PCM once in init() (any rate; 24000 is plenty), keep the
+ * memory alive and unchanged until shutdown(), and play it at any pitch. The SDK only reads it. Up to 24 sample voices
+ * sound at once (the oldest is replaced). A looped sample (loop_end > loop_start) sustains until pg_sample_stop. */
+typedef struct PG_Sample {
+    const int16_t *pcm;                    /* mono */
+    int frames;                            /* length of pcm */
+    int rate;                              /* Hz the pcm was made at */
+    int loop_start, loop_end;              /* frames; 0,0 = play once */
+} PG_Sample;
+int  pg_sample_play(const PG_Sample *s, float pitch, float vol);  /* pitch 1 = as recorded, 2 = an octave up. Returns a
+                                                                     voice handle (0 if silent) */
+void pg_sample_stop(int handle, float release_ms);                /* fade a voice out (stale handles are ignored) */
+void pg_sample_volume(int handle, float vol);                     /* change a sounding voice smoothly (breath, swells) */
+
 /* -------------------------------------------------------------------- saves */
 /* Small persistent data such as a high score. One file per `name` (letters, digits, '-', '_'; <= 32 chars), at most
  * 4096 bytes, stored under ~/.local/share/pi-games/saves/<game id>/ and written atomically. Save only on events

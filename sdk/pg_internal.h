@@ -5,6 +5,7 @@
 
 void pg_audio_init(bool headless);
 void pg_audio_shutdown(void);
+void pg_audio_samples_off(void);      /* before the game's shutdown(): nothing reads game PCM afterwards */
 void pg_gfx_init(SDL_Renderer *r);
 void pg_gfx_shutdown(void);
 void pg3d_init(SDL_Renderer *r);
