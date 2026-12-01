@@ -3,6 +3,7 @@
 # the PR scope checker, and the whole subscribe -> sync -> run -> prune flow of tools/pg on a throw-away repo.
 # usage: tools/selftest.sh [BUILD_DIR]      (BUILD_DIR must contain tools/pgcat and sdk/; default: build)
 cd "$(dirname "$0")/.." || exit 2
+unset MAKEFLAGS MAKEOVERRIDES MFLAGS GAME GAMES      # when run from "make check GAMES=...", do not leak that into the throw-away repo
 B=${1:-build}
 PGCAT=$B/tools/pgcat
 SANARG=""; case "$B" in *-san*) SANARG="SAN=1";; esac   # sanitized object files need sanitized links

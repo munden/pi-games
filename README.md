@@ -10,14 +10,12 @@ channel each one is merged into.
 
 ## The games
 
-| id | what a child does |
+| id | what it is |
 |---|---|
-| `ball-pit` | scoop, fling and pour bouncy balls in a giant toy-box ball pit |
-| `block-tower` | grab chunky toy blocks, build towers, knock them down |
-| `sand-pour` | pour rainbow sand through pegs and funnels, open the trapdoor to drain it |
-| `draw-roll` | draw ramps with ten fingers and watch balls roll down them |
-| `balloon-party` | pop balloons that play notes, or bat them around |
-| `jelly-blobs` | poke, stretch and fling squishy jelly creatures with faces |
+| `playbox` | one big physics sandbox: balls, blocks, sand, drawn ramps, balloons, a grab hand, an eraser and a clear button |
+| `finger-paint` | paint with every finger: colours, brush sizes, paint mixing and smudging |
+
+More are in progress (`rail-rush`, `wizard-smash`, `find-finn`).
 
 (`games/_template` is the starter and the visual reference.) Every game starts in the implicit `incubating`
 channel; promote it by listing its id in `channels/community.txt` or `channels/stable.txt`.

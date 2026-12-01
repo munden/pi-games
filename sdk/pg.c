@@ -909,7 +909,10 @@ static void render_frame(const PG_Game *g)
     G.work_acc_ms = 0;
     G.stat_upd += upd_ms; G.stat_3d += pg3d_cpu_ms();
     { int tr = pg3d_last_tris(); G.stat_tris += (uint64_t)tr; if ((uint64_t)tr > G.stat_tris_max) G.stat_tris_max = (uint64_t)tr; }
-    G.frame_ms = G.frame_ms == 0 ? (float)work : G.frame_ms * 0.9f + (float)work * 0.1f;
+    /* headless renders in software, which says nothing about the device: report only the game's own CPU there,
+     * so code that sheds load above ~12 ms behaves in tests as it would on a healthy Pi */
+    double fm = G.headless ? upd_ms + (double)pg3d_cpu_ms() : work;
+    G.frame_ms = G.frame_ms == 0 ? (float)fm : G.frame_ms * 0.9f + (float)fm * 0.1f;
     G.stat_sum += work; if (work > G.stat_max) G.stat_max = work; G.stat_n++;
 
     if (!G.headless) {

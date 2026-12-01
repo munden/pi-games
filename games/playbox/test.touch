@@ -1,0 +1,22 @@
+# Playbox: every tool, then CLEAR, then ten fingers. Tool buttons sit at canvas y=490, x = 70 + 106*i; CLEAR at x=870.
+tap   5 0 70 490
+hold  10 22 0 300 100
+hold  10 22 1 560 60
+tap   34 0 176 490
+hold  38 14 0 640 150
+tap   55 0 282 490
+drag  60 30 0 150 40 250 60
+drag  60 30 1 700 40 780 70
+tap   92 0 388 490
+drag  96 20 0 60 330 300 360
+drag  96 20 1 900 300 640 330
+tap   120 0 494 490
+hold  124 18 0 480 380
+hold  124 18 1 600 380
+tap   146 0 600 490
+drag  150 20 0 300 300 500 200
+tap   174 0 706 490
+wave  178 20 0 400 300 80 1
+tap   200 0 870 490
+tap   216 0 70 490
+fuzz  222 78 10
