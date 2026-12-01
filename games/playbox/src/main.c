@@ -44,6 +44,44 @@ static int press_t[N_BTN];
 static int idle_ticks, last_sfx, clear_t = -1000, drop_cd;
 static float cam_dx, cam_dy;
 
+/* Fans on every wall. Tap one to switch it on or off; a running fan blows balls, blocks and balloons along its beam. */
+typedef struct { float x, y, dx, dy; int on; float spin, kick; } Fan;
+#define N_FAN 8
+#define FAN_RANGE 560.0f
+#define FAN_HALF  78.0f
+#define FAN_HIT   50.0f
+static Fan fans[N_FAN] = {
+    { -446, 160, 1, 0, 0, 0, 0 }, { -446, 0, 1, 0, 0, 0, 0 },
+    {  446, 160, -1, 0, 0, 0, 0 }, {  446, 0, -1, 0, 0, 0, 0 },
+    { -230, 244, 0, -1, 0, 0, 0 }, {  230, 244, 0, -1, 0, 0, 0 },
+    { -300, FLOOR_Y + 12, 0, 1, 0, 0, 0 }, { 300, FLOOR_Y + 12, 0, 1, 0, 0, 0 },
+};
+
+static int fan_at(float x, float y)
+{
+    for (int i = 0; i < N_FAN; i++) if (hypotf(x - fans[i].x, y - fans[i].y) < FAN_HIT) return i;
+    return -1;
+}
+
+static void fans_step(void)
+{
+    for (int i = 0; i < N_FAN; i++) {
+        Fan *f = &fans[i];
+        f->kick *= 0.9f;
+        f->spin += f->on ? 0.45f : 0.012f;
+        if (!f->on) continue;
+        for (int k = 0; k < pg_world_capacity(W); k++) {
+            PG_Body *b = pg_world_body(W, k);
+            if (!b->alive || b->inv_mass == 0) continue;
+            float rx = b->x - f->x, ry = b->y - f->y;
+            float along = rx * f->dx + ry * f->dy, side = fabsf(rx * f->dy - ry * f->dx);
+            if (along < 0 || along > FAN_RANGE || side > FAN_HALF) continue;
+            float k2 = (1.0f - along / FAN_RANGE) * (1.0f - 0.5f * side / FAN_HALF) / b->inv_mass;
+            pg_body_apply_force(b, f->dx * 2600.0f * k2, f->dy * 2600.0f * k2);
+        }
+    }
+}
+
 static PG_Tex t_wall, t_fan, t_floor, t_tray, t_slab, t_ramp, t_balloon, t_ball[5], t_block[4], t_icon[N_BTN];
 static PG_Mesh *m_ball[3], *m_block, *m_box, *m_btn, *m_icon, *m_tray, *m_post, *m_wall, *m_floor, *m_pipe, *m_fan;
 
@@ -195,6 +233,7 @@ static void do_clear(void)
     add_walls();
     sand_clear();
     for (int i = 0; i < PG_MAX_TOUCH; i++) { fin[i].grab = NULL; fin[i].made = 0; }
+    for (int i = 0; i < N_FAN; i++) fans[i].on = 0;
     memset(sparks, 0, sizeof sparks);
     memset(serial_of, 0, sizeof serial_of);
     clear_t = (int)pg_ticks();
@@ -451,6 +490,13 @@ static void update(void)
         float x, y; wpos(&t[i], &x, &y);
         if (t[i].state == PG_TOUCH_DOWN) {
             f->in_tray = 0; f->active = 1; f->grab = NULL; f->cd = 0;
+            int fi = fan_at(x, y);
+            if (fi >= 0) {                                   /* a tap on a fan switches it, whatever tool is chosen */
+                fans[fi].on = !fans[fi].on; fans[fi].kick = 1;
+                if (fans[fi].on) pg_sfx_whoosh(0.4f); else pg_sfx_tap(0.4f);
+                f->active = 0;
+                continue;
+            }
             if (y <= FLOOR_Y) {
                 f->in_tray = 1;
                 int b = hit_button(x, y);
@@ -480,6 +526,7 @@ static void update(void)
         pg_body_apply_force(b, sinf(tm * 1.1f + (float)i) * m * 90.0f, m * (900.0f + 650.0f));
         if (b->vy > 240) b->vy = 240;
     }
+    fans_step();
     pg_world_step(W, PG_DT);
     for (int i = 0; i < pg_world_capacity(W); i++) {          /* nothing may leave the box */
         PG_Body *b = pg_world_body(W, i);
@@ -507,10 +554,6 @@ static void draw_scene_back(float tm)
     pg3d_mesh(m_pipe, t_ramp, &m, col_of(0xE87A24), PG3D_BG);
     m = pg_m4_mul(pg_m4_translate(0, 112, WALL_Z + 22), pg_m4_rot_z(PG_PI * 0.5f));
     pg3d_mesh(m_pipe, t_ramp, &m, col_of(0x20B8B0), PG3D_BG);
-    m = pg_m4_mul(pg_m4_translate(-400, 20, WALL_Z + 6), pg_m4_rot_z(tm * 0.5f));
-    pg3d_mesh(m_fan, t_fan, &m, pg_rgb(255, 255, 255), PG3D_BG | PG3D_UNLIT);
-    m = pg_m4_mul(pg_m4_translate(430, 250 - 60, WALL_Z + 6), pg_m4_rot_z(-tm * 0.35f));
-    pg3d_mesh(m_fan, t_fan, &m, pg_rgb(255, 255, 255), PG3D_BG | PG3D_UNLIT);
     m = pg_m4_translate(0, -170, -130 + 10);
     pg3d_mesh(m_floor, t_floor, &m, pg_rgb(255, 255, 255), PG3D_BG);
     for (int i = 0; i < 3; i++) {                                    /* soft lamps washing the wall */
@@ -622,6 +665,20 @@ static void render(SDL_Renderer *r)
     sand_draw(r, ox, oy);
 
     /* ---- batch 2: toys, ramps, sparks, glows */
+    for (int i = 0; i < N_FAN; i++) {                         /* the wall fans and their wind */
+        const Fan *f = &fans[i];
+        float sc = 0.40f * (1.0f + 0.15f * f->kick), flat = f->dy != 0 ? 0.45f : 1.0f, narrow = f->dx != 0 ? 0.45f : 1.0f;
+        PG_M4 fm = pg_m4_mul(pg_m4_translate(f->x, f->y, 4), pg_m4_mul(pg_m4_scale(sc * narrow, sc * flat, 1), pg_m4_rot_z(f->spin)));
+        pg3d_mesh(m_fan, t_fan, &fm, f->on ? pg_rgb(255, 255, 255) : pg_rgb(150, 156, 170), PG3D_UNLIT | PG3D_TWOSIDED);
+        if (!f->on) continue;
+        pg3d_sprite(pg3d_builtin(PG3D_TEX_GLOW), pg_v3(f->x, f->y, 8), 120, 120, 0, pg_rgba(120, 220, 255, 150), PG3D_ADDITIVE);
+        for (int k = 0; k < 7; k++) {                         /* streaks drifting down the beam */
+            float d = fmodf(tm * 420.0f + (float)k * 83.0f + (float)i * 37.0f, FAN_RANGE);
+            float off = sinf((float)(k * 7 + i) * 1.7f) * FAN_HALF * 0.8f, al = 1.0f - d / FAN_RANGE;
+            float px = f->x + f->dx * d + f->dy * off, py = f->y + f->dy * d - f->dx * off;
+            pg3d_sprite(pg3d_builtin(PG3D_TEX_GLOW), pg_v3(px, py, 6), f->dx != 0 ? 46 : 12, f->dx != 0 ? 12 : 46, 0, pg_rgba(190, 235, 255, (uint8_t)(110.0f * al)), PG3D_ADDITIVE);
+        }
+    }
     float budget = 8200.0f - 1500.0f - (float)nblk * 44 - (float)npc * 12 - (float)nsp * 4 - (float)(nb + nbal + nblk) * 4;
     float per = budget / (float)((nb + nbal) > 0 ? (nb + nbal) : 1);
     int lod = per >= 330 ? 0 : per >= 200 ? 1 : 2;
