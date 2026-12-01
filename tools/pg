@@ -234,7 +234,7 @@ UNIT
 # Update from the repository: fast-forward pull, rebuild, and show a message screen while the Pi works.
 cmd_update() {
     log=$PG_HOME/update.log; mkdir -p "$PG_HOME"; : > "$log"
-    PG_MENU_MODE=msg PG_MENU_LOG="$log" PG_MENU_MSG="UPDATING THE GAMES" "$BUILD/apps/menu/menu" >/dev/null 2>&1 &
+    PG_GATE=0 PG_MENU_MODE=msg PG_MENU_LOG="$log" PG_MENU_MSG="UPDATING THE GAMES" "$BUILD/apps/menu/menu" >/dev/null 2>&1 &
     mpid=$!
     ok=1
     {
@@ -245,7 +245,7 @@ cmd_update() {
         make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} sdk tools games apps || exit 1
         echo "== FINISHING"
     } >>"$log" 2>&1 || ok=0
-    kill "$mpid" 2>/dev/null; wait "$mpid" 2>/dev/null || true
+    kill "$mpid" 2>/dev/null || true; wait "$mpid" 2>/dev/null || true
     if [ "$ok" = 1 ]; then m="UPDATED"; else m="UPDATE FAILED|THE OLD GAMES ARE STILL HERE|$(tail -n 1 "$log" | cut -c1-60)"; fi
     PG_MENU_MODE=msg PG_MENU_MSG="$m" "$BUILD/apps/menu/menu" --frames 300 >/dev/null 2>&1 || true
     return 0
@@ -257,12 +257,15 @@ pad_pair() {
     command -v bluetoothctl >/dev/null 2>&1 || { PG_MENU_MODE=msg PG_MENU_MSG="BLUETOOTH TOOLS ARE NOT INSTALLED|RUN: SUDO APT INSTALL BLUEZ" "$BUILD/apps/menu/menu" --frames 360 >/dev/null 2>&1; return 0; }
     if [ "$kind" = ps5 ]; then how="PS5: HOLD CREATE + PS UNTIL THE LIGHT FLASHES"; else how="XBOX: HOLD THE PAIR BUTTON UNTIL THE LOGO FLASHES FAST"; fi
     log=$PG_HOME/bluetooth.log; mkdir -p "$PG_HOME"; : > "$log"
-    PG_MENU_MODE=msg PG_MENU_ART="$kind" PG_MENU_LOG="$log" PG_MENU_MSG="$how" "$BUILD/apps/menu/menu" >/dev/null 2>&1 &
+    PG_GATE=0 PG_MENU_MODE=msg PG_MENU_ART="$kind" PG_MENU_LOG="$log" PG_MENU_MSG="$how" "$BUILD/apps/menu/menu" >/dev/null 2>&1 &
     mpid=$!
     {
         echo "== SEARCHING"
-        sudo -n rfkill unblock bluetooth 2>/dev/null || true
-        bluetoothctl power on
+        # Raspberry Pi OS keeps the radio blocked until told otherwise; the service may also be stopped
+        sudo -n rfkill unblock bluetooth 2>/dev/null || rfkill unblock bluetooth 2>/dev/null || true
+        sudo -n systemctl start bluetooth 2>/dev/null || true
+        sleep 2
+        bluetoothctl power on || { sleep 2; sudo -n rfkill unblock all 2>/dev/null || true; sudo -n systemctl restart bluetooth 2>/dev/null || true; sleep 3; bluetoothctl power on; } || echo "BLUETOOTH WOULD NOT SWITCH ON"
         bluetoothctl --timeout 20 scan on >/dev/null 2>&1
         echo "== PAIRING"
         bluetoothctl devices | grep -iE 'controller|dualsense|xbox|gamepad' | while read -r _ mac name; do
@@ -272,8 +275,9 @@ pad_pair() {
         echo "== DONE"
     } >>"$log" 2>&1
     n=$(grep -c 'Connection successful' "$log" || true)
-    kill "$mpid" 2>/dev/null; wait "$mpid" 2>/dev/null || true
+    kill "$mpid" 2>/dev/null || true; wait "$mpid" 2>/dev/null || true
     if [ "${n:-0}" -gt 0 ]; then m="CONTROLLER CONNECTED|LEFT STICK MOVES THE POINTER, A OR CROSS PRESSES|START + SHARE FOR 2 SECONDS LEAVES A GAME"
+    elif grep -q "BLUETOOTH WOULD NOT SWITCH ON" "$log"; then m="BLUETOOTH WOULD NOT SWITCH ON|OVER SSH TRY: SUDO RFKILL UNBLOCK ALL|THEN: SUDO SYSTEMCTL RESTART BLUETOOTH"
     else m="NO CONTROLLER CONNECTED|PUT IT IN PAIRING MODE AND TRY AGAIN|DETAILS: $log"; fi
     PG_MENU_MODE=msg PG_MENU_MSG="$m" "$BUILD/apps/menu/menu" --frames 420 >/dev/null 2>&1 || true
 }

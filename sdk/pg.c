@@ -587,6 +587,9 @@ static void pump_events(void)
 /* ============================================================== parent gate */
 static void gate_update(void)
 {
+    static int gate_off = -1;                       /* PG_GATE=0: busy screens that must not be closed by the exit gesture */
+    if (gate_off < 0) { const char *e = getenv("PG_GATE"); gate_off = e && e[0] == '0'; }
+    if (gate_off) return;
     bool tl = false, tr = false;
     for (int i = 0; i < PG_MAX_TOUCH; i++) {
         const PG_Touch *t = &touch[i];
