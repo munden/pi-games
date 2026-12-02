@@ -266,12 +266,16 @@ static PG_Tex brass(void)
     PG_Image *im = pg_img_new(32, 64, 0xFFC8962Au);
     for (int y = 0; y < 64; y++) {
         float v = (float)y / 63.0f;
-        float spec = powf(0.5f + 0.5f * cosf((v - 0.30f) * PG_TAU), 14.0f);
-        float diff = 0.48f + 0.52f * (0.5f + 0.5f * cosf((v - 0.2f) * PG_TAU));
-        float rim = powf(0.5f + 0.5f * cosf((v - 0.78f) * PG_TAU), 10.0f) * 0.35f;
+        float spec = powf(0.5f + 0.5f * cosf((v - 0.30f) * PG_TAU), 28.0f);
+        float spec2 = powf(0.5f + 0.5f * cosf((v - 0.40f) * PG_TAU), 90.0f);
+        float diff = 0.30f + 0.70f * (0.5f + 0.5f * cosf((v - 0.24f) * PG_TAU));
+        float rim = powf(0.5f + 0.5f * cosf((v - 0.80f) * PG_TAU), 14.0f) * 0.55f;      /* warm bounce light on the underside */
         for (int x = 0; x < 32; x++) {
-            uint32_t c = pg_argb_scale(0xFFD6A12Eu, diff * (0.96f + 0.08f * rnd(x, y, 91)));
-            c = pg_argb_lerp(c, 0xFFFFF0C0u, spec * 0.8f + rim);
+            uint32_t c = pg_argb_lerp(0xFF6A3A0Au, 0xFFE8B03Au, diff);
+            c = pg_argb_scale(c, 0.97f + 0.05f * rnd(x, y, 91));
+            c = pg_argb_lerp(c, 0xFFFFD890u, rim * 0.6f);
+            c = pg_argb_lerp(c, 0xFFFFF6D8u, spec * 0.85f);
+            c = pg_argb_lerp(c, 0xFFFFFFFFu, spec2);
             im->px[y * 32 + x] = c;
         }
     }
@@ -310,19 +314,18 @@ static PG_Tex barwood(uint32_t base, uint32_t dark, uint32_t seed)
     }
     pg_img_disc(im, 32, 22, 3.5f, 0xFF2A1A12u); pg_img_disc(im, 32, 106, 3.5f, 0xFF2A1A12u);       /* string holes */
     pg_img_line(im, 0, 22, 64, 22, 1.2f, 0x44201008u);
+    pg_img_disc(im, 32, 64, 15, 0x1A000000u); pg_img_disc(im, 32, 62, 8, 0x22FFE0B0u); pg_img_disc(im, 29, 70, 4, 0x22301808u);   /* mallet wear */
+    for (int i = 0; i < 6; i++) pg_img_line(im, 18.0f + (float)i * 5, 52, 20.0f + (float)i * 5, 78, 0.8f, 0x22301008u);
     return finish(im);
 }
 
-static PG_Tex kalimba(void)
+static PG_Tex kalimba(void)                  /* smooth wood: it is stretched over a wide board, details are geometry */
 {
-    PG_Image *im = pg_img_new(128, 128, 0xFFD8A869u);
-    for (int y = 0; y < 128; y++) for (int x = 0; x < 128; x++) {
-        float g = fbm((float)x * 0.03f, (float)y * 0.4f, 95);
-        im->px[y * 128 + x] = pg_argb_scale(pg_argb_lerp(0xFFB27A3Eu, 0xFFE8BC7Cu, g), 0.9f + 0.15f * rnd(x, y, 96));
+    PG_Image *im = pg_img_new(128, 64, 0xFFD8A869u);
+    for (int y = 0; y < 64; y++) for (int x = 0; x < 128; x++) {
+        float g = fbm((float)x * 0.05f, (float)y * 0.5f, 95);
+        im->px[y * 128 + x] = pg_argb_scale(pg_argb_lerp(0xFFB88046u, 0xFFE8BC7Cu, g), 0.97f + 0.04f * rnd(x, y, 96));
     }
-    pg_img_disc(im, 64, 98, 20, 0xFF241208u);
-    pg_img_ring(im, 64, 98, 22, 3, 0xFF6A4020u);
-    pg_img_frame(im, 0, 0, 128, 128, 4, 0xFF8A5A2Au);
     return finish(im);
 }
 
@@ -347,34 +350,39 @@ static PG_Tex chrome(void)
     PG_Image *im = pg_img_new(64, 32, 0xFFB8BCC4u);
     for (int x = 0; x < 64; x++) {
         float u = (float)x / 63.0f;
-        float k = 0.40f + 0.60f * powf(0.5f + 0.5f * cosf((u * 2.0f - 0.35f) * PG_PI), 2.0f);
-        float h = powf(0.5f + 0.5f * cosf((u - 0.25f) * PG_TAU), 20.0f);
-        for (int y = 0; y < 32; y++) im->px[y * 64 + x] = pg_argb_lerp(pg_argb_scale(0xFFAEB6C4u, k), 0xFFFFFFFFu, h * 0.85f);
+        /* an environment: dark floor, bright window stripe, soft sky */
+        float k = 0.18f + 0.55f * powf(0.5f + 0.5f * cosf((u - 0.18f) * PG_TAU), 1.5f);
+        float stripe = powf(0.5f + 0.5f * cosf((u - 0.30f) * PG_TAU), 40.0f);
+        float edge = powf(0.5f + 0.5f * cosf((u - 0.78f) * PG_TAU), 18.0f) * 0.4f;
+        for (int y = 0; y < 32; y++) {
+            uint32_t c = pg_argb_scale(0xFFA6B2C8u, k + edge);
+            im->px[y * 64 + x] = pg_argb_lerp(c, 0xFFFFFFFFu, stripe);
+        }
     }
     return finish(im);
 }
 
-static PG_Tex panshell(void)
+static PG_Tex panshell(void)                 /* nitrided steel: smooth, because it is stretched over a big dome */
 {
-    PG_Image *im = pg_img_new(64, 64, 0xFF6A5A4Cu);
-    for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++)
-        im->px[y * 64 + x] = pg_argb_scale(0xFF8A7664u, 0.6f + 0.7f * fbm((float)x * 0.3f, (float)y * 0.3f, 99));
+    PG_Image *im = pg_img_new(128, 128, 0xFF3A3E4Au);
+    for (int y = 0; y < 128; y++) for (int x = 0; x < 128; x++) {
+        float dx = (float)x - 64, dy = (float)y - 64, r = sqrtf(dx * dx + dy * dy) / 64.0f, a = atan2f(dy, dx);
+        float n = fbm((float)x * 0.04f, (float)y * 0.04f, 99);
+        float brushed = 0.5f + 0.5f * sinf(r * 70.0f + n * 6.0f);
+        float k = 0.62f + 0.5f * (1.0f - r * 0.6f) + 0.05f * brushed + 0.1f * n + 0.04f * sinf(a * 3.0f);
+        im->px[y * 128 + x] = pg_argb_scale(pg_argb_lerp(0xFF2E3442u, 0xFF6C7488u, 0.45f + 0.3f * n), k);
+    }
     return finish(im);
 }
 
 static PG_Tex zither(void)
 {
-    PG_Image *im = pg_img_new(128, 128, 0xFFB98A4Au);
-    for (int y = 0; y < 128; y++) for (int x = 0; x < 128; x++) {
-        float g = fbm((float)x * 0.7f, (float)y * 0.025f, 101);
-        float ring = 0.5f + 0.5f * sinf(g * 30.0f);
-        im->px[y * 128 + x] = pg_argb_scale(pg_argb_lerp(0xFF8A5C2Au, 0xFFC99A58u, 0.45f + 0.5f * ring), 0.9f + 0.12f * rnd(x, y, 102));
+    PG_Image *im = pg_img_new(128, 64, 0xFFB98A4Au);
+    for (int y = 0; y < 64; y++) for (int x = 0; x < 128; x++) {
+        float g = fbm((float)x * 0.18f, (float)y * 0.02f, 101);
+        float ring = 0.5f + 0.5f * sinf(g * 14.0f);
+        im->px[y * 128 + x] = pg_argb_scale(pg_argb_lerp(0xFF92622Eu, 0xFFC99A58u, 0.45f + 0.45f * ring), 0.97f + 0.04f * rnd(x, y, 102));
     }
-    pg_img_frame(im, 0, 0, 128, 128, 7, 0xFF3A2212u);
-    pg_img_frame(im, 7, 7, 114, 114, 2, 0xFFE0B66Au);
-    pg_img_ring(im, 106, 98, 11, 2.5f, 0xFFE0B66Au); pg_img_disc(im, 106, 98, 9, 0xFF1A0E06u);
-    pg_img_ring(im, 106, 98, 15, 1.5f, 0xFF3A2212u);
-    for (int i = 0; i < 7; i++) pg_img_star(im, 16.0f + (float)i * 16.0f, 120, 3.5f, 1.5f, 4, 0.4f, 0xFFE0B66Au);
     return finish(im);
 }
 
@@ -415,6 +423,22 @@ static PG_Tex fire(void)
         float a = 1.0f - fabsf(dx) / (w > 0.05f ? w : 0.05f); a = a < 0 ? 0 : a; a *= (y < 8 ? (float)y / 8.0f : 1.0f);
         uint32_t c = pg_argb_lerp(0xFFFFF0A0u, 0xFFE8541Au, 1.0f - h * 0.9f);
         im->px[y * 64 + x] = (c & 0x00FFFFFFu) | ((uint32_t)(a * 255) << 24);
+    }
+    return finish(im);
+}
+
+static PG_Tex picture(int kind)
+{
+    PG_Image *im = pg_img_new(64, 48, 0xFF000000u);
+    if (kind == 0) {                                  /* a sunset landscape */
+        pg_img_gradient_v(im, 0, 0, 64, 30, 0xFF3A4A9AU, 0xFFF0985Au);
+        pg_img_disc(im, 40, 26, 8, 0xFFFFE08Au);
+        pg_img_disc(im, 14, 40, 22, 0xFF2E4A3Au); pg_img_disc(im, 50, 44, 24, 0xFF223A2Eu);
+        pg_img_rect(im, 0, 38, 64, 10, 0xFF1A2A22u);
+    } else {                                          /* an abstract of bright shapes */
+        pg_img_rect(im, 0, 0, 64, 48, 0xFFF0E4C8u);
+        pg_img_disc(im, 20, 22, 14, 0xFFD8402Fu); pg_img_disc(im, 40, 26, 11, 0xFF2D6AB0u);
+        pg_img_rect(im, 30, 6, 6, 36, 0xFFE8B83Au); pg_img_ring(im, 44, 14, 7, 2.5f, 0xFF2A2A2Au);
     }
     return finish(im);
 }
@@ -460,4 +484,6 @@ void paint_all(void)
     g_tx[TX_CURTAIN]  = weave(0xFFC9892Eu, 0xFFB57624u, 3, 20);
     g_tx[TX_LAMPSHADE] = weave(0xFFF6E6C0u, 0xFFEAD6A6u, 2, 21);
     g_tx[TX_FIRE]     = fire();
+    g_tx[TX_PIC0]     = picture(0);
+    g_tx[TX_PIC1]     = picture(1);
 }

@@ -97,50 +97,41 @@ static PG_Mesh *mesh_dome(float R, float depth, int rings, int segs)      /* the
 static float kx(int i) { return -315.0f + 70.0f * (float)i; }
 
 static struct {
-    /* sax */  PG_Mesh *sax_tube, *key, *keyring, *cyl8, *flange;
+    /* sax */  PG_Mesh *sax_tube, *sax_mouth, *key, *keyring, *cyl8, *flange;
     /* drums */ PG_Mesh *shell[2], *head[2], *rim[2], *rail;
-    /* pan */  PG_Mesh *dome, *pan_shell, *leg;
+    /* pan */  PG_Mesh *dome, *pan_shell, *pan_rim, *pfield, *pding, *pring, *pdring, *leg;
     /* kalimba */ PG_Mesh *kbody, *tine[NN], *bridge;
-    /* bars */ PG_Mesh *xbar[NN], *mbar[NN], *mtube[NN], *post, *crossbar, *railbox;
+    /* bars */ PG_Mesh *xbar[NN], *mbar[NN], *mtube[NN], *post, *crossbar, *railbox, *ball, *cord;
     /* piano */ PG_Mesh *wkey, *bkey, *pbody, *pfall;
     /* bells */ PG_Mesh *btube[NN], *brail;
-    /* zither */ PG_Mesh *zbody, *zstring, *peg, *zfoot;
-    PG_Tex panface;
+    /* zither */ PG_Mesh *zbody, *zstring, *peg, *zfoot, *ktrim, *ztrim, *hole, *holering;
+    PG_Tex panface, fieldtex;
 } M;
 
-static float xy_len(int i) { return 232.0f - 12.2f * (float)i; }
-static float mar_len(int i) { return 240.0f - 12.5f * (float)i; }
-static float bell_len(int i) { return 270.0f - 13.3f * (float)i; }
-static float tine_len(int i) { return 235.0f - 10.0f * (float)i; }
-static float str_len(int i) { return 255.0f - 11.0f * (float)i; }
+/* every instrument is kept below y = +95 (canvas y 175) so the top third of the picture shows the venue */
+static float xy_len(int i) { return 170.0f - 8.0f * (float)i; }
+static float mar_len(int i) { return 150.0f - 7.0f * (float)i; }
+static float bell_len(int i) { return 170.0f - 8.0f * (float)i; }
+static float tine_len(int i) { return 150.0f - 6.0f * (float)i; }
+static float str_len(int i) { return 150.0f - 6.0f * (float)i; }
 
-static float pan_ang(int k) { return (200.0f - 40.0f * (float)(k - 1)) * PG_PI / 180.0f; }
-#define PAN_CX 0.0f
-#define PAN_CY 45.0f
-#define PAN_R 205.0f
-#define PAN_TILT 0.30f           /* radians the face leans back */
+/* sax body line (a slight tilt, bow on the left, neck on the right) */
+static float sax_y(float x) { return 6.0f + 0.094f * (x + 335.0f); }
+static float sax_r(float x) { return 38.0f - 13.0f * (x + 335.0f) / 665.0f; }
+
+#define PAN_R 125.0f
+#define PAN_RR 86.0f
+#define PAN_CY 10.0f
+#define PAN_TILT 0.45f           /* radians the face leans back */
+#define PAN_NF 7
+static float pan_ang(int k) { return (210.0f - 360.0f / (float)PAN_NF * (float)(k - 1)) * PG_PI / 180.0f; }
+static float pan_h(float r) { return 26.0f * (1.0f - powf(r / PAN_R, 2.4f)); }
 
 static PG_Tex paint_panface(void)
 {
-    PG_Image *im = pg_img_new(128, 128, 0xFF5A5A62u);
-    pg_img_gradient_radial(im, 52, 48, 96, 0xFF9AA0AAu, 0xFF2E3038u);
-    for (int i = 0; i < 700; i++) {                                            /* hammered dimples */
-        uint32_t h = (uint32_t)i * 2654435761u; float x = (float)(h & 127), y = (float)((h >> 8) & 127), r = 1.0f + (float)((h >> 17) & 3) * 0.5f;
-        pg_img_disc(im, x, y, r, (i & 1) ? 0x30FFE8C0u : 0x30201008u);
-    }
-    float s = 128.0f / (2.0f * PAN_R);
-    for (int k = 1; k <= 9; k++) {
-        float a = pan_ang(k), fx = 64 + cosf(a) * 140 * s, fy = 64 - sinf(a) * 140 * s;
-        pg_img_disc(im, fx, fy, 16.0f, 0xFFE0BC84u);
-        pg_img_disc(im, fx, fy, 14.0f, 0xFF6A5440u);
-        pg_img_gradient_radial(im, fx - 3, fy - 3, 13, 0x66FFE8C0u, 0x00000000u);
-        pg_img_ring(im, fx, fy, 10, 1.2f, 0x55E8C890u);
-    }
-    pg_img_disc(im, 64, 64, 22, 0xFFE0BC84u);
-    pg_img_disc(im, 64, 64, 20, 0xFF74583Eu);
-    pg_img_gradient_radial(im, 60, 60, 19, 0x88FFE8C0u, 0x00000000u);
-    pg_img_ring(im, 64, 64, 8, 1.5f, 0x66E8C890u);
-    pg_img_ring(im, 64, 64, 61, 3, 0xFF3A2A1Cu);
+    PG_Image *im = pg_img_new(32, 32, 0xFF8A6A44u);       /* a tone field: bronze with a soft sheen */
+    pg_img_gradient_radial(im, 13, 11, 22, 0xFFE8C48Au, 0xFF6A4A2Au);
+    pg_img_gradient_radial(im, 12, 10, 8, 0x88FFFFFFu, 0x00000000u);
     PG_Tex t = pg3d_texture(im); pg_img_free(im); return t;
 }
 
@@ -148,77 +139,82 @@ static PG_Tex paint_panface(void)
 void inst_init(void)
 {
     memset(&M, 0, sizeof M);
-    /* ---- sax: path x, y, radius */
-    static const float path[][3] = {
-        { -415, 100, 66 }, { -408, 70, 54 }, { -392, 38, 47 }, { -365, 8, 43 }, { -330, -14, 42 }, { -250, -22, 41 }, { -120, -22, 40 }, { 0, -22, 39 },
-        { 120, -22, 38 }, { 250, -22, 37 }, { 330, -20, 36 }, { 372, -4, 33 }, { 398, 30, 29 }, { 406, 74, 25 }, { 398, 118, 21 }, { 372, 156, 18 },
-        { 334, 182, 16 }, { 296, 198, 14 }, { 262, 206, 12 }, { 240, 210, 10 } };
-    float ctl[20][3], pathw[60][3]; int pn = 0;                     /* widen the body, then Catmull-Rom smooth the path */
-    for (int i = 0; i < 20; i++) { ctl[i][0] = path[i][0]; ctl[i][1] = path[i][1]; ctl[i][2] = path[i][2] * (i < 12 ? 1.2f : 1.0f) * (i < 4 ? 1.12f : 1.0f); }
-    for (int i = 0; i < 19; i++) {
-        const float *p0 = ctl[i > 0 ? i - 1 : 0], *p1 = ctl[i], *p2 = ctl[i + 1], *p3 = ctl[i < 18 ? i + 2 : 19];
-        for (int k = 0; k < 2; k++) {
-            float u = (float)k * 0.5f, u2 = u * u, u3 = u2 * u;
+    /* ---- sax: x, y, radius.  A long tapering body with keys, the bow (U-bend) on the left, the flared bell returning
+     * beneath the body, and the neck curving up to the mouthpiece on the right. */
+    static const float ctl[17][3] = {
+        { -105, -60, 50 }, { -135, -80, 36 }, { -190, -92, 31 }, { -270, -96, 30 }, { -335, -90, 31 }, { -372, -66, 34 }, { -382, -30, 37 }, { -368, -8, 39 },
+        { -335, 6, 38 }, { -200, 19, 36 }, { 0, 38, 32 }, { 200, 57, 28 }, { 330, 68, 25 }, { 352, 90, 19 }, { 372, 118, 15 }, { 396, 138, 13 }, { 424, 144, 11 } };
+    float pathw[60][3]; int pn = 0;
+    for (int i = 0; i < 16; i++) {
+        const float *p0 = ctl[i > 0 ? i - 1 : 0], *p1 = ctl[i], *p2 = ctl[i + 1], *p3 = ctl[i < 15 ? i + 2 : 16];
+        for (int k = 0; k < 3; k++) {
+            float u = (float)k / 3.0f, u2 = u * u, u3 = u2 * u;
             for (int c = 0; c < 3; c++) pathw[pn][c] = 0.5f * ((2 * p1[c]) + (-p0[c] + p2[c]) * u + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * u2 + (-p0[c] + 3 * p1[c] - 3 * p2[c] + p3[c]) * u3);
             pn++;
         }
     }
-    for (int c = 0; c < 3; c++) pathw[pn][c] = ctl[19][c];
+    for (int c = 0; c < 3; c++) pathw[pn][c] = ctl[16][c];
     pn++;
-    M.sax_tube = mesh_tube((const float (*)[3])pathw, pn, 16);
-    M.key = pg_mesh_cylinder(25, 6, 14); M.keyring = pg_mesh_cylinder(31, 5, 14); M.cyl8 = pg_mesh_cylinder(1, 1, 10); M.flange = pg_mesh_cylinder(34, 4, 14);
+    M.sax_tube = mesh_tube((const float (*)[3])pathw, pn, 18);
+    static const float mp[4][3] = { { 422, 144, 12.5f }, { 442, 146, 10.5f }, { 462, 145, 8 }, { 474, 142, 4.5f } };
+    M.sax_mouth = mesh_tube(mp, 4, 10);
+    M.key = pg_mesh_cylinder(25, 6, 16); M.keyring = pg_mesh_cylinder(31, 5, 16); M.cyl8 = pg_mesh_cylinder(1, 1, 10); M.flange = pg_mesh_cylinder(34, 4, 16);
     /* ---- drums */
-    static const float dr[2] = { 64, 52 };
+    static const float dr[2] = { 54, 44 };
     for (int i = 0; i < 2; i++) {
-        M.shell[i] = pg_mesh_cylinder(dr[i], 30, 16); M.head[i] = pg_mesh_cylinder(dr[i] - 2, 3, 16); M.rim[i] = pg_mesh_cylinder(dr[i] + 5, 5, 16);
+        M.shell[i] = pg_mesh_cylinder(dr[i], 30, 22); M.head[i] = pg_mesh_cylinder(dr[i] - 2, 3, 22); M.rim[i] = pg_mesh_cylinder(dr[i] + 5, 5, 22);
     }
     M.rail = pg_mesh_bevel_box(345, 8, 8, 4);
-    /* ---- handpan */
-    M.dome = mesh_dome(PAN_R, 36, 8, 28); M.pan_shell = pg_mesh_cylinder(PAN_R, 38, 28); M.leg = pg_mesh_cylinder(1, 1, 10);
-    M.panface = paint_panface();
+    /* ---- handpan: a shallow dome, a raised rim, and real raised tone fields with rims */
+    M.dome = mesh_dome(PAN_R, 26, 10, 36); M.pan_shell = pg_mesh_cylinder(PAN_R, 24, 36); M.pan_rim = pg_mesh_torus(PAN_R, 5, 36, 7);
+    M.pfield = mesh_dome(29, 7, 3, 16); M.pding = mesh_dome(36, 10, 3, 18); M.pring = pg_mesh_torus(29, 2.6f, 16, 6); M.pdring = pg_mesh_torus(36, 3.0f, 18, 6);
+    M.leg = pg_mesh_cylinder(1, 1, 10);
+    M.fieldtex = paint_panface();
     /* ---- kalimba */
-    M.kbody = pg_mesh_bevel_box(388, 160, 24, 14);
+    M.kbody = pg_mesh_bevel_box(388, 107, 24, 14); M.ktrim = pg_mesh_bevel_box(398, 117, 18, 8); M.ztrim = pg_mesh_bevel_box(410, 112, 18, 8);
+    M.hole = pg_mesh_cylinder(20, 2, 24); M.holering = pg_mesh_torus(20, 3, 24, 6);
     for (int i = 0; i < NN; i++) M.tine[i] = pg_mesh_bevel_box(12, tine_len(i) * 0.5f, 3.5f, 2.5f);
-    M.bridge = pg_mesh_cylinder(8, 380, 10);
+    M.bridge = pg_mesh_cylinder(8, 380, 12);
     /* ---- xylophone / marimba / bells */
     for (int i = 0; i < NN; i++) {
-        M.xbar[i] = pg_mesh_bevel_box(31, xy_len(i) * 0.5f, 10, 6);
-        M.mbar[i] = pg_mesh_bevel_box(31, mar_len(i) * 0.5f, 11, 7);
-        M.mtube[i] = pg_mesh_cylinder(24, mar_len(i) * 0.26f + 6, 12);
-        M.btube[i] = pg_mesh_cylinder(19, bell_len(i) * 0.5f, 14);
+        M.xbar[i] = pg_mesh_bevel_box(31, xy_len(i) * 0.5f, 10, 13);
+        M.mbar[i] = pg_mesh_bevel_box(31, mar_len(i) * 0.5f, 11, 12);
+        M.mtube[i] = pg_mesh_cylinder(24, mar_len(i) * 0.22f, 16);
+        M.btube[i] = pg_mesh_cylinder(19, bell_len(i) * 0.5f, 18);
     }
     M.post = pg_mesh_bevel_box(14, 1, 14, 5); M.crossbar = pg_mesh_bevel_box(1, 7, 7, 3); M.railbox = pg_mesh_bevel_box(1, 8, 9, 4);
     M.brail = pg_mesh_bevel_box(395, 12, 14, 5);
+    M.ball = pg_mesh_sphere(1.0f, 10, 7); M.cord = pg_mesh_cylinder(1, 1, 6);
     /* ---- piano */
-    M.wkey = pg_mesh_bevel_box(33, 112, 9, 4); M.bkey = pg_mesh_bevel_box(20, 62, 13, 5);
-    M.pbody = pg_mesh_bevel_box(398, 100, 24, 12); M.pfall = pg_mesh_bevel_box(405, 20, 20, 10);
+    M.wkey = pg_mesh_bevel_box(33, 75, 9, 4); M.bkey = pg_mesh_bevel_box(20, 42, 13, 5);
+    M.pbody = pg_mesh_bevel_box(398, 50, 24, 12); M.pfall = pg_mesh_bevel_box(405, 12, 20, 8);
     /* ---- zither */
-    M.zbody = pg_mesh_bevel_box(398, 150, 22, 14); M.zstring = pg_mesh_quad(1, 1); M.peg = pg_mesh_cylinder(7, 12, 8); M.zfoot = pg_mesh_bevel_box(30, 14, 22, 8);
+    M.zbody = pg_mesh_bevel_box(398, 100, 22, 14); M.zstring = pg_mesh_quad(1, 1); M.peg = pg_mesh_cylinder(7, 12, 10); M.zfoot = pg_mesh_bevel_box(30, 14, 22, 8);
 
     /* ---- targets */
     InstInfo *I;
     I = &g_inst[I_SAX]; I->name = "Alto Sax"; I->n = NN; I->drag = true; I->held = true;
-    for (int i = 0; i < NN; i++) I->t[i] = (Target){ kx(i), -22, 36, 38, 1 };
+    for (int i = 0; i < NN; i++) I->t[i] = (Target){ kx(i), sax_y(kx(i)), 36, 38, 1 };
     I = &g_inst[I_DRUMS]; I->name = "Tuned Drums"; I->n = NN;
-    for (int i = 0; i < NN; i++) I->t[i] = (Target){ -280.0f + 140.0f * (float)(i % 5), i < 5 ? -50.0f : 98.0f, i < 5 ? 62.0f : 52.0f, i < 5 ? 62.0f : 52.0f, 1 };
-    I = &g_inst[I_HANDPAN]; I->name = "Handpan"; I->n = NN;
-    I->t[0] = (Target){ PAN_CX, PAN_CY, 58, 56, 1 };
-    for (int k = 1; k < NN; k++) {
+    for (int i = 0; i < NN; i++) I->t[i] = (Target){ -280.0f + 140.0f * (float)(i % 5), i < 5 ? -62.0f : 52.0f, i < 5 ? 54.0f : 44.0f, i < 5 ? 54.0f : 44.0f, 1 };
+    I = &g_inst[I_HANDPAN]; I->name = "Handpan"; I->n = PAN_NF + 1;
+    I->t[0] = (Target){ 0, PAN_CY, 44, 42, 1 };
+    for (int k = 1; k <= PAN_NF; k++) {
         float a = pan_ang(k);
-        I->t[k] = (Target){ PAN_CX + cosf(a) * 140.0f, PAN_CY + sinf(a) * 140.0f * cosf(PAN_TILT), 47, 45, 1 };
+        I->t[k] = (Target){ cosf(a) * PAN_RR, PAN_CY + sinf(a) * PAN_RR * cosf(PAN_TILT), 38, 36, 1 };
     }
     I = &g_inst[I_KALIMBA]; I->name = "Kalimba"; I->n = NN; I->drag = true;
-    for (int i = 0; i < NN; i++) I->t[i] = (Target){ kx(i), -52.0f + tine_len(i) * 0.5f, 35, tine_len(i) * 0.5f, 0 };
+    for (int i = 0; i < NN; i++) I->t[i] = (Target){ kx(i), -62.0f + tine_len(i) * 0.5f, 35, tine_len(i) * 0.5f, 0 };
     I = &g_inst[I_MARIMBA]; I->name = "Marimba"; I->n = NN; I->drag = true;
-    for (int i = 0; i < NN; i++) I->t[i] = (Target){ kx(i), 108, 35, mar_len(i) * 0.5f, 0 };
+    for (int i = 0; i < NN; i++) I->t[i] = (Target){ kx(i), 18, 35, mar_len(i) * 0.5f, 0 };
     I = &g_inst[I_PIANO]; I->name = "Piano"; I->n = NN; I->drag = true;
-    for (int i = 0; i < NN; i++) I->t[i] = (Target){ kx(i), 20, 35, 112, 0 };
+    for (int i = 0; i < NN; i++) I->t[i] = (Target){ kx(i), -20, 35, 75, 0 };
     I = &g_inst[I_BELLS]; I->name = "Tubular Bells"; I->n = NN; I->drag = true;
-    for (int i = 0; i < NN; i++) I->t[i] = (Target){ kx(i), 160 - bell_len(i) * 0.5f, 35, bell_len(i) * 0.5f, 0 };
+    for (int i = 0; i < NN; i++) I->t[i] = (Target){ kx(i), 78 - bell_len(i) * 0.5f, 35, bell_len(i) * 0.5f, 0 };
     I = &g_inst[I_XYLO]; I->name = "Xylophone"; I->n = NN; I->drag = true;
-    for (int i = 0; i < NN; i++) I->t[i] = (Target){ kx(i), 30, 35, xy_len(i) * 0.5f, 0 };
+    for (int i = 0; i < NN; i++) I->t[i] = (Target){ kx(i), -5, 35, xy_len(i) * 0.5f, 0 };
     I = &g_inst[I_ZITHER]; I->name = "Zither"; I->n = NN; I->drag = true;
-    for (int i = 0; i < NN; i++) I->t[i] = (Target){ kx(i), -78.0f + str_len(i) * 0.5f, 35, str_len(i) * 0.5f, 0 };
+    for (int i = 0; i < NN; i++) I->t[i] = (Target){ kx(i), -85.0f + str_len(i) * 0.5f, 35, str_len(i) * 0.5f, 0 };
 }
 
 void inst_shutdown(void)
@@ -259,8 +255,8 @@ PG_Color inst_note_color(int inst, int note)
 void inst_footprint(int inst, float *x, float *z, float *rx, float *rz, float *h)
 {
     static const float f[I_COUNT][4] = {      /* rx rz height z */
-        { 340, 36, 160, 0 }, { 330, 70, 260, -10 }, { 150, 70, 300, 0 }, { 300, 40, 250, 0 }, { 360, 40, 280, 0 },
-        { 340, 50, 200, 0 }, { 360, 40, 300, 0 }, { 340, 40, 250, 0 }, { 340, 50, 220, 0 } };
+        { 340, 36, 160, 0 }, { 330, 70, 200, -10 }, { 130, 70, 220, 0 }, { 300, 40, 170, 0 }, { 360, 40, 200, 0 },
+        { 340, 50, 150, 0 }, { 360, 40, 220, 0 }, { 340, 40, 170, 0 }, { 340, 50, 150, 0 } };
     *x = 0; *rx = f[inst][0]; *rz = f[inst][1]; *h = f[inst][2]; *z = f[inst][3];
 }
 
@@ -293,34 +289,37 @@ static float bobv(float g, float t) { return g * (0.5f + 0.5f * sinf(t * PG_TAU 
 
 static void draw_sax(const float *hit, const float *glow, const bool *down, float t)
 {
-    put(M.sax_tube, g_tx[TX_BRASS], T3(0, 0, 0), WHITE, -70);
-    for (int s = -1; s <= 1; s += 2) {                                       /* cradle stands */
-        float x = s < 0 ? -220.0f : 215.0f;
-        put(M.cyl8, g_tx[TX_STEEL], MUL(T3(x, FY + 40, 0), pg_m4_scale(6, 44, 6)), WHITE, FY);
+    put(M.sax_tube, g_tx[TX_BRASS], T3(0, 0, 0), WHITE, -140);
+    put(M.sax_mouth, g_tx[TX_EBONY], T3(0, 0, 0), WHITE, 100);
+    for (int s = -1; s <= 1; s += 2) {                                       /* cradle stands under the bell stack */
+        float x = s < 0 ? -230.0f : -40.0f;
+        put(M.cyl8, g_tx[TX_CHROME], MUL(T3(x, (FY - 70) * 0.5f, 0), pg_m4_scale(5, (-70 - FY) * 0.5f, 5)), WHITE, FY);
         put(M.flange, g_tx[TX_STEEL], T3(x, FY + 3, 0), WHITE, FY);
-        put(M.cyl8, g_tx[TX_BRASS], MUL(T3(x, -62, 0), MUL(pg_m4_rot_z(PG_PI * 0.5f), pg_m4_scale(5, 26, 5))), WHITE, -70);
+        put(M.cyl8, g_tx[TX_BRASS], MUL(T3(x, -72, 0), MUL(pg_m4_rot_z(PG_PI * 0.5f), pg_m4_scale(4, 22, 4))), WHITE, -80);
     }
     if (R.refl) return;
+    const float ang = atanf(0.094f);
+    for (int s = -1; s <= 1; s += 2)                                         /* rods along the body */
+        put(M.cyl8, g_tx[TX_BRASS], MUL(T3(0, sax_y(0) + (float)s * 17.0f, 29), MUL(pg_m4_rot_z(ang + PG_PI * 0.5f), pg_m4_scale(2.6f, 330, 2.6f))), WHITE, 0);
+    put(M.keyring, g_tx[TX_BRASS], MUL(T3(424, 144, 0), pg_m4_rot_x(PG_PI * 0.5f)), WHITE, 100);   /* ligature at the mouthpiece */
     for (int i = 0; i < NN; i++) {
-        float rad = 40.0f;
-        for (int k = 0; k < 3; k++) { (void)k; }
-        float z = 49.0f - 7.0f * hit[i] + bobv(glow[i], t) * 5.0f;
+        float x = kx(i), y = sax_y(x), zb = sax_r(x) + 8.0f;
         float press = down[i] ? 1.0f : hit[i];
+        float z = zb - 7.0f * press + bobv(glow[i], t) * 5.0f;
         PG_M4 up = pg_m4_rot_x(PG_PI * 0.5f);
-        put(M.keyring, g_tx[TX_BRASS], MUL(T3(kx(i), -22, z - 4), up), WHITE, 0);
-        put(M.key, g_tx[TX_PEARL], MUL(T3(kx(i), -22, z), up), shade(1.0f - 0.25f * press), 0);
-        pg3d_shine(pg_v3(kx(i), -22, z + 2), 22, 0.35f * (1.0f - press));
-        (void)rad;
+        put(M.cyl8, g_tx[TX_BRASS], MUL(T3(x, y, zb * 0.5f), MUL(up, pg_m4_scale(5, zb * 0.5f, 5))), WHITE, 0);      /* the arm to the body */
+        put(M.keyring, g_tx[TX_BRASS], MUL(T3(x, y, z - 4), up), WHITE, 0);
+        put(M.key, g_tx[TX_PEARL], MUL(T3(x, y, z), up), shade(1.0f - 0.25f * press), 0);
+        pg3d_shine(pg_v3(x, y, z + 2), 22, 0.35f * (1.0f - press));
     }
 }
 
 static void draw_drums(const float *hit, const float *glow, const bool *down, float t)
 {
-    for (int s = -1; s <= 1; s += 2) {                                       /* stand: two rails and legs */
-        put(M.cyl8, g_tx[TX_CHROME], MUL(T3(345.0f * (float)s, FY + 120, -44), pg_m4_scale(8, 120, 8)), WHITE, FY);
-    }
-    put(M.rail, g_tx[TX_CHROME], T3(0, 20, -44), WHITE, 20);
-    put(M.rail, g_tx[TX_CHROME], T3(0, 175, -44), WHITE, 150);
+    for (int s = -1; s <= 1; s += 2)
+        put(M.cyl8, g_tx[TX_CHROME], MUL(T3(345.0f * (float)s, (FY + 112) * 0.5f, -44), pg_m4_scale(8, (112 - FY) * 0.5f, 8)), WHITE, FY);
+    put(M.rail, g_tx[TX_CHROME], T3(0, -4, -44), WHITE, -4);
+    put(M.rail, g_tx[TX_CHROME], T3(0, 110, -44), WHITE, 100);
     put(M.rail, g_tx[TX_CHROME], T3(0, FY + 30, -44), WHITE, FY);
     for (int i = 0; i < NN; i++) {
         int sz = i < 5 ? 0 : 1;
@@ -333,55 +332,69 @@ static void draw_drums(const float *hit, const float *glow, const bool *down, fl
         put(M.shell[sz], g_tx[TX_DRUMSHELL], MUL(T3(cx, cy, z - 6), MUL(ax, S)), WHITE, cy - 70);
         put(M.rim[sz], g_tx[TX_CHROME], MUL(T3(cx, cy, z + 20), MUL(ax, S)), WHITE, cy - 70);
         put(M.head[sz], g_tx[TX_DRUMHEAD], MUL(T3(cx, cy, z + 25 - 2.5f * press), MUL(ax, S)), shade(0.82f - 0.12f * press), cy - 70);
-        if (!R.refl) pg3d_shine(pg_v3(cx - 18, cy + 20, z + 50), 22, 0.18f);
+        if (!R.refl) pg3d_shine(pg_v3(cx - 15, cy + 16, z + 50), 20, 0.18f);
     }
 }
 
 static void draw_pan(const float *hit, const float *glow, const bool *down, float t)
 {
-    (void)glow; (void)t; (void)down;
-    PG_M4 tilt = MUL(T3(PAN_CX, PAN_CY, -10), pg_m4_rot_x(-PAN_TILT));
-    for (int k = -1; k <= 1; k++) {                                          /* tripod stand */
-        float x = (float)k * 120.0f;
-        put(M.cyl8, g_tx[TX_STEEL], MUL(T3(x, FY + 60, -30 - (k == 0 ? 40.0f : 0.0f)), MUL(pg_m4_rot_z(-(float)k * 0.22f), pg_m4_scale(7, 100, 7))), WHITE, FY);
+    (void)glow; (void)t;
+    PG_M4 tilt = MUL(T3(0, PAN_CY, -10), pg_m4_rot_x(-PAN_TILT));
+    for (int k = -1; k <= 1; k++) {                                          /* tripod stand under the pan */
+        float x = (float)k * 70.0f;
+        put(M.cyl8, g_tx[TX_STEEL], MUL(T3(x, (FY - 70) * 0.5f, -30 - (k == 0 ? 30.0f : 0.0f)), MUL(pg_m4_rot_z(-(float)k * 0.18f), pg_m4_scale(6, (-70 - FY) * 0.5f + 12, 6))), WHITE, FY);
     }
-    put(M.pan_shell, g_tx[TX_PAN], MUL(tilt, MUL(T3(0, 0, -40), pg_m4_rot_x(PG_PI * 0.5f))), WHITE, -100);
-    put(M.dome, M.panface, tilt, WHITE, -100);
-    if (!R.refl) pg3d_shine(pg_v3(-60, PAN_CY + 80, 40), 70, 0.22f);
-    for (int i = 0; i < NN; i++) hit_glow(I_HANDPAN, i, hit[i]);
+    put(M.cyl8, g_tx[TX_STEEL], MUL(T3(0, -88, -42), MUL(pg_m4_rot_z(PG_PI * 0.5f), pg_m4_scale(5, 95, 5))), WHITE, -95);
+    put(M.pan_shell, g_tx[TX_PAN], MUL(tilt, MUL(T3(0, 0, -22), pg_m4_rot_x(PG_PI * 0.5f))), WHITE, -120);
+    put(M.dome, g_tx[TX_PAN], tilt, WHITE, -120);
+    put(M.pan_rim, g_tx[TX_CHROME], MUL(tilt, MUL(T3(0, 0, 1), pg_m4_rot_x(PG_PI * 0.5f))), WHITE, -120);
+    for (int k = 0; k <= PAN_NF; k++) {                                      /* the ding and the tone fields: real raised discs with a rim */
+        float lx = 0, ly = 0, r0 = 0;
+        if (k > 0) { float a = pan_ang(k); lx = cosf(a) * PAN_RR; ly = sinf(a) * PAN_RR; r0 = PAN_RR; }
+        float press = down[k] ? 1.0f : hit[k];
+        float h = pan_h(r0) + 1.0f - 2.5f * press;
+        PG_M4 mm = MUL(tilt, T3(lx, ly, h));
+        put(k ? M.pfield : M.pding, M.fieldtex, mm, shade(1.0f + 0.25f * press > 1 ? 1 : 1.0f), -120);
+        put(k ? M.pring : M.pdring, g_tx[TX_BRASS], MUL(mm, MUL(T3(0, 0, 5), pg_m4_rot_x(PG_PI * 0.5f))), WHITE, -120);
+        if (!R.refl) {
+            PG_V3 p = pg_m4_apply(&tilt, pg_v3(lx - (k ? 8.0f : 12.0f), ly + (k ? 9.0f : 13.0f), h + 8));
+            pg3d_shine(p, k ? 15.0f : 20.0f, 0.34f);
+        }
+    }
+    for (int i = 0; i <= PAN_NF; i++) hit_glow(I_HANDPAN, i, hit[i]);
 }
 
 static void draw_kalimba(const float *hit, const float *glow, const bool *down, float t)
 {
-    put(M.kbody, g_tx[TX_KALIMBA], T3(0, 20, -14), WHITE, -140);
-    put(M.bridge, g_tx[TX_STEEL], MUL(T3(0, -58, 13), pg_m4_rot_z(PG_PI * 0.5f)), WHITE, -66);
-    put(M.bridge, g_tx[TX_STEEL], MUL(T3(0, -68, 17), pg_m4_rot_z(PG_PI * 0.5f)), WHITE, -76);
-    for (int s = -1; s <= 1; s += 2) put(M.zfoot, g_tx[TX_DARKWOOD], T3(300.0f * (float)s, FY + 12, -10), WHITE, FY);
+    put(M.ktrim, g_tx[TX_DARKWOOD], T3(0, -20, -20), WHITE, -140);
+    put(M.kbody, g_tx[TX_KALIMBA], T3(0, -20, -14), WHITE, -140);
+    put(M.hole, g_tx[TX_EBONY], MUL(T3(0, -100, 10), pg_m4_rot_x(PG_PI * 0.5f)), WHITE, -130);
+    put(M.holering, g_tx[TX_BRASS], MUL(T3(0, -100, 11), pg_m4_rot_x(PG_PI * 0.5f)), WHITE, -130);
+    put(M.bridge, g_tx[TX_CHROME], MUL(T3(0, -62, 13), pg_m4_rot_z(PG_PI * 0.5f)), WHITE, -70);
+    put(M.bridge, g_tx[TX_CHROME], MUL(T3(0, -74, 17), pg_m4_rot_z(PG_PI * 0.5f)), WHITE, -82);
     for (int i = 0; i < NN; i++) {
         float press = down[i] ? 1.0f : hit[i];
         float ang = 0.05f * hit[i] * sinf(t * 70.0f) * hit[i] + bobv(glow[i], t) * 0.02f;
         float half = tine_len(i) * 0.5f;
-        PG_M4 piv = T3(kx(i), -52, 21);
+        PG_M4 piv = T3(kx(i), -62, 21);
         PG_M4 m = MUL(piv, MUL(pg_m4_rot_z(ang), T3(0, half, 0)));
-        put(M.tine[i], g_tx[TX_STEEL], m, shade(1.0f - 0.1f * press), -60);
-        if (!R.refl) pg3d_shine(pg_v3(kx(i), -52 + 2 * half - 8, 28), 12, 0.3f);
+        put(M.tine[i], g_tx[TX_STEEL], m, shade(1.0f - 0.1f * press), -70);
+        if (!R.refl) pg3d_shine(pg_v3(kx(i), -62 + 2 * half - 8, 28), 12, 0.3f);
     }
 }
 
 static void draw_marimba(const float *hit, const float *glow, const bool *down, float t)
 {
-    for (int s = -1; s <= 1; s += 2) {
-        put(M.post, g_tx[TX_DARKWOOD], MUL(T3(388.0f * (float)s, (FY + 190) * 0.5f, -22), pg_m4_scale(1, (190 - FY) * 0.5f, 1)), WHITE, FY);
-    }
-    put(M.railbox, g_tx[TX_DARKWOOD], MUL(T3(0, 178, -22), pg_m4_scale(390, 1, 1)), WHITE, 150);
-    put(M.railbox, g_tx[TX_DARKWOOD], MUL(T3(0, 44, -22), pg_m4_scale(390, 1, 1)), WHITE, 30);
+    for (int s = -1; s <= 1; s += 2)
+        put(M.post, g_tx[TX_DARKWOOD], MUL(T3(388.0f * (float)s, (FY + 80) * 0.5f, -22), pg_m4_scale(1, (80 - FY) * 0.5f, 1)), WHITE, FY);
+    put(M.railbox, g_tx[TX_DARKWOOD], MUL(T3(0, 70, -22), pg_m4_scale(390, 1, 1)), WHITE, 50);
+    put(M.railbox, g_tx[TX_DARKWOOD], MUL(T3(0, -12, -22), pg_m4_scale(390, 1, 1)), WHITE, -20);
     put(M.railbox, g_tx[TX_DARKWOOD], MUL(T3(0, FY + 40, -22), pg_m4_scale(390, 1, 1)), WHITE, FY);
     for (int i = 0; i < NN; i++) {
         float len = mar_len(i), press = down[i] ? 1.0f : hit[i];
-        float bt = 108 - len * 0.5f - 6;
-        float th = len * 0.26f + 6;
+        float bt = 18 - len * 0.5f - 4, th = len * 0.22f;
         put(M.mtube[i], g_tx[TX_CHROME], T3(kx(i), bt - th, -6), WHITE, bt - 2 * th);
-        put(M.mbar[i], g_tx[TX_PADAUK], T3(kx(i), 108 + bobv(glow[i], t) * 5.0f, -10.0f * press), shade(1.0f - 0.18f * press), 50);
+        put(M.mbar[i], g_tx[TX_PADAUK], T3(kx(i), 18 + bobv(glow[i], t) * 5.0f, -10.0f * press), shade(1.0f - 0.18f * press), 0);
     }
     for (int i = 0; i < NN; i++) hit_glow(I_MARIMBA, i, hit[i]);
 }
@@ -389,20 +402,20 @@ static void draw_marimba(const float *hit, const float *glow, const bool *down, 
 static void draw_piano(const float *hit, const float *glow, const bool *down, float t)
 {
     for (int s = -1; s <= 1; s += 2) {
-        put(M.cyl8, g_tx[TX_CHROME], MUL(T3(340.0f * (float)s, FY + 30, -10), pg_m4_scale(8, 30, 8)), WHITE, FY);
+        put(M.cyl8, g_tx[TX_CHROME], MUL(T3(340.0f * (float)s, FY + 18, -10), pg_m4_scale(8, 18, 8)), WHITE, FY);
         put(M.zfoot, g_tx[TX_EBONY], T3(340.0f * (float)s, FY + 8, -10), WHITE, FY);
     }
-    put(M.pbody, g_tx[TX_EBONY], T3(0, 70, -30), WHITE, -30);
-    put(M.pfall, g_tx[TX_EBONY], T3(0, 168, -26), WHITE, 140);
+    put(M.pbody, g_tx[TX_EBONY], T3(0, 40, -30), WHITE, -30);
+    put(M.pfall, g_tx[TX_EBONY], T3(0, 92, -26), WHITE, 80);
     for (int i = 0; i < NN; i++) {
         float press = down[i] ? 1.0f : hit[i];
-        put(M.wkey, g_tx[TX_IVORY], T3(kx(i), 20 + bobv(glow[i], t) * 5.0f, 4 - 9.0f * press), shade(1.0f - 0.16f * press), -100);
+        put(M.wkey, g_tx[TX_IVORY], T3(kx(i), -20 + bobv(glow[i], t) * 5.0f, 4 - 9.0f * press), shade(1.0f - 0.16f * press), -100);
     }
     static const int blk[7] = { 0, 1, 3, 4, 5, 7, 8 };
     for (int b = 0; b < 7; b++) {
         int i = blk[b];
         float press = (down[i] || down[i + 1]) ? 0.5f : 0.0f;
-        put(M.bkey, g_tx[TX_EBONY], T3(kx(i) + 35, 70, 14 - 5.0f * press), WHITE, 0);
+        put(M.bkey, g_tx[TX_EBONY], T3(kx(i) + 35, 13, 14 - 5.0f * press), WHITE, 0);
     }
     for (int i = 0; i < NN; i++) hit_glow(I_PIANO, i, hit[i]);
 }
@@ -410,50 +423,62 @@ static void draw_piano(const float *hit, const float *glow, const bool *down, fl
 static void draw_bells(const float *hit, const float *glow, const bool *down, float t)
 {
     for (int s = -1; s <= 1; s += 2)
-        put(M.post, g_tx[TX_DARKWOOD], MUL(T3(400.0f * (float)s, (FY + 205) * 0.5f, -20), pg_m4_scale(1.2f, (205 - FY) * 0.5f, 1.2f)), WHITE, FY);
-    put(M.brail, g_tx[TX_DARKWOOD], T3(0, 192, -20), WHITE, 150);
+        put(M.post, g_tx[TX_DARKWOOD], MUL(T3(400.0f * (float)s, (FY + 100) * 0.5f, -20), pg_m4_scale(1.2f, (100 - FY) * 0.5f, 1.2f)), WHITE, FY);
+    put(M.brail, g_tx[TX_DARKWOOD], T3(0, 92, -20), WHITE, 60);
     for (int i = 0; i < NN; i++) {
         float len = bell_len(i), press = down[i] ? 1.0f : hit[i];
         float ang = 0.14f * hit[i] * sinf(t * 7.0f + (float)i) + bobv(glow[i], t) * 0.03f;
-        PG_M4 piv = T3(kx(i), 168, 0);
-        put(M.btube[i], g_tx[TX_CHROME], MUL(piv, MUL(pg_m4_rot_z(ang), T3(0, -len * 0.5f, 0))), shade(1.0f - 0.12f * press), 168 - len);
-        if (!R.refl) put(M.cyl8, g_tx[TX_STEEL], MUL(T3(kx(i), 180, -10), pg_m4_scale(1.6f, 14, 1.6f)), WHITE, 150);
+        PG_M4 piv = T3(kx(i), 78, 0);
+        put(M.btube[i], g_tx[TX_CHROME], MUL(piv, MUL(pg_m4_rot_z(ang), T3(0, -len * 0.5f, 0))), shade(1.0f - 0.12f * press), 78 - len);
+        if (!R.refl) put(M.cyl8, g_tx[TX_STEEL], MUL(T3(kx(i), 86, -10), pg_m4_scale(1.6f, 10, 1.6f)), WHITE, 60);
     }
     for (int i = 0; i < NN; i++) hit_glow(I_BELLS, i, hit[i]);
 }
 
 static void draw_xylo(const float *hit, const float *glow, const bool *down, float t)
 {
-    for (int s = -1; s <= 1; s += 2) {                                       /* chrome frame on four legs */
+    for (int s = -1; s <= 1; s += 2) {                                       /* chrome frame on four legs with wheels */
         for (int f = 0; f < 2; f++) {
             float z = f ? 22.0f : -26.0f;
-            put(M.cyl8, g_tx[TX_CHROME], MUL(T3(372.0f * (float)s, (FY - 70) * 0.5f + 20, z), MUL(pg_m4_rot_z(-0.07f * (float)s), pg_m4_scale(7, (70 + 100) * 0.5f, 7))), WHITE, FY);
+            put(M.cyl8, g_tx[TX_CHROME], MUL(T3(372.0f * (float)s, (FY - 62) * 0.5f, z), MUL(pg_m4_rot_z(-0.06f * (float)s), pg_m4_scale(6, (62 + 130) * 0.5f, 6))), WHITE, FY);
+            put(M.ball, g_tx[TX_CHROME], MUL(T3(380.0f * (float)s, FY + 7, z), pg_m4_scale(9, 9, 9)), WHITE, FY);
         }
+        put(M.ball, g_tx[TX_CHROME], MUL(T3(372.0f * (float)s, 66, 0), pg_m4_scale(11, 11, 22)), WHITE, 60);
     }
-    put(M.railbox, g_tx[TX_CHROME], MUL(T3(0, FY + 24, 22), pg_m4_scale(374, 0.8f, 0.8f)), WHITE, FY);
-    put(M.railbox, g_tx[TX_DARKWOOD], MUL(T3(0, 100, -16), pg_m4_scale(388, 1.3f, 1)), WHITE, 90);
-    put(M.railbox, g_tx[TX_DARKWOOD], MUL(T3(0, -48, -16), pg_m4_scale(388, 1.3f, 1)), WHITE, -60);
-    put(M.railbox, g_tx[TX_STEEL], MUL(T3(0, 150, -16), pg_m4_scale(388, 0.5f, 0.6f)), WHITE, 140);
+    put(M.railbox, g_tx[TX_CHROME], MUL(T3(0, FY + 26, 22), pg_m4_scale(374, 0.8f, 0.8f)), WHITE, FY);
+    put(M.railbox, g_tx[TX_CHROME], MUL(T3(0, 66, 22), pg_m4_scale(374, 0.7f, 0.7f)), WHITE, 60);
+    put(M.railbox, g_tx[TX_DARKWOOD], MUL(T3(0, 50, -16), pg_m4_scale(388, 1.3f, 1)), WHITE, 40);
+    put(M.railbox, g_tx[TX_DARKWOOD], MUL(T3(0, -62, -16), pg_m4_scale(388, 1.3f, 1)), WHITE, -70);
     for (int i = 0; i < NN; i++) {
         float press = down[i] ? 1.0f : hit[i];
-        put(M.xbar[i], g_tx[TX_ROSEWOOD], T3(kx(i), 30 + bobv(glow[i], t) * 5.0f, -10.0f * press), shade(1.0f - 0.18f * press), -90);
+        put(M.xbar[i], g_tx[TX_ROSEWOOD], T3(kx(i), -5 + bobv(glow[i], t) * 5.0f, -10.0f * press), shade(1.0f - 0.18f * press), -90);
+    }
+    if (!R.refl) {                                                           /* the cord that threads the bars */
+        for (int c = 0; c < 2; c++) {
+            float y0 = -5 + (c ? -1.0f : 1.0f) * 0.33f * xy_len(0), y1 = -5 + (c ? -1.0f : 1.0f) * 0.33f * xy_len(9);
+            float x0 = kx(0) - 26, x1 = kx(9) + 26, ang = atan2f(y1 - y0, x1 - x0), len = sqrtf((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
+            put(M.cord, g_tx[TX_DARKWOOD], MUL(T3((x0 + x1) * 0.5f, (y0 + y1) * 0.5f, 11.5f), MUL(pg_m4_rot_z(ang + PG_PI * 0.5f), pg_m4_scale(2.0f, len * 0.5f, 2.0f))), pg_rgb(230, 70, 60), 0);
+        }
     }
     for (int i = 0; i < NN; i++) hit_glow(I_XYLO, i, hit[i]);
 }
 
 static void draw_zither(const float *hit, const float *glow, const bool *down, float t)
 {
-    for (int s = -1; s <= 1; s += 2) put(M.zfoot, g_tx[TX_DARKWOOD], T3(320.0f * (float)s, FY + 18, -4), WHITE, FY);
-    put(M.zbody, g_tx[TX_ZITHER], T3(0, 35, -4), WHITE, -90);
+    for (int s = -1; s <= 1; s += 2) put(M.zfoot, g_tx[TX_DARKWOOD], T3(320.0f * (float)s, FY + 14, -4), WHITE, FY);
+    put(M.ztrim, g_tx[TX_DARKWOOD], T3(0, -12, -10), WHITE, -110);
+    put(M.zbody, g_tx[TX_ZITHER], T3(0, -12, -4), WHITE, -110);
+    put(M.hole, g_tx[TX_EBONY], MUL(T3(0, -100, 19), pg_m4_rot_x(PG_PI * 0.5f)), WHITE, -110);
+    put(M.holering, g_tx[TX_BRASS], MUL(T3(0, -100, 20), pg_m4_rot_x(PG_PI * 0.5f)), WHITE, -110);
     if (R.refl) return;
     for (int i = 0; i < NN; i++) {
         float len = str_len(i), press = down[i] ? 1.0f : hit[i];
-        float top = -78 + len;
+        float top = -85 + len;
         put(M.peg, g_tx[TX_BRASS], MUL(T3(kx(i), top + 12, 24), pg_m4_rot_x(PG_PI * 0.5f)), WHITE, 0);
         for (int k = 0; k < 3; k++) {                                        /* a vibrating string, drawn as a blur of three */
             float amp = 7.0f * hit[i] * hit[i] * sinf(t * 90.0f + (float)k * 2.1f), a = k == 0 ? 1.0f : 0.55f;
             float bob = bobv(glow[i], t) * 3.0f;
-            PG_M4 m = MUL(T3(kx(i) + amp + (k == 1 ? 1.5f : 0.0f), -78 + len * 0.5f + bob, 25 + (float)k * 0.2f), pg_m4_scale(1.8f + press * 0.8f, len * 0.5f, 1));
+            PG_M4 m = MUL(T3(kx(i) + amp + (k == 1 ? 1.5f : 0.0f), -85 + len * 0.5f + bob, 25 + (float)k * 0.2f), pg_m4_scale(1.8f + press * 0.8f, len * 0.5f, 1));
             put(M.zstring, g_tx[TX_STEEL], m, shade(a * (0.85f + 0.15f * press)), 0);
         }
     }

@@ -73,11 +73,12 @@ static void cyl_part(Venue *v, Part *p, float x, float y, float z, float r, floa
     venue_occ_box(v, vec(x - r, y - hh, z - r), vec(x + r, y + hh, z + r), pg_rgb(120, 90, 70));
 }
 
+static PG_Color g_sph_tint = { 255, 255, 255, 255 };
 static void sph_part(Venue *v, Part *p, float x, float y, float z, float sx, float sy, float sz, int segs, int rings, PG_Color alb, bool occ)
 {
     PG_Mesh *m = pg_mesh_sphere(1.0f, segs, rings);
     PG_M4 mm = pg_m4_mul(pg_m4_translate(x, y, z), pg_m4_scale(sx, sy, sz));
-    part_mesh(p, m, &mm, WHITE);
+    part_mesh(p, m, &mm, g_sph_tint);
     pg_mesh_free(m);
     if (occ) venue_occ_sph(v, vec(x, y, z), (sx + sy + sz) / 3.0f * 0.9f, alb);
 }
@@ -148,9 +149,19 @@ static void build_park(Venue *v)
         cyl_part(v, trunk, tx[i], FY + 180, tz[i], 34, 180, 9);
         Part *can = part_new(v, g_tx[TX_LEAVES], 0);
         float s = 1.0f + 0.12f * (float)i;
-        sph_part(v, can, tx[i], FY + 420, tz[i], 150 * s, 120 * s, 130 * s, 10, 7, pg_rgb(50, 100, 40), true);
-        sph_part(v, can, tx[i] + 110 * s, FY + 360, tz[i] + 30, 100 * s, 85 * s, 90 * s, 9, 6, pg_rgb(50, 100, 40), true);
-        sph_part(v, can, tx[i] - 110 * s, FY + 380, tz[i] - 20, 95 * s, 90 * s, 90 * s, 9, 6, pg_rgb(50, 100, 40), false);
+        static const float ox[7] = { 0, 110, -110, 40, -60, 150, -150 }, oy[7] = { 420, 360, 380, 500, 470, 440, 450 }, os[7] = { 150, 100, 95, 85, 80, 70, 72 };
+        static const uint32_t tint[7] = { 0xFFFFFF, 0xD8F0C0, 0xB8D8A0, 0xF0FFD0, 0xC8E8B0, 0xE0F4C8, 0xA8D090 };
+        for (int k = 0; k < 7; k++) {                                         /* layered clumps of leaves in different greens */
+            g_sph_tint = pg_hex(tint[k]);
+            sph_part(v, can, tx[i] + ox[k] * s, FY + oy[k] * (0.95f + 0.05f * s), tz[i] + (float)((k * 37) % 50) - 20, os[k] * s * 1.05f, os[k] * s * 0.82f, os[k] * s * 0.9f, k < 3 ? 10 : 9, k < 3 ? 7 : 6, pg_rgb(50, 100, 40), k < 3);
+        }
+        g_sph_tint = WHITE;
+    }
+    for (int b = 0; b < 7; b++) {                                             /* bushes along the lawn edge */
+        Part *bp = part_new(v, g_tx[TX_LEAVES], 0);
+        g_sph_tint = pg_hex(b & 1 ? 0xC8E0A8 : 0xA0C888);
+        sph_part(v, bp, -620.0f + 205.0f * (float)b, FY + 8, -300 - 40.0f * (float)(b % 3), 70, 42, 50, 10, 6, pg_rgb(50, 100, 40), false);
+        g_sph_tint = WHITE;
     }
     /* lamp posts */
     for (int s = -1; s <= 1; s += 2) {
@@ -198,6 +209,21 @@ static void build_home(Venue *v)
     Part *fb = part_new(v, g_tx[TX_EBONY], 0);
     part_grid(fb, vec(559, FY + 10, -330), vec(0, 0, 1), vec(0, 1, 0), 2, 2, 70, 55, 0, NULL, 0);
     venue_box(v, vec(548, FY + 230, -350), vec(640, FY + 248, -160), g_tx[TX_DARKWOOD], 46, 0, pg_rgb(80, 50, 30), false, true);
+    /* picture frames and a shelf with things on it */
+    for (int f = 0; f < 2; f++) {
+        float fx = f ? 470.0f : -470.0f, fy = f ? 190.0f : 160.0f;
+        venue_box(v, vec(fx - 62, fy - 50, WZ + 1), vec(fx + 62, fy + 50, WZ + 9), g_tx[TX_DARKWOOD], 32, 0, pg_rgb(80, 50, 30), false, false);
+        Part *pic = part_new(v, g_tx[f ? TX_PIC1 : TX_PIC0], 0);
+        part_grid(pic, vec(fx - 50, fy - 38, WZ + 10), vec(1, 0, 0), vec(0, 1, 0), 2, 2, 50, 38, 0, NULL, 0);
+    }
+    venue_box(v, vec(300, 232, WZ + 1), vec(610, 242, WZ + 46), g_tx[TX_DARKWOOD], 40, 0, pg_rgb(80, 50, 30), true, true);
+    { Part *ob = part_new(v, g_tx[TX_POT], 0);
+      cyl_part(v, ob, 340, 232 + 10 + 22, WZ + 24, 14, 22, 10);                          /* a vase */
+      Part *gl = part_new(v, g_tx[TX_PIC1], 0);
+      sph_part(v, gl, 440, 242 + 16, WZ + 24, 16, 16, 16, 12, 8, pg_rgb(60, 100, 160), false);  /* a globe */
+      Part *bo = part_new(v, g_tx[TX_BOOKS], 0);
+      part_grid(bo, vec(500, 242, WZ + 47), vec(1, 0, 0), vec(0, 1, 0), 2, 1, 40, 36, 0, NULL, 0);
+      venue_box(v, vec(500, 242, WZ + 4), vec(580, 276, WZ + 40), g_tx[TX_DARKWOOD], 30, 0, pg_rgb(80, 50, 30), false, false); }
     /* armchair */
     venue_box(v, vec(300, FY, -330), vec(470, FY + 100, -190), g_tx[TX_FABRIC], 40, 0, pg_rgb(70, 90, 120), true, false);
     venue_box(v, vec(300, FY + 100, -340), vec(470, FY + 220, -300), g_tx[TX_FABRIC], 40, 0, pg_rgb(70, 90, 120), true, false);
@@ -385,6 +411,21 @@ static void skyline(const Key *k, float t)
             if (k->win > 0.03f)
                 quad_bg(g_tx[TX_WINLIGHT], x, -300 + bh * 0.5f, z + 4, bw, bh, pg_rgba(255, 220, 140, (uint8_t)(255 * k->win * (layer ? 0.7f : 1.0f))));
         }
+    }
+    /* landmarks: a spired tower with a slow red beacon, a domed hall, a far pale layer */
+    {
+        PG_Color pale = scale_col(pg_color_lerp(pg_rgb(80, 92, 128), haze, 0.8f), 0.3f + 0.6f * k->amb, 1.0f);
+        for (int i = 0; i < 9; i++) quad_bg(g_tx[TX_BLDG1], -1700.0f + 440.0f * (float)i, -300 + 300 + 90.0f * (float)(i % 4), -3900, 330, 600 + 180.0f * (float)(i % 3), pale);
+        PG_Color tw = scale_col(pg_color_lerp(pg_rgb(96, 108, 150), haze, 0.5f), 0.3f + 0.65f * k->amb, 1.0f);
+        quad_bg(g_tx[TX_BLDG0], 560, -300 + 400, -2300, 130, 800, tw);
+        quad_bg(g_tx[TX_BLDG0], 560, 500 + 40, -2300, 80, 120, tw);
+        quad_bg(g_tx[TX_STEEL], 560, 620 + 100, -2300, 7, 260, scale_col(pg_rgb(150, 160, 190), 0.4f + 0.5f * k->amb, 1.0f));
+        if (k->win > 0.03f) quad_bg(g_tx[TX_WINLIGHT], 560, -300 + 400, -2296, 130, 800, pg_rgba(255, 220, 140, (uint8_t)(255 * k->win)));
+        float bl = 0.5f + 0.5f * sinf(t * 1.9f);
+        sprite_bg(pg3d_builtin(PG3D_TEX_GLOW), vec(560, 880, -2290), 70, 70, pg_rgba(255, 60, 40, (uint8_t)(200 * (0.35 + 0.65 * bl) * (0.5f + 0.5f * k->star))));
+        PG_M4 dm = pg_m4_mul(pg_m4_translate(-760, -330, -2500), pg_m4_scale(300, 260, 140));
+        pg3d_mesh(m_hill, g_tx[TX_STEEL], &dm, scale_col(pg_color_lerp(pg_rgb(110, 125, 160), haze, 0.5f), 0.35f + 0.6f * k->amb, 1.0f), PG3D_BG | PG3D_UNLIT | PG3D_TWOSIDED);
+        if (k->win > 0.03f) sprite_bg(pg3d_builtin(PG3D_TEX_GLOW), vec(-760, -40, -2490), 300, 90, pg_rgba(255, 210, 140, (uint8_t)(110 * k->win)));
     }
     /* distant train: a row of lit carriage windows sliding along a viaduct */
     float tx = fmodf(t * 26.0f, 5200.0f) - 2600.0f;

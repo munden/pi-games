@@ -62,7 +62,7 @@ static float prev_hit[MS_NOTES], prev_glow[MS_NOTES]; static bool prev_down[MS_N
 static bool down[MS_NOTES];
 static int own[PG_MAX_TOUCH], last_note[PG_MAX_TOUCH], voice[PG_MAX_TOUCH];
 static int btn_cd[N_BTN];
-static float idle_t;
+static float idle_t, dots_t = 2.6f;
 static int live[24], live_n;
 
 static int song_i = 0, step = 0;
@@ -115,10 +115,15 @@ static SDL_Texture *paint_icon(SDL_Renderer *r, int s)
         pg_img_line(im, 32, 24, 32, 17, 2, 0xFF3A2A1AU); pg_img_line(im, 32, 24, 38, 27, 2, 0xFF3A2A1AU);
         pg_img_disc(im, 32, 46, 6, 0xFFE8B83AU); pg_img_rect(im, 26, 46, 12, 6, 0xFFE8B83AU);
         break;
-    case 4:  /* hot cross buns */
-        icon_bg(im, 0xFF8A4A2AU, 0xFFD8924AU);
-        pg_img_disc(im, 32, 36, 21, 0xFFB86A28U); pg_img_disc(im, 32, 33, 19, 0xFFE09A48U); pg_img_disc(im, 27, 28, 8, 0x55FFFFFFu);
-        pg_img_line(im, 20, 33, 44, 33, 4, 0xFFFFF4E0U); pg_img_line(im, 32, 21, 32, 45, 4, 0xFFFFF4E0U);
+    case 4:  /* hot cross buns: a glazed bun on a plate */
+        icon_bg(im, 0xFF1F3A5AU, 0xFF4A7AA0U);
+        pg_img_disc(im, 32, 45, 26, 0xFFE8E4DCU); pg_img_disc(im, 32, 44, 22, 0xFFF8F4ECU);                 /* plate */
+        pg_img_disc(im, 32, 36, 20, 0xFF7A3A14U);                                                         /* bun */
+        pg_img_disc(im, 32, 34, 19, 0xFFC4782CU); pg_img_disc(im, 32, 31, 15, 0xFFDC9440U);
+        pg_img_gradient_radial(im, 25, 24, 12, 0x99FFE8B0u, 0x00000000u);
+        pg_img_line(im, 16, 33, 48, 33, 5, 0xFFFFF8E8U); pg_img_line(im, 32, 17, 32, 49, 5, 0xFFFFF8E8U);   /* the white cross */
+        pg_img_line(im, 16, 33, 48, 33, 1.5f, 0xFFE8DCC0U);
+        pg_img_disc(im, 22, 22, 2, 0x88FFFFFFu); pg_img_disc(im, 46, 20, 3, 0xAAFFFFFFu);                    /* steam */
         break;
     case 5:  /* row your boat */
         icon_bg(im, 0xFFEAA85AU, 0xFF3A7ACAU);
@@ -142,14 +147,20 @@ static SDL_Texture *paint_icon(SDL_Renderer *r, int s)
         pg_img_star(im, 13, 14, 7, 1, 3, -PG_PI / 2, 0xFF6A6458U); pg_img_star(im, 51, 14, 7, 1, 3, -PG_PI / 2, 0xFF6A6458U);
         pg_img_rect(im, 14, 36, 36, 6, 0xFFA8A090U); pg_img_ring(im, 32, 46, 14, 3, 0xFFA8A090U);
         break;
-    case 8:  /* jingle bells */
-        icon_bg(im, 0xFF1A5A3AU, 0xFF3A9A5AU);
+    case 8:  /* jingle bells: two shiny bells with holly */
+        icon_bg(im, 0xFF4A1218U, 0xFF9A2A32U);
         for (int b = 0; b < 2; b++) {
-            float cx = b ? 40.0f : 25.0f, cy = b ? 36.0f : 32.0f;
-            pg_img_disc(im, cx, cy, 11, 0xFFE8B83AU); pg_img_rect(im, (int)cx - 11, (int)cy, 22, 9, 0xFFE8B83AU); pg_img_disc(im, cx, cy + 10, 3, 0xFF8A5A10U);
-            pg_img_disc(im, cx - 4, cy - 4, 3.5f, 0xAAFFFFFFu);
+            float cx = b ? 42.0f : 24.0f, cy = b ? 30.0f : 27.0f, sc = b ? 0.9f : 1.0f;
+            pg_img_disc(im, cx, cy - 2, 11 * sc, 0xFFC8901Eu);                                          /* dome */
+            for (int y = 0; y < 17; y++) { float w = (11.0f + (float)y * 0.34f) * sc; pg_img_rect(im, (int)(cx - w), (int)(cy - 2 + (float)y * sc), (int)(2 * w), 2, 0xFFC8901Eu); }
+            pg_img_rect(im, (int)(cx - 17 * sc), (int)(cy + 14 * sc), (int)(34 * sc), 4, 0xFF9A6A10u);   /* the lip */
+            pg_img_disc(im, cx, cy + 20 * sc, 4, 0xFF6A4A10u);                                          /* clapper */
+            pg_img_rect(im, (int)(cx - 8 * sc), (int)(cy - 6), 5, 20, 0x99FFF0B0u);                    /* shine */
+            pg_img_disc(im, cx, cy - 13 * sc, 3, 0xFFE8C040u);
         }
-        pg_img_line(im, 25, 22, 40, 26, 3, 0xFFD8382Au);
+        pg_img_star(im, 33, 12, 9, 3, 3, -0.5f, 0xFF2E8A3Eu); pg_img_star(im, 33, 12, 9, 3, 3, 0.6f, 0xFF3AA84Au);
+        pg_img_disc(im, 33, 13, 3, 0xFFE02A2Au); pg_img_disc(im, 29, 15, 2.5f, 0xFFE02A2Au);
+        pg_img_line(im, 20, 50, 46, 52, 3, 0xFFF0F0E0u);
         break;
     default: /* when the saints go marching: a drum and a flag */
         icon_bg(im, 0xFF2A3A7AU, 0xFF6A7ACAU);
@@ -206,6 +217,7 @@ static int play_note(int inst, int n, float vol)
 /* a note was struck (by a finger, the demo or the flourish) */
 static int strike(int n, bool by_child, int touch)
 {
+    if (n >= g_inst[cur_inst].n) n = g_inst[cur_inst].n - 1;       /* the handpan has 8 notes */
     int h = play_note(cur_inst, n, 1.0f);
     hit[n] = 1.0f;
     PG_V3 p = inst_note_pos(cur_inst, n);
@@ -261,7 +273,7 @@ static void switch_instrument(int dir)
     if (slide < 1.0f) return;
     prev_inst = cur_inst; memcpy(prev_hit, hit, sizeof hit); memcpy(prev_glow, glow, sizeof glow); memcpy(prev_down, down, sizeof down);
     cur_inst = (cur_inst + dir + I_COUNT) % I_COUNT;
-    slide = 0.0f; slide_dir = (float)dir;
+    slide = 0.0f; slide_dir = (float)dir; dots_t = 3.0f;
     stop_all(70);
     memset(hit, 0, sizeof hit); memset(glow, 0, sizeof glow); memset(down, 0, sizeof down);
     for (int i = 0; i < PG_MAX_TOUCH; i++) { own[i] = OWN_NONE; last_note[i] = -1; }
@@ -414,6 +426,7 @@ static void update(void)
 {
     const float dt = PG_DT;
     idle_t += dt;
+    if (dots_t > 0) dots_t -= dt;
     for (int b = 0; b < N_BTN; b++) if (btn_cd[b] > 0) btn_cd[b]--;
     day += dt / DAY_SECONDS;
     if (day_goal >= 0) { float d = 0.05f * dt; if (day_goal - day > d) day += d; else { day = day_goal; day_goal = -1; } }
@@ -555,10 +568,12 @@ static void draw_picker(SDL_Renderer *r, float t)
 
 static void draw_dots(SDL_Renderer *r)
 {
+    if (dots_t <= 0) return;
+    float fa = clampf(dots_t, 0, 1);
     for (int i = 0; i < I_COUNT; i++) {
         float x = PG_W * 0.5f + ((float)i - (I_COUNT - 1) * 0.5f) * 26.0f;
         bool on = i == cur_inst;
-        pg_disc(r, x, 522, on ? 7.0f : 4.5f, on ? pg_rgb(255, 224, 130) : pg_rgba(210, 225, 255, 120));
+        pg_disc(r, x, 522, on ? 7.0f : 4.5f, on ? pg_rgba(255, 224, 130, (uint8_t)(255 * fa)) : pg_rgba(210, 225, 255, (uint8_t)(120 * fa)));
     }
 }
 
