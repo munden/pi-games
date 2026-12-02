@@ -147,9 +147,9 @@ bool pg_save(const char *name, const void *data, size_t size);
 bool pg_load(const char *name, void *data, size_t size);       /* true only if exactly `size` bytes were read */
 
 /* -------------------------------------------------------------- controllers */
-/* Optional: PS5 / Xbox / other pads (USB or Bluetooth). By default each connected controller drives an on-screen
- * pointer that acts as one finger, so touch games work unchanged. A game that wants real controller play reads the
- * state below and may call pg_pad_pointer(false) to switch the pointer off. Touch must still work on its own. */
+/* Optional: PS5 / Xbox / other pads (USB or Bluetooth). A game that wants controller play reads the state below.
+ * Touch must still work on its own. There is no on-screen cursor: only when the parent sets $PG_PAD_POINTER=1 does a
+ * controller drive a pointer that acts as one finger (pg_pad_pointer(false) hides it while a game uses the sticks). */
 #define PG_MAX_PADS 4
 enum { PG_PAD_A = 1, PG_PAD_B = 2, PG_PAD_X = 4, PG_PAD_Y = 8, PG_PAD_LB = 16, PG_PAD_RB = 32, PG_PAD_BACK = 64, PG_PAD_START = 128,
        PG_PAD_UP = 256, PG_PAD_DOWN = 512, PG_PAD_LEFT = 1024, PG_PAD_RIGHT = 2048, PG_PAD_LSTICK = 4096, PG_PAD_RSTICK = 8192 };
@@ -160,7 +160,7 @@ typedef struct PG_Pad {
     uint32_t held, pressed;        /* PG_PAD_* bits: down now / went down this tick */
 } PG_Pad;
 const PG_Pad *pg_pad(int index);   /* 0..PG_MAX_PADS-1; valid inside update()/render() */
-void pg_pad_pointer(bool on);      /* default on */
+void pg_pad_pointer(bool on);      /* only has an effect with $PG_PAD_POINTER=1 */
 
 /* --------------------------------------------------------- 2D overlay helpers */
 /* Anti-aliased 2D shapes for overlays and effects. For the main scene use pg3d.h:

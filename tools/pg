@@ -276,7 +276,7 @@ pad_pair() {
     } >>"$log" 2>&1
     n=$(grep -c 'Connection successful' "$log" || true)
     kill "$mpid" 2>/dev/null || true; wait "$mpid" 2>/dev/null || true
-    if [ "${n:-0}" -gt 0 ]; then m="CONTROLLER CONNECTED|LEFT STICK MOVES THE POINTER, A OR CROSS PRESSES|START + SHARE FOR 2 SECONDS LEAVES A GAME"
+    if [ "${n:-0}" -gt 0 ]; then m="CONTROLLER CONNECTED|GAMES THAT USE A CONTROLLER WILL SEE IT|START + SHARE FOR 2 SECONDS LEAVES A GAME"
     elif grep -q "BLUETOOTH WOULD NOT SWITCH ON" "$log"; then m="BLUETOOTH WOULD NOT SWITCH ON|OVER SSH TRY: SUDO RFKILL UNBLOCK ALL|THEN: SUDO SYSTEMCTL RESTART BLUETOOTH"
     else m="NO CONTROLLER CONNECTED|PUT IT IN PAIRING MODE AND TRY AGAIN|DETAILS: $log"; fi
     PG_MENU_MODE=msg PG_MENU_MSG="$m" "$BUILD/apps/menu/menu" --frames 420 >/dev/null 2>&1 || true

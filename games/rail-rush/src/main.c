@@ -506,8 +506,14 @@ static void update_play(const PG_Touch *t)
     } else if (!duck_held) G.recharge_t = 0;
 
     /* taps become shots only while a stop is running */
+    /* ARCADE: one shot, then a short cooldown, so a palm or six fingers landing together cost one charge, not the lot */
+    static int shot_cd;
+    if (shot_cd > 0) shot_cd--;
     if (G.phase == PH_STOP)
-        for (int i = 0; i < PG_MAX_TOUCH; i++) if (t[i].state == PG_TOUCH_DOWN && !(G.mode == 0 && in_rect(&t[i], R_DUCK, 12))) shoot(t[i].x, t[i].y);
+        for (int i = 0; i < PG_MAX_TOUCH; i++) if (t[i].state == PG_TOUCH_DOWN && !(G.mode == 0 && in_rect(&t[i], R_DUCK, 12))) {
+            if (G.mode == 0) { if (shot_cd > 0) continue; shot_cd = 11; }
+            shoot(t[i].x, t[i].y);
+        }
 
     for (int i = 0; i < MAXT; i++) if (tg[i].used) {
         int att = G.phase == PH_STOP || G.phase == PH_TRAVEL;

@@ -482,6 +482,7 @@ typedef struct { SDL_GameController *gc; SDL_JoystickID id; float x, y; bool dow
 static Pad pads[MAX_PADS];
 static PG_Pad pad_state[MAX_PADS];
 static bool pad_pointer = true;
+static bool pad_pointer_allowed;        /* $PG_PAD_POINTER=1: off by default, the device is touch only */
 
 const PG_Pad *pg_pad(int i) { static const PG_Pad none; return i >= 0 && i < MAX_PADS ? &pad_state[i] : &none; }
 void pg_pad_pointer(bool on) { pad_pointer = on; }
@@ -556,7 +557,7 @@ static void pads_tick(void)
         Pad *p = &pads[i];
         pad_public(i);
         if (!p->gc) continue;
-        if (!pad_pointer) { if (p->down) { p->down = false; pad_finger(i, 2); } p->idle = 100000; goto leave_check; }
+        if (!pad_pointer || !pad_pointer_allowed) { if (p->down) { p->down = false; pad_finger(i, 2); } p->idle = 100000; goto leave_check; }
         float ax = (float)SDL_GameControllerGetAxis(p->gc, SDL_CONTROLLER_AXIS_LEFTX) / 32767.0f;
         float ay = (float)SDL_GameControllerGetAxis(p->gc, SDL_CONTROLLER_AXIS_LEFTY) / 32767.0f;
         float m = sqrtf(ax * ax + ay * ay);
@@ -589,7 +590,7 @@ static void pads_draw(SDL_Renderer *r)
     static const uint32_t col[MAX_PADS] = { 0x4DD2FF, 0xFF7AB0, 0xFFD24D, 0x7DFF8A };
     for (int i = 0; i < MAX_PADS; i++) {
         const Pad *p = &pads[i];
-        if (!p->gc || p->idle > 60 * 6) continue;                 /* the pointer hides after 6 s without input */
+        if (!p->gc || !pad_pointer_allowed || p->idle > 60 * 6) continue;                 /* the pointer hides after 6 s without input */
         PG_Color c = pg_hex(col[i]);
         pg_ring(r, p->x, p->y, p->down ? 13.0f : 18.0f, 5, pg_rgba(20, 24, 40, 200));
         pg_ring(r, p->x, p->y, p->down ? 13.0f : 18.0f, 3, c);
@@ -1037,6 +1038,8 @@ static bool init_video(const char *title)
     }
     const char *drv = SDL_GetCurrentVideoDriver();
     G.kms = drv && !strcmp(drv, "kmsdrm");
+    const char *pp = getenv("PG_PAD_POINTER");
+    pad_pointer_allowed = pp && atoi(pp) != 0;
     const char *mt = getenv("PG_MOUSE_TOUCH");
     G.mouse_touch = mt ? atoi(mt) != 0 : !G.kms && !G.headless;   /* desktop dev: mouse acts as a finger */
 
@@ -1055,7 +1058,7 @@ static bool init_video(const char *title)
             pg_log("accelerated renderer unavailable (%s); using software", SDL_GetError());
             G.ren = SDL_CreateRenderer(G.win, -1, SDL_RENDERER_SOFTWARE);
         }
-        if (G.kms || G.fullscreen) SDL_ShowCursor(SDL_DISABLE);
+        if (G.kms || G.fullscreen || !G.mouse_touch) SDL_ShowCursor(SDL_DISABLE);
     }
     if (!G.ren) { pg_log("renderer: %s", SDL_GetError()); return false; }
 

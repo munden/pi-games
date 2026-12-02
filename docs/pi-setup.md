@@ -97,10 +97,10 @@ The Zero 2 W has Bluetooth 4.2. In the menu, hold both bottom corners and tap **
   up; the result is saved to `~/.config/pi-games/gamecontrollerdb.txt` and loaded by every game.
 A paired controller reconnects by itself when you press its PS / Xbox button.
 
-In every game and the menu a controller drives an on-screen pointer that acts as one finger: left stick or d-pad moves
-it, A / Cross or either trigger presses, START + BACK/SHARE held for 2 s leaves the game. Up to four controllers.
-Wired USB controllers work the same way with no pairing. Not yet verified with real controllers; Xbox pads over
-Bluetooth are known to need current controller firmware on Linux.
+There is no on-screen cursor: the device is touch only. Games that support controllers read them directly (`pg_pad()`
+in `sdk/pg.h`: sticks, triggers, buttons, up to four pads), and START + BACK/SHARE held for 2 s leaves a game. Wired USB
+controllers work the same way with no pairing. Not yet verified with real controllers; Xbox pads over Bluetooth are
+known to need current controller firmware on Linux.
 
-Games can also read controllers directly (`pg_pad()` in `sdk/pg.h`: sticks, triggers, buttons, up to four pads) and
-switch the pointer off with `pg_pad_pointer(false)`. Touch must keep working on its own.
+For testing only, `PG_PAD_POINTER=1` in the environment makes each controller drive a pointer that acts as one finger
+(left stick or d-pad moves it, A / Cross or a trigger presses). It is off by default.

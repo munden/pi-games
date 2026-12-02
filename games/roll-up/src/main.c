@@ -173,17 +173,22 @@ static bool steer_touch(float *dx, float *dz, float *amt)
         if (!best || t[i].ticks > best->ticks) best = &t[i];           /* the oldest finger wins */
     }
     if (!best) return false;
-    PG_V3 d = pg_v3_add(C.fwd, pg_v3_add(pg_v3_scale(C.right, (best->x - PG_W * 0.5f) / C.focal), pg_v3_scale(C.up, (PG_H * 0.5f - best->y) / C.focal)));
-    float gx, gz;
-    if (d.y < -0.01f) { float k = (0.0f - C.eye.y) / d.y; gx = C.eye.x + d.x * k - B.x; gz = C.eye.z + d.z * k - B.z; }
-    else { gx = d.x; gz = d.z; }
-    float l = sqrtf(gx * gx + gz * gz);
-    if (l < 1e-4f) return false;
+    /* The ball is a joystick centre: the finger's direction from the ball ON SCREEN is the way it rolls (up = away,
+     * down = back toward the camera, left/right = sideways). The camera slowly turns toward a sideways roll. The ball
+     * sits low on the screen, so pulling down needs a much shorter reach for full speed than pushing up. */
     float sx, sy;
     if (!project(pg_v3(B.x, B.R * 0.6f, B.z), &sx, &sy)) return false;
-    float pxd = hypotf(best->x - sx, best->y - sy);
-    float a = clampf((pxd - 14.0f) / 190.0f, 0, 1);
-    *dx = gx / l; *dz = gz / l; *amt = a * a * (3 - 2 * a);
+    float vx = best->x - sx, vy = best->y - sy, pxd = hypotf(vx, vy);
+    if (pxd < 1.0f) return false;
+    float lat = vx / pxd, fw = -vy / pxd;
+    float reach = 190.0f - 110.0f * (fw < 0 ? -fw : 0.0f);
+    float a = clampf((pxd - 14.0f) / reach, 0, 1);
+    a = a * a * (3 - 2 * a);
+    float syw = sinf(cam_yaw), cyw = cosf(cam_yaw);
+    float wx = cyw * lat + -syw * fw, wz = -syw * lat + -cyw * fw, l = hypotf(wx, wz);
+    if (l < 1e-4f) return false;
+    cam_yaw -= lat * a * 0.75f * PG_DT;
+    *dx = wx / l; *dz = wz / l; *amt = a;
     return true;
 }
 static bool steer_pad(float *dx, float *dz, float *amt)
