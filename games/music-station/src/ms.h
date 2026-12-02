@@ -57,7 +57,8 @@ void  inst_init(void);
 void  inst_shutdown(void);
 /* anim: hit[i] 0..1 bounce, glow[i] cue 0..1, down[i] currently held */
 void  inst_render(int inst, float xoff, const float *hit, const float *glow, const bool *down, bool refl, float t);
-int   inst_hit_test(int inst, float wx, float wy);        /* note index under a world point, or -1 */
+int   inst_hit_test(int inst, float wx, float wy, bool glide);   /* note under a world point, or -1; glide = nearest one while dragging */
+void  inst_audit(int level);                              /* logs target sizes and gaps (level 2 also logs every position) */
 void  inst_footprint(int inst, float *x, float *z, float *rx, float *rz, float *h);
 PG_V3 inst_note_pos(int inst, int note);                  /* where sparkles come from */
 PG_Color inst_note_color(int inst, int note);

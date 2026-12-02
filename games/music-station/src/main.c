@@ -44,10 +44,19 @@ static void parse_songs(void)
 
 /* ------------------------------------------------------------------ state */
 enum { M_FREE, M_PICK, M_SONG, M_LISTEN };
-enum { OWN_NONE = -1, OWN_INST = 100, OWN_PICK = 101 };
-enum { B_PREV, B_VENUE, B_TIME, B_NEXT, B_SONG, B_LISTEN, N_BTN };
-static const float btn_x[N_BTN] = { 56, 56, 56, 904, 904, 904 }, btn_y[N_BTN] = { 190, 300, 410, 190, 300, 410 };
-#define BTN_R 50.0f
+enum { OWN_NONE = -1, OWN_INST = 100, OWN_PICK = 101, OWN_MENUBTN = 102, OWN_DEAD = 103 };
+/* The only always-visible control is a small dim menu button in the bottom-left corner; it opens on a 0.8 s press-and-hold.
+ * The options live in a panel: previous / next instrument, venue, time of day, songs, listen, and (in a song) free play. */
+enum { B_PREV, B_NEXT, B_VENUE, B_TIME, B_SONG, B_LISTEN, B_FREE, B_CLOSE, N_BTN };
+static const float btn_x[N_BTN] = { 261, 407, 553, 699, 334, 480, 626, 480 }, btn_y[N_BTN] = { 190, 190, 190, 190, 320, 320, 320, 462 };
+#define BTN_R   58.0f
+#define CLOSE_R 50.0f
+#define MENU_X  60.0f
+#define MENU_Y  480.0f
+#define MENU_VIS_R 36.0f
+#define MENU_HIT_R 48.0f
+#define MENU_HOLD  0.8f
+#define MENU_IDLE  8.0f
 
 static MsSet sets[I_COUNT];
 static PG_Sample psamp[I_COUNT][MS_ROOTS];
@@ -62,6 +71,7 @@ static float prev_hit[MS_NOTES], prev_glow[MS_NOTES]; static bool prev_down[MS_N
 static bool down[MS_NOTES];
 static int own[PG_MAX_TOUCH], last_note[PG_MAX_TOUCH], voice[PG_MAX_TOUCH];
 static int btn_cd[N_BTN];
+static bool menu_open; static float menu_fade, menu_idle, hold_t; static int hold_id = -1;
 static float idle_t, dots_t = 2.6f;
 static int live[24], live_n;
 
@@ -303,13 +313,16 @@ static int init(SDL_Renderer *r)
     if ((e = getenv("MS_VENUE"))) venue = atoi(e) % N_VENUES;
     if ((e = getenv("MS_DAY"))) day = (float)atof(e);
     if ((e = getenv("MS_INST"))) cur_inst = atoi(e) % I_COUNT;
+    if ((e = getenv("MS_AUDIT"))) inst_audit(atoi(e));            /* developer: log target sizes and gaps (2 = positions too) */
     Uint64 t2 = SDL_GetPerformanceCounter();
     pg_log("init: samples+paint %.0f ms, bake %.0f ms, total %.0f ms", (double)synth_ms, (double)scene_bake_ms(), (double)(t2 - t0) * 1000.0 / (double)SDL_GetPerformanceFrequency());
     return 0;
 }
 
 /* ------------------------------------------------------------------ update */
-static bool in_btn(const PG_Touch *t, int b) { float dx = t->x - btn_x[b], dy = t->y - btn_y[b]; return dx * dx + dy * dy <= (BTN_R + 10) * (BTN_R + 10); }
+static bool in_btn(const PG_Touch *t, int b) { float dx = t->x - btn_x[b], dy = t->y - btn_y[b], R = (b == B_CLOSE ? CLOSE_R : BTN_R) + 4.0f; return dx * dx + dy * dy <= R * R; }
+static bool btn_shown(int b) { return b != B_FREE || mode == M_SONG || mode == M_LISTEN; }
+static bool in_menu_btn(const PG_Touch *t) { float dx = t->x - MENU_X, dy = t->y - MENU_Y; return dx * dx + dy * dy <= MENU_HIT_R * MENU_HIT_R; }
 
 static const float PK_X0 = 157, PK_Y0 = 125, PK_STEP = 132, PK_CARD = 118;
 static int pick_hit(const PG_Touch *t)
@@ -326,20 +339,25 @@ static void button_press(int b)
     if (btn_cd[b] > 0) return;
     btn_cd[b] = 24;
     switch (b) {
-    case B_PREV: if (mode == M_PICK) set_mode_free(); switch_instrument(-1); break;
-    case B_NEXT: if (mode == M_PICK) set_mode_free(); switch_instrument(1); break;
+    case B_PREV: switch_instrument(-1); break;
+    case B_NEXT: switch_instrument(1); break;
     case B_VENUE: if (venue_next == -1) { venue_next = (venue + 1) % N_VENUES; vfade = 0; } break;
     case B_TIME: day_goal = (floorf(day * (float)NK) + 1.0f) / (float)NK; break;
-    case B_SONG:
-        if (mode == M_PICK) { set_mode_free(); }
-        else if (mode == M_SONG || mode == M_LISTEN) { stop_all(60); set_mode_free(); }
-        else { stop_all(60); mode = M_PICK; pick_pop = 0; }
-        break;
-    case B_LISTEN:
-        if (mode == M_LISTEN) { stop_all(60); mode = M_SONG; step = 0; }
-        else { if (mode == M_PICK || mode == M_FREE) { song_i = song_i; } start_listen(); }
-        break;
+    case B_SONG: menu_open = false; stop_all(60); mode = M_PICK; pick_pop = 0; break;
+    case B_LISTEN: menu_open = false; start_listen(); break;
+    case B_FREE: menu_open = false; stop_all(60); set_mode_free(); break;
+    case B_CLOSE: menu_open = false; break;
     }
+}
+
+static void open_menu(void)
+{
+    menu_open = true; menu_idle = 0;
+    stop_all(60);
+    if (mode == M_LISTEN) { mode = M_SONG; step = 0; }
+    const PG_Touch *t = pg_touches();
+    for (int i = 0; i < PG_MAX_TOUCH; i++) if (t[i].state != PG_TOUCH_NONE) { own[i] = OWN_DEAD; last_note[i] = -1; }
+    memset(down, 0, sizeof down);
 }
 
 static void update_touch(void)
@@ -353,9 +371,18 @@ static void update_touch(void)
         PG_V3 w; bool ok = pg3d_plane_z(tc->x, tc->y, 0, &w);
         if (tc->state == PG_TOUCH_DOWN) {
             own[i] = OWN_NONE; last_note[i] = -1; voice[i] = 0;
-            int b = -1;
-            for (int k = 0; k < N_BTN; k++) if (in_btn(tc, k)) b = k;
-            if (b >= 0) { own[i] = b; button_press(b); continue; }
+            if (menu_open) {                                   /* the panel: buttons, or a tap outside closes it */
+                menu_idle = 0; own[i] = OWN_DEAD;
+                int b = -1;
+                for (int k = 0; k < N_BTN; k++) if (btn_shown(k) && in_btn(tc, k)) b = k;
+                if (b >= 0) button_press(b);
+                else if (!pg_touch_in(tc, 170, 105, 620, 430)) menu_open = false;
+                continue;
+            }
+            if (mode != M_PICK && hold_id < 0 && in_menu_btn(tc)) {   /* the menu button: needs a long press, never plays a note */
+                own[i] = OWN_MENUBTN; hold_id = i; hold_t = 0;
+                continue;
+            }
             if (mode == M_PICK) {
                 int c = pick_hit(tc);
                 if (c >= 0) { begin_song(c); }
@@ -366,11 +393,11 @@ static void update_touch(void)
             if (slide < 1.0f || !ok) continue;
             own[i] = OWN_INST; idle_t = 0;
             if (mode == M_LISTEN) { stop_all(60); mode = M_SONG; step = 0; }
-            int n = inst_hit_test(cur_inst, w.x, w.y);
+            int n = inst_hit_test(cur_inst, w.x, w.y, false);
             if (n >= 0) { strike(n, true, i); last_note[i] = n; song_note_hit(n); }
         } else if (own[i] == OWN_INST && tc->state != PG_TOUCH_UP && ok) {
             idle_t = 0;
-            int n = inst_hit_test(cur_inst, w.x, w.y);
+            int n = inst_hit_test(cur_inst, w.x, w.y, true);
             if (n >= 0 && n != last_note[i]) {
                 if (g_inst[cur_inst].held) { if (voice[i]) pg_sample_stop(voice[i], 80); voice[i] = 0; }
                 if (g_inst[cur_inst].drag) { strike(n, true, i); song_note_hit(n); }
@@ -386,6 +413,22 @@ static void update_touch(void)
         }
     }
     if (any_inst) idle_t = 0;
+    if (hold_id >= 0) {                                                  /* the press-and-hold on the menu button */
+        const PG_Touch *h = &t[hold_id];
+        if (h->state == PG_TOUCH_NONE || h->state == PG_TOUCH_UP || own[hold_id] != OWN_MENUBTN || !in_menu_btn(h)) {
+            if (own[hold_id] == OWN_MENUBTN && h->state != PG_TOUCH_NONE) own[hold_id] = OWN_DEAD;   /* slid off: dead until released */
+            hold_id = -1; hold_t = 0;
+        } else {
+            hold_t += PG_DT;
+            if (hold_t >= MENU_HOLD) { int id = hold_id; hold_id = -1; hold_t = 0; open_menu(); own[id] = OWN_DEAD; }
+        }
+    }
+    if (menu_open) {
+        if (pg_touch_count() > 0) menu_idle = 0; else menu_idle += PG_DT;
+        if (menu_idle >= MENU_IDLE) menu_open = false;
+    }
+    menu_fade += menu_open ? PG_DT / 0.18f : -PG_DT / 0.18f;
+    menu_fade = clampf(menu_fade, 0.0f, 1.0f);
 }
 
 static void update_song_state(void)
@@ -414,7 +457,7 @@ static void update_song_state(void)
         if (ls_idx >= g->n && now >= ls_tick) { mode = M_SONG; step = 0; ls_note = -1; }
     } else {
         for (int i = 0; i < MS_NOTES; i++) glow_goal[i] = 0;
-        if (mode == M_FREE && idle_t > 2.0f && celeb <= 0) {                   /* an inviting cue */
+        if (mode == M_FREE && idle_t > 2.0f && celeb <= 0 && !menu_open) {                   /* an inviting cue */
             int c = (int)((idle_t - 2.0f) / 1.1f) % g_inst[cur_inst].n;
             glow_goal[c] = 0.8f;
         }
@@ -465,15 +508,14 @@ static void update(void)
 }
 
 /* ------------------------------------------------------------------ render */
-static void glass_button(SDL_Renderer *r, int b, bool active)
+static void glass_button(SDL_Renderer *r, int b, float x, float y, float R0, bool active)
 {
-    float x = btn_x[b], y = btn_y[b];
     float pop = btn_cd[b] > 0 ? 1.0f + 0.08f * sinf((float)btn_cd[b] * 0.13f) : 1.0f;
-    float R = BTN_R * pop;
+    float R = R0 * pop;
     pg_glow(r, x, y, R * 1.7f, pg_rgba(120, 170, 255, active ? 120 : 50));
     pg_disc(r, x, y + 3, R + 3, pg_rgba(0, 0, 0, 90));
-    pg_disc(r, x, y, R, pg_rgba(22, 26, 52, 230));
-    pg_disc(r, x, y, R - 5, pg_rgba(40, 48, 92, 235));
+    pg_disc(r, x, y, R, pg_rgba(22, 26, 52, 235));
+    pg_disc(r, x, y, R - 5, pg_rgba(40, 48, 92, 240));
     pg_disc(r, x, y - R * 0.38f, R * 0.62f, pg_rgba(255, 255, 255, 26));
     pg_ring(r, x, y, R - 2, 4, active ? pg_rgba(255, 220, 120, 255) : pg_rgba(150, 185, 255, 220));
 }
@@ -487,9 +529,8 @@ static void tri_fill(SDL_Renderer *r, float x0, float y0, float x1, float y1, fl
     }
 }
 
-static void draw_glyph(SDL_Renderer *r, int b, float t)
+static void draw_glyph(SDL_Renderer *r, int b, float x, float y, float t)
 {
-    float x = btn_x[b], y = btn_y[b];
     PG_Color w = pg_rgb(255, 255, 255), g = pg_rgb(255, 214, 90);
     switch (b) {
     case B_PREV: pg_line(r, x + 10, y - 24, x - 12, y, 9, w); pg_line(r, x - 12, y, x + 10, y + 24, 9, w); break;
@@ -516,17 +557,19 @@ static void draw_glyph(SDL_Renderer *r, int b, float t)
             pg_disc(r, x + 24, y + 18, 3, w); pg_disc(r, x - 20, y - 20, 2.5f, w);
         }
         break; }
-    case B_SONG:
-        if (mode == M_FREE) {                                   /* two beamed notes */
-            pg_disc(r, x - 14, y + 18, 9, w); pg_disc(r, x + 14, y + 12, 9, w);
-            pg_line(r, x - 7, y + 17, x - 7, y - 22, 5, w); pg_line(r, x + 21, y + 11, x + 21, y - 28, 5, w); pg_line(r, x - 7, y - 22, x + 21, y - 28, 7, w);
-        } else { pg_line(r, x + 22, y - 6, x - 16, y - 6, 8, w); pg_line(r, x - 16, y - 6, x - 4, y - 20, 8, w); pg_line(r, x - 16, y - 6, x - 4, y + 8, 8, w); pg_line(r, x + 22, y - 6, x + 22, y + 18, 8, w); pg_line(r, x + 22, y + 18, x - 6, y + 18, 8, w); }
+    case B_SONG:                                        /* two beamed notes */
+        pg_disc(r, x - 14, y + 18, 9, w); pg_disc(r, x + 14, y + 12, 9, w);
+        pg_line(r, x - 7, y + 17, x - 7, y - 22, 5, w); pg_line(r, x + 21, y + 11, x + 21, y - 28, 5, w); pg_line(r, x - 7, y - 22, x + 21, y - 28, 7, w);
         break;
     case B_LISTEN:
-        if (mode == M_LISTEN) { pg_rect(r, x - 9, y, 11, 34, 0, pg_rgb(255, 120, 120)); pg_rect(r, x + 9, y, 11, 34, 0, pg_rgb(255, 120, 120)); }
-        else {
-            tri_fill(r, x - 12, y - 24, x - 12, y + 24, x + 24, y, pg_rgb(130, 240, 150));
-        }
+        tri_fill(r, x - 12, y - 24, x - 12, y + 24, x + 24, y, pg_rgb(130, 240, 150));
+        break;
+    case B_FREE:                                        /* a little keyboard: play freely */
+        for (int k = 0; k < 4; k++) pg_rect(r, x - 24 + 16.0f * (float)k, y + 4, 13, 44, 0, w);
+        for (int k = 0; k < 3; k++) pg_rect(r, x - 16 + 16.0f * (float)k, y - 6, 9, 24, 0, pg_rgb(40, 40, 60));
+        break;
+    case B_CLOSE:
+        pg_line(r, x - 18, y - 18, x + 18, y + 18, 9, w); pg_line(r, x + 18, y - 18, x - 18, y + 18, 9, w);
         break;
     }
 }
@@ -629,10 +672,32 @@ static void render(SDL_Renderer *r)
     pg3d_end(r);
 
     if (mode == M_PICK) draw_picker(r, t);
-    for (int b = 0; b < N_BTN; b++) {
-        bool active = (b == B_SONG && mode != M_FREE) || (b == B_LISTEN && mode == M_LISTEN);
-        glass_button(r, b, active);
-        draw_glyph(r, b, t);
+    /* the small dim menu button, with a ring that fills while it is held */
+    if (mode != M_PICK) {
+        float prog = hold_id >= 0 ? clampf(hold_t / MENU_HOLD, 0, 1) : 0;
+        pg_disc(r, MENU_X, MENU_Y, MENU_VIS_R, pg_rgba(20, 24, 48, 110));
+        pg_ring(r, MENU_X, MENU_Y, MENU_VIS_R - 1, 2.5f, pg_rgba(150, 185, 255, 110));
+        for (int k = 0; k < 3; k++) pg_disc(r, MENU_X - 13 + 13.0f * (float)k, MENU_Y, 3.6f, pg_rgba(255, 255, 255, 140));
+        int dots = (int)(prog * 40.0f);
+        for (int k = 0; k < dots; k++) {
+            float a = -PG_PI * 0.5f + PG_TAU * (float)k / 40.0f;
+            pg_disc(r, MENU_X + cosf(a) * (MENU_VIS_R + 8), MENU_Y + sinf(a) * (MENU_VIS_R + 8), 3.6f, pg_rgba(255, 224, 130, 235));
+        }
+    }
+    if (menu_fade > 0.01f) {
+        float f = menu_fade * menu_fade * (3 - 2 * menu_fade);
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(r, 8, 8, 22, (Uint8)(120.0f * f));
+        SDL_Rect all = { 0, 0, PG_W, PG_H };
+        SDL_RenderFillRect(r, &all);
+        pg_rect(r, 480, 320, 628, 438, 0, pg_rgba(255, 214, 120, (uint8_t)(90 * f)));
+        pg_rect(r, 480, 320, 620, 430, 0, pg_rgba(18, 20, 44, (uint8_t)(225 * f)));
+        for (int b = 0; b < N_BTN; b++) {
+            if (!btn_shown(b)) continue;
+            float R0 = (b == B_CLOSE ? CLOSE_R : BTN_R) * (0.82f + 0.18f * f);
+            glass_button(r, b, btn_x[b], btn_y[b], R0, b == B_SONG && mode != M_FREE);
+            draw_glyph(r, b, btn_x[b], btn_y[b], t);
+        }
     }
     if (mode == M_SONG || mode == M_LISTEN) draw_progress(r, t);
     draw_dots(r);
