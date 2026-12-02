@@ -97,7 +97,7 @@ static PG_Mesh *mesh_dome(float R, float depth, int rings, int segs)      /* the
 static float kx(int i) { return -315.0f + 70.0f * (float)i; }
 
 static struct {
-    /* sax */  PG_Mesh *sax_tube, *sax_mouth, *key, *keyring, *cyl8, *flange;
+    /* sax */  PG_Mesh *sax_tube, *sax_mouth, *key, *keyring, *cyl8, *flange, *band, *mouth_disc, *mouth_rim, *guard;
     /* drums */ PG_Mesh *shell[2], *head[2], *rim[2], *rail;
     /* pan */  PG_Mesh *dome, *pan_shell, *pan_rim, *pfield, *pding, *pring, *pdring, *leg;
     /* kalimba */ PG_Mesh *kbody, *tine[NN], *bridge;
@@ -115,9 +115,31 @@ static float bell_len(int i) { return 170.0f - 8.0f * (float)i; }
 static float tine_len(int i) { return 150.0f - 6.0f * (float)i; }
 static float str_len(int i) { return 150.0f - 6.0f * (float)i; }
 
-/* sax body line (a slight tilt, bow on the left, neck on the right) */
-static float sax_y(float x) { return 6.0f + 0.094f * (x + 335.0f); }
-static float sax_r(float x) { return 38.0f - 13.0f * (x + 335.0f) / 665.0f; }
+/* ---- the alto sax: a "J" standing on a floor stand, leaning about 36 degrees to the right.
+ * Body = straight cone from the bow E0 up the direction D; the bow is a U-turn on the upper-left side that returns as a short flared bell. */
+#define SX_TH   0.6283f                 /* 36 degrees from horizontal */
+#define SX_E0X  (-98.0f)
+#define SX_E0Y  (-45.0f)
+#define SX_L    300.0f
+#define SX_RB   47.0f
+#define SX_R0   36.0f
+#define SX_R1   19.0f
+static float sdx(void) { return cosf(SX_TH); }
+static float sdy(void) { return sinf(SX_TH); }
+static float sx_r(float s) { return SX_R0 + (SX_R1 - SX_R0) * s / SX_L; }
+static float bell_r(float s) { static const float bs[5] = { 0, 25, 55, 80, 100 }, br[5] = { 30, 31, 34, 42, 52 };
+    for (int i = 0; i < 4; i++) if (s <= bs[i + 1]) return br[i] + (br[i + 1] - br[i]) * (s - bs[i]) / (bs[i + 1] - bs[i]);
+    return br[4]; }
+static void sax_pad(int i, float *x, float *y, float *z)
+{
+    float dx = sdx(), dy = sdy(), nx = -dy, ny = dx;
+    float qx = SX_E0X + 2 * SX_RB * nx, qy = SX_E0Y + 2 * SX_RB * ny;
+    if (i < 2) { float s = i ? 88.0f : 24.0f; *x = qx + dx * s; *y = qy + dy * s; *z = bell_r(s) + 6.0f; }
+    else {
+        float s = 100.0f + 28.0f * (float)(i - 2), side = (i & 1) ? 1.0f : -1.0f;
+        *x = SX_E0X + dx * s + nx * 36.0f * side; *y = SX_E0Y + dy * s + ny * 36.0f * side; *z = sx_r(s) + 6.0f;
+    }
+}
 
 #define PAN_R 125.0f
 #define PAN_RR 86.0f
@@ -139,26 +161,38 @@ static PG_Tex paint_panface(void)
 void inst_init(void)
 {
     memset(&M, 0, sizeof M);
-    /* ---- sax: x, y, radius.  A long tapering body with keys, the bow (U-bend) on the left, the flared bell returning
-     * beneath the body, and the neck curving up to the mouthpiece on the right. */
-    static const float ctl[17][3] = {
-        { -105, -60, 50 }, { -135, -80, 36 }, { -190, -92, 31 }, { -270, -96, 30 }, { -335, -90, 31 }, { -372, -66, 34 }, { -382, -30, 37 }, { -368, -8, 39 },
-        { -335, 6, 38 }, { -200, 19, 36 }, { 0, 38, 32 }, { 200, 57, 28 }, { 330, 68, 25 }, { 352, 90, 19 }, { 372, 118, 15 }, { 396, 138, 13 }, { 424, 144, 11 } };
-    float pathw[60][3]; int pn = 0;
-    for (int i = 0; i < 16; i++) {
-        const float *p0 = ctl[i > 0 ? i - 1 : 0], *p1 = ctl[i], *p2 = ctl[i + 1], *p3 = ctl[i < 15 ? i + 2 : 16];
-        for (int k = 0; k < 3; k++) {
-            float u = (float)k / 3.0f, u2 = u * u, u3 = u2 * u;
-            for (int c = 0; c < 3; c++) pathw[pn][c] = 0.5f * ((2 * p1[c]) + (-p0[c] + p2[c]) * u + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * u2 + (-p0[c] + 3 * p1[c] - 3 * p2[c] + p3[c]) * u3);
-            pn++;
+    {   /* one continuous tube: bell mouth, bow, body, neck (Catmull-Rom smoothed) */
+        float dx = sdx(), dy = sdy(), nx = -dy, ny = dx, ctl[24][3]; int nc = 0;
+        float qx = SX_E0X + 2 * SX_RB * nx, qy = SX_E0Y + 2 * SX_RB * ny;
+        static const float bs[5] = { 100, 80, 55, 25, 0 };
+        for (int i = 0; i < 5; i++) { ctl[nc][0] = qx + dx * bs[i]; ctl[nc][1] = qy + dy * bs[i]; ctl[nc][2] = bell_r(bs[i]); nc++; }
+        float cx = SX_E0X + nx * SX_RB, cy = SX_E0Y + ny * SX_RB;
+        for (int k = 1; k <= 5; k++) {                                    /* the 180 degree bow */
+            float ph = PG_PI * (1.0f - (float)k / 6.0f);
+            ctl[nc][0] = cx + SX_RB * (-nx * cosf(ph) - dx * sinf(ph)); ctl[nc][1] = cy + SX_RB * (-ny * cosf(ph) - dy * sinf(ph)); ctl[nc][2] = 30.0f + 6.0f * (float)k / 6.0f; nc++;
         }
+        for (int i = 0; i < 5; i++) { float sb = SX_L * (float)i / 4.0f; ctl[nc][0] = SX_E0X + dx * sb; ctl[nc][1] = SX_E0Y + dy * sb; ctl[nc][2] = sx_r(sb); nc++; }
+        float tx = SX_E0X + dx * SX_L, ty = SX_E0Y + dy * SX_L;
+        static const float nk[5][3] = { { 14, 10, 17 }, { 32, 22, 15 }, { 56, 32, 13 }, { 86, 34, 12 }, { 114, 28, 11 } };
+        for (int i = 0; i < 5; i++) { ctl[nc][0] = tx + nk[i][0]; ctl[nc][1] = ty + nk[i][1]; ctl[nc][2] = nk[i][2]; nc++; }
+        float pathw[90][3]; int pn = 0;
+        for (int i = 0; i < nc - 1; i++) {
+            const float *p0 = ctl[i > 0 ? i - 1 : 0], *p1 = ctl[i], *p2 = ctl[i + 1], *p3 = ctl[i < nc - 2 ? i + 2 : nc - 1];
+            for (int k = 0; k < 2; k++) {
+                float u = (float)k / 2.0f, u2 = u * u, u3 = u2 * u;
+                for (int c = 0; c < 3; c++) pathw[pn][c] = 0.5f * ((2 * p1[c]) + (-p0[c] + p2[c]) * u + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * u2 + (-p0[c] + 3 * p1[c] - 3 * p2[c] + p3[c]) * u3);
+                pn++;
+            }
+        }
+        for (int c = 0; c < 3; c++) pathw[pn][c] = ctl[nc - 1][c];
+        pn++;
+        M.sax_tube = mesh_tube((const float (*)[3])pathw, pn, 14);
+        float mp[4][3] = { { tx + 114, ty + 28, 12.5f }, { tx + 132, ty + 23, 10.5f }, { tx + 150, ty + 18, 8 }, { tx + 160, ty + 15, 4.5f } };
+        M.sax_mouth = mesh_tube((const float (*)[3])mp, 4, 10);
     }
-    for (int c = 0; c < 3; c++) pathw[pn][c] = ctl[16][c];
-    pn++;
-    M.sax_tube = mesh_tube((const float (*)[3])pathw, pn, 18);
-    static const float mp[4][3] = { { 422, 144, 12.5f }, { 442, 146, 10.5f }, { 462, 145, 8 }, { 474, 142, 4.5f } };
-    M.sax_mouth = mesh_tube(mp, 4, 10);
-    M.key = pg_mesh_cylinder(25, 6, 16); M.keyring = pg_mesh_cylinder(31, 5, 16); M.cyl8 = pg_mesh_cylinder(1, 1, 10); M.flange = pg_mesh_cylinder(34, 4, 16);
+    M.band = pg_mesh_torus(1.0f, 0.07f, 24, 6); M.guard = pg_mesh_torus(32, 2.4f, 18, 5);
+    M.mouth_disc = pg_mesh_cylinder(50, 2, 24); M.mouth_rim = pg_mesh_torus(52, 4.5f, 24, 7);
+    M.key = pg_mesh_cylinder(25, 6, 12); M.keyring = pg_mesh_cylinder(31, 5, 12); M.cyl8 = pg_mesh_cylinder(1, 1, 10); M.flange = pg_mesh_cylinder(34, 4, 16);
     /* ---- drums */
     static const float dr[2] = { 54, 44 };
     for (int i = 0; i < 2; i++) {
@@ -194,7 +228,7 @@ void inst_init(void)
     /* ---- targets */
     InstInfo *I;
     I = &g_inst[I_SAX]; I->name = "Alto Sax"; I->n = NN; I->drag = true; I->held = true;
-    for (int i = 0; i < NN; i++) I->t[i] = (Target){ kx(i), sax_y(kx(i)), 36, 38, 1 };
+    for (int i = 0; i < NN; i++) { float x, y, z; sax_pad(i, &x, &y, &z); I->t[i] = (Target){ x, y, 35, 36, 1 }; }
     I = &g_inst[I_DRUMS]; I->name = "Tuned Drums"; I->n = NN;
     for (int i = 0; i < NN; i++) I->t[i] = (Target){ -280.0f + 140.0f * (float)(i % 5), i < 5 ? -62.0f : 52.0f, i < 5 ? 54.0f : 44.0f, i < 5 ? 54.0f : 44.0f, 1 };
     I = &g_inst[I_HANDPAN]; I->name = "Handpan"; I->n = PAN_NF + 1;
@@ -289,21 +323,38 @@ static float bobv(float g, float t) { return g * (0.5f + 0.5f * sinf(t * PG_TAU 
 
 static void draw_sax(const float *hit, const float *glow, const bool *down, float t)
 {
+    const float dx = sdx(), dy = sdy(), nx = -dy, ny = dx, th = SX_TH;
+    const float tx = SX_E0X + dx * SX_L, ty = SX_E0Y + dy * SX_L;
     put(M.sax_tube, g_tx[TX_BRASS], T3(0, 0, 0), WHITE, -140);
     put(M.sax_mouth, g_tx[TX_EBONY], T3(0, 0, 0), WHITE, 100);
-    for (int s = -1; s <= 1; s += 2) {                                       /* cradle stands under the bell stack */
-        float x = s < 0 ? -230.0f : -40.0f;
-        put(M.cyl8, g_tx[TX_CHROME], MUL(T3(x, (FY - 70) * 0.5f, 0), pg_m4_scale(5, (-70 - FY) * 0.5f, 5)), WHITE, FY);
-        put(M.flange, g_tx[TX_STEEL], T3(x, FY + 3, 0), WHITE, FY);
-        put(M.cyl8, g_tx[TX_BRASS], MUL(T3(x, -72, 0), MUL(pg_m4_rot_z(PG_PI * 0.5f), pg_m4_scale(4, 22, 4))), WHITE, -80);
+    /* floor stand: tripod hub, U cradle under the bow, a peg up toward the body */
+    float px = SX_E0X - 28, hub = -104;
+    for (int k = -1; k <= 1; k++) {
+        put(M.cyl8, g_tx[TX_CHROME], MUL(T3(px + (float)k * 26.0f, (FY + hub) * 0.5f, (k == 0 ? -26.0f : 14.0f)), MUL(pg_m4_rot_z(-(float)k * 0.42f), pg_m4_scale(4, (hub - FY) * 0.5f + 6, 4))), WHITE, FY);
+        put(M.ball, g_tx[TX_CHROME], MUL(T3(px + (float)k * 52.0f * 0.9f, FY + 3, (k == 0 ? -40.0f : 24.0f)), pg_m4_scale(6, 4, 6)), WHITE, FY);
     }
+    put(M.cyl8, g_tx[TX_CHROME], MUL(T3(px, hub + 2, 0), pg_m4_scale(8, 10, 8)), WHITE, hub - 10);
+    put(M.pan_rim, g_tx[TX_CHROME], MUL(T3(px, -96, 0), pg_m4_scale(0.20f, 0.5f, 0.2f)), WHITE, -100);             /* the U cradle: a small ring seen edge on */
+    put(M.cyl8, g_tx[TX_CHROME], MUL(T3(px + 20, -88, 0), MUL(pg_m4_rot_z(-0.8f), pg_m4_scale(3, 24, 3))), WHITE, -110);   /* the peg toward the body */
     if (R.refl) return;
-    const float ang = atanf(0.094f);
-    for (int s = -1; s <= 1; s += 2)                                         /* rods along the body */
-        put(M.cyl8, g_tx[TX_BRASS], MUL(T3(0, sax_y(0) + (float)s * 17.0f, 29), MUL(pg_m4_rot_z(ang + PG_PI * 0.5f), pg_m4_scale(2.6f, 330, 2.6f))), WHITE, 0);
-    put(M.keyring, g_tx[TX_BRASS], MUL(T3(424, 144, 0), pg_m4_rot_x(PG_PI * 0.5f)), WHITE, 100);   /* ligature at the mouthpiece */
+    /* engraved band and the rolled rim of the bell */
+    PG_M4 axis = pg_m4_rot_z(th - PG_PI * 0.5f);
+    float qx = SX_E0X + 2 * SX_RB * nx, qy = SX_E0Y + 2 * SX_RB * ny;
+    put(M.band, g_tx[TX_BRASS], MUL(T3(qx + dx * 62, qy + dy * 62, 0), MUL(axis, pg_m4_scale(bell_r(62) + 1.5f, 5, bell_r(62) + 1.5f))), pg_rgb(150, 100, 50), 0);
+    put(M.band, g_tx[TX_BRASS], MUL(T3(qx + dx * 70, qy + dy * 70, 0), MUL(axis, pg_m4_scale(bell_r(70) + 1.5f, 3, bell_r(70) + 1.5f))), pg_rgb(150, 100, 50), 0);
+    PG_M4 mouth = MUL(T3(qx + dx * 100, qy + dy * 100, 8), MUL(axis, pg_m4_rot_x(0.75f)));                             /* mouth tilted toward the viewer */
+    put(M.mouth_disc, g_tx[TX_EBONY], MUL(mouth, T3(0, -3, 0)), pg_rgb(150, 110, 70), 0);
+    put(M.mouth_rim, g_tx[TX_BRASS], mouth, WHITE, 0);
+    /* rods along the body, thumb hook, neck strap ring, ligature */
+    for (int sd = -1; sd <= 1; sd += 2) {
+        float mx = SX_E0X + dx * SX_L * 0.5f + nx * 10.0f * (float)sd, my = SX_E0Y + dy * SX_L * 0.5f + ny * 10.0f * (float)sd;
+        put(M.cyl8, g_tx[TX_BRASS], MUL(T3(mx, my, sx_r(SX_L * 0.5f) + 2), MUL(axis, pg_m4_scale(2.4f, SX_L * 0.5f, 2.4f))), WHITE, 0);
+    }
+    put(M.guard, g_tx[TX_BRASS], MUL(T3(SX_E0X + dx * 150 - nx * 55, SX_E0Y + dy * 150 - ny * 55, -6), MUL(pg_m4_rot_x(PG_PI * 0.5f), pg_m4_scale(0.3f, 1, 0.3f))), WHITE, 0);   /* thumb hook */
+    put(M.guard, g_tx[TX_STEEL], MUL(T3(SX_E0X + dx * 255 + nx * 30, SX_E0Y + dy * 255 + ny * 30, sx_r(255) + 4), MUL(pg_m4_rot_x(PG_PI * 0.5f), pg_m4_scale(0.3f, 1, 0.3f))), WHITE, 0);   /* strap ring */
+    put(M.keyring, g_tx[TX_STEEL], MUL(T3(tx + 124, ty + 26, 0), MUL(pg_m4_rot_z(-0.3f - PG_PI * 0.5f + PG_PI * 0.5f), pg_m4_scale(0.55f, 0.9f, 0.55f))), WHITE, 100);   /* silver ligature */
     for (int i = 0; i < NN; i++) {
-        float x = kx(i), y = sax_y(x), zb = sax_r(x) + 8.0f;
+        float x, y, zb; sax_pad(i, &x, &y, &zb);
         float press = down[i] ? 1.0f : hit[i];
         float z = zb - 7.0f * press + bobv(glow[i], t) * 5.0f;
         PG_M4 up = pg_m4_rot_x(PG_PI * 0.5f);
@@ -311,6 +362,7 @@ static void draw_sax(const float *hit, const float *glow, const bool *down, floa
         put(M.keyring, g_tx[TX_BRASS], MUL(T3(x, y, z - 4), up), WHITE, 0);
         put(M.key, g_tx[TX_PEARL], MUL(T3(x, y, z), up), shade(1.0f - 0.25f * press), 0);
         pg3d_shine(pg_v3(x, y, z + 2), 22, 0.35f * (1.0f - press));
+        if (i < 2) put(M.guard, g_tx[TX_BRASS], MUL(T3(x, y, z + 6), up), WHITE, 0);                              /* key guards over the bell */
     }
 }
 
