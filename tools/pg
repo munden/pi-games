@@ -306,6 +306,7 @@ game_exe() {
 cmd_menu() {
     make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} apps >/dev/null || die "could not build the menu"
     menu=$BUILD/apps/menu/menu
+    { printf '\033[?25l' > /dev/tty; } 2>/dev/null || true      # no blinking text cursor behind or between games
     if command -v nmcli >/dev/null 2>&1 && ! have_saved_wifi; then cmd_wifi; fi      # first boot: no Wi-Fi saved yet
     list=$(mktemp)
     trap 'rm -f "$list"' EXIT INT TERM

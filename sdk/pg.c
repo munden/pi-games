@@ -35,7 +35,7 @@ static struct {
     SDL_Texture   *canvas;
     SDL_Surface   *hsurf;               /* headless render surface */
     bool headless, fullscreen, windowed, show_fps, calibrate, setup, info_only;
-    bool vsync, mouse_touch, quit, kms, seed_set, evdev;
+    bool vsync, mouse_touch, quit, kms, seed_set, evdev, hide_cursor;
     uint32_t max_frames, seed;
     const char *script_path, *shot_path, *icon_path;
     uint64_t tick;
@@ -620,6 +620,7 @@ static void pump_events(void)
         case SDL_MOUSEBUTTONDOWN:
         case SDL_MOUSEBUTTONUP:
         case SDL_MOUSEMOTION: {
+            if (G.hide_cursor && SDL_ShowCursor(SDL_QUERY) != SDL_DISABLE) SDL_ShowCursor(SDL_DISABLE);
             if (!G.mouse_touch || ev.motion.which == SDL_TOUCH_MOUSEID) break;
             int ww = PG_W, wh = PG_H;
             if (G.win) SDL_GetWindowSize(G.win, &ww, &wh);
@@ -1058,7 +1059,20 @@ static bool init_video(const char *title)
             pg_log("accelerated renderer unavailable (%s); using software", SDL_GetError());
             G.ren = SDL_CreateRenderer(G.win, -1, SDL_RENDERER_SOFTWARE);
         }
-        if (G.kms || G.fullscreen || !G.mouse_touch) SDL_ShowCursor(SDL_DISABLE);
+        if (G.kms || G.fullscreen || !G.mouse_touch) {
+            /* No pointer, ever: the device is touch only. Hiding alone has not been enough on KMS/DRM (an IR touch frame
+             * also reports itself as a mouse and the hardware cursor plane came back), so the cursor image itself is
+             * replaced by a fully transparent one and hiding is repeated whenever a mouse event arrives. */
+            SDL_Surface *cs = SDL_CreateRGBSurfaceWithFormat(0, 8, 8, 32, SDL_PIXELFORMAT_ARGB8888);
+            if (cs) {
+                SDL_FillRect(cs, NULL, 0);
+                SDL_Cursor *blank = SDL_CreateColorCursor(cs, 0, 0);
+                if (blank) SDL_SetCursor(blank);
+                SDL_FreeSurface(cs);
+            }
+            SDL_ShowCursor(SDL_DISABLE);
+            G.hide_cursor = true;
+        }
     }
     if (!G.ren) { pg_log("renderer: %s", SDL_GetError()); return false; }
 
