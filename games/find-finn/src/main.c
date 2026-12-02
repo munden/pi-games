@@ -1,4 +1,4 @@
-/* find-finn - a big crowded picture, one small boy in a teal hoodie, yellow scarf and orange beanie.
+/* find-finn - a big crowded picture, one small boy in an orange-and-cream striped shirt, a teal beanie and a mustard backpack.
  *
  * Touch and hold: the picture zooms in around your finger (the point under the finger stays under it) and a ring fills
  * over 3 seconds while the finger stays on the same spot. Drag while holding to look around. Let go and it zooms back
@@ -17,13 +17,17 @@
 #define TOL_PX      18.0f            /* finger may wander this far (canvas px) before the ring restarts */
 #define PAN_GAIN    0.7f
 #define HINT_TICKS  (45 * 60)
-#define HIT_R       34.0f            /* scene px around Finn's chest that count as "found" */
+#define HIT_PAD     9.0f             /* scene px around Finn's drawn silhouette (bounding box) that count as "found" */
 #define WIN_TICKS   280
 #define CLOSE_TICKS 40
 #define OPEN_TICKS  46
 #define N_CONF      160
-#define CARD_W      124
-#define CARD_H      160
+#define CARD_W      140
+#define CARD_H      176
+#define SPR_W       130
+#define SPR_H       215
+#define SPR_FX      65
+#define SPR_FY      205
 
 enum { PH_PLAY, PH_WIN, PH_CLOSE, PH_OPEN };
 typedef struct { float x, y, vx, vy, rot, vr, w, h; PG_Color c; int life; } Conf;
@@ -71,8 +75,8 @@ static void new_round(void)
     scene_paint(scene_img, theme, seed, &info);
     SDL_UpdateTexture(scene_tex, NULL, scene_img->px, SC_W * 4);
     gen_ms = (float)((double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / (double)SDL_GetPerformanceFrequency());
-    pg_log("find-finn: round=%d theme=%d finn_canvas=%d,%d scene=%d,%d gen=%.0fms", round_no, theme,
-           (int)(info.fx * 0.5f), (int)(info.fy * 0.5f), (int)info.fx, (int)info.fy, gen_ms);
+    pg_log("find-finn: round=%d theme=%d finn_canvas=%d,%d scene=%d,%d box=%d,%d-%d,%d gen=%.0fms", round_no, theme,
+           (int)(info.fx * 0.5f), (int)(info.fy * 0.5f), (int)info.fx, (int)info.fy, (int)info.bx0, (int)info.by0, (int)info.bx1, (int)info.by1, gen_ms);
     round_no++;
     zoom = 1.0f; tlx = tly = 0; ring_t = 0; ring_fade = 0; hint_t = 0; idle_t = 0; shake = 0; wrong_t = 0; master = -1; zooming = false;
 }
@@ -91,8 +95,7 @@ static void spawn_confetti(float cx, float cy, int n)
 
 static void resolve(float px, float py)
 {
-    float dx = px - info.fx, dy = py - info.fy;
-    if (dx * dx + dy * dy < HIT_R * HIT_R) {
+    if (px > info.bx0 - HIT_PAD && px < info.bx1 + HIT_PAD && py > info.by0 - HIT_PAD && py < info.by1 + HIT_PAD) {
         phase = PH_WIN; ph_t = 0; found++; star_pop = 60; win_glow = 0;
         master = -1; zooming = false;
         float s = 0.5f * zoom;
@@ -310,7 +313,8 @@ static void render(SDL_Renderer *r)
         float hop = fabsf(sinf((float)ph_t * 0.13f)), k = s / 2.4f * 1.9f;
         float sq = 1.0f + 0.06f * (1.0f - hop);
         int fr = (ph_t / 20) & 1;
-        SDL_FRect sp = { fsx - 35 * k * sq, fsy - 140 * k * (2.0f - sq) - hop * 26 * s * 0.5f, 70 * k * sq, 150 * k * (2.0f - sq) };
+        float feetx = cam_x(info.feet_x) + shx, feety = cam_y(info.feet_y) - hop * 26 * s * 0.5f;
+        SDL_FRect sp = { feetx - SPR_FX * k * sq, feety - SPR_FY * k * (2.0f - sq), SPR_W * k * sq, SPR_H * k * (2.0f - sq) };
         SDL_RenderCopyF(r, spr_tex[fr], NULL, &sp);
     }
 
@@ -325,10 +329,10 @@ static void render(SDL_Renderer *r)
     /* card with Finn (bottom-left) */
     {
         float sway = sinf(t * 1.3f) * 1.4f, bob = sinf(t * 2.1f) * 1.5f;
-        SDL_FRect sh = { 16, 372 + 6, CARD_W, CARD_H };
+        SDL_FRect sh = { 16, 360 + 6, CARD_W, CARD_H };
         SDL_SetRenderDrawColor(r, 0, 0, 0, 90);
         SDL_RenderFillRectF(r, &sh);
-        SDL_FRect cr = { 12, 370 + bob, CARD_W, CARD_H };
+        SDL_FRect cr = { 12, 358 + bob, CARD_W, CARD_H };
         SDL_FPoint pivot = { CARD_W * 0.5f, CARD_H };
         SDL_RenderCopyExF(r, card_tex, NULL, &cr, sway, &pivot, SDL_FLIP_NONE);
     }
@@ -375,19 +379,19 @@ static int init(SDL_Renderer *r)
     p_rrect(card_img, CARD_W * 0.5f, CARD_H * 0.5f, CARD_W, CARD_H, 12, 0, 0xFF3C2A12u);
     p_rrect(card_img, CARD_W * 0.5f, CARD_H * 0.5f, CARD_W - 5, CARD_H - 5, 10, 0, 0xFFE8B840u);
     p_rrect(card_img, CARD_W * 0.5f, CARD_H * 0.5f, CARD_W - 12, CARD_H - 12, 7, 0, 0xFF1C2250u);
-    for (int i = 0; i < 6; i++) p_ell(card_img, CARD_W * 0.5f, 86, 60 - (float)i * 8, 60 - (float)i * 8, 0, 0x16FFE8A0u);
+    for (int i = 0; i < 6; i++) p_ell(card_img, CARD_W * 0.5f, 90, 64 - (float)i * 8, 64 - (float)i * 8, 0, 0x16FFE8A0u);
     for (int i = 0; i < 14; i++) {             /* rays */
         float a = (float)i * PG_TAU / 14.0f;
-        p_cap(card_img, CARD_W * 0.5f + cosf(a) * 14, 90 + sinf(a) * 14, CARD_W * 0.5f + cosf(a) * 50, 90 + sinf(a) * 50, 4, 0, 0x14FFE8A0u);
+        p_cap(card_img, CARD_W * 0.5f + cosf(a) * 14, 94 + sinf(a) * 14, CARD_W * 0.5f + cosf(a) * 58, 94 + sinf(a) * 58, 4, 0, 0x14FFE8A0u);
     }
-    Person fp; person_finn(&fp); fp.pose = POSE_STAND; fp.face = 1;
-    person_draw(card_img, CARD_W * 0.5f, 144, 2.3f, &fp);
+    Person fp; person_finn(&fp); fp.pose = POSE_STAND; fp.face = 1; fp.expr = EX_HAPPY;
+    person_draw(card_img, CARD_W * 0.5f + 2, CARD_H - 16, 1.95f, &fp);
     card_tex = tex_from(r, card_img, true);
 
     for (int i = 0; i < 2; i++) {
-        Img *sp = pg_img_new(70, 150, 0x00000000u);
-        Person p; person_finn(&p); p.pose = i ? POSE_UP : POSE_WAVE; p.face = 1;
-        person_draw(sp, 35, 140, 2.4f, &p);
+        Img *sp = pg_img_new(SPR_W, SPR_H, 0x00000000u);
+        Person p; person_finn(&p); p.pose = i ? POSE_CHEER : POSE_WAVE; p.face = 1; p.expr = EX_LAUGH; p.pv = (uint8_t)(i ? 0 : 2);
+        person_draw(sp, SPR_FX, SPR_FY, 2.4f, &p);
         spr_tex[i] = tex_from(r, sp, true);
         pg_img_free(sp);
     }

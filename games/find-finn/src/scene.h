@@ -6,10 +6,10 @@
 #define SC_W 1920
 #define SC_H 1080
 #define N_THEMES 4
-enum { TH_BEACH, TH_MARKET, TH_SKI, TH_SPACE };
 
-typedef struct { float fx, fy;          /* Finn's chest, scene px */
-                 float feet_x, feet_y; } SceneInfo;
+typedef struct { float fx, fy;          /* middle of Finn, scene px */
+                 float feet_x, feet_y;
+                 float bx0, by0, bx1, by1; /* his bounding box, scene px (the hit area) */ } SceneInfo;
 
 void scene_paint(Img *im, int theme, uint32_t seed, SceneInfo *out);
 

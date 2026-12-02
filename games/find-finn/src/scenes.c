@@ -15,104 +15,42 @@ static const uint32_t CLOTH[] = {
 };
 #define NCLOTH ((int)(sizeof CLOTH / sizeof CLOTH[0]))
 static const uint32_t BRIGHT[] = { 0xFFE0453C, 0xFF2F6FD0, 0xFFF2F0E8, 0xFF7A4FB5, 0xFFE97BA8, 0xFF3AA55A, 0xFFF29A2E, 0xFF5BA3E0 };
-static const uint32_t SKIN[] = { 0xFFF4C8A0, 0xFFE8B088, 0xFFD39A6E, 0xFFB87850, 0xFF8D5A3A, 0xFF6B4228, 0xFFF7D3B8 };
-static const uint32_t HAIR[] = { 0xFF1E1A1E, 0xFF3A2618, 0xFF5E3A20, 0xFF8A5A2A, 0xFFD9B060, 0xFFB8B8C0, 0xFFA8451E, 0xFFF0E8D0, 0xFF2A2A44 };
-static const uint32_t PANTS[] = { 0xFF2C3E66, 0xFF3A3A44, 0xFFB8A078, 0xFF5A4030, 0xFF2A2A33, 0xFF6A7A8A, 0xFF4A5A3A };
-static const uint32_t SHOES[] = { 0xFFF4F4F4, 0xFF5A4030, 0xFF2A2A33, 0xFFD43A3A, 0xFF2B3F8F };
 #define NA(a) ((int)(sizeof(a) / sizeof((a)[0])))
 
 static inline float dscale(float y) { float t = (y - 340.0f) / 720.0f; t = t < 0 ? 0 : t > 1 ? 1 : t; return 0.92f + 0.22f * t; }
 
 /* ------------------------------------------------------------ people */
-static int pick_hat(Rng *R, int th)
+
+/* every person in a picture gets rolled until neither the whole signature nor the outfit (garment x pattern x palette) has been
+ * seen before in this picture */
+static uint64_t sigs[MAXE];
+static uint32_t outs[MAXE];
+static int nsig, nreroll, nforced;
+
+static void roll_person(Rng *R, int th, Person *p, int decoy)
 {
-    int r = ri(R, 0, 99);
-    switch (th) {
-    case TH_BEACH:  return r < 30 ? HAT_NONE : r < 52 ? HAT_SUN : r < 72 ? HAT_CAP : r < 82 ? HAT_BAND : r < 88 ? HAT_BEANIE : r < 94 ? HAT_CONE : HAT_TOP;
-    case TH_MARKET: return r < 28 ? HAT_NONE : r < 48 ? HAT_CAP : r < 60 ? HAT_BERET : r < 68 ? HAT_CHEF : r < 74 ? HAT_TOP : r < 88 ? HAT_BEANIE : r < 94 ? HAT_HARD : HAT_BAND;
-    case TH_SKI:    return r < 46 ? HAT_BEANIE : r < 72 ? HAT_HELMET : r < 80 ? HAT_BAND : r < 92 ? HAT_NONE : HAT_CAP;
-    default:        return r < 24 ? HAT_BUBBLE : r < 46 ? HAT_HELMET : r < 58 ? HAT_CAP : r < 88 ? HAT_NONE : r < 94 ? HAT_BEANIE : HAT_HARD;
+    for (int tries = 0; tries < 80; tries++) {
+        person_random(R, th, p);
+        if (decoy >= 0) person_decoy(R, p, decoy);
+        uint64_t s = person_sig(p);
+        uint32_t o = person_outfit(p);
+        bool dup = false;
+        for (int i = 0; i < nsig && !dup; i++) dup = sigs[i] == s || outs[i] == o;
+        if (!dup || tries == 79) {
+            if (dup) nforced++;
+            if (nsig < MAXE) { sigs[nsig] = s; outs[nsig] = o; nsig++; }
+            return;
+        }
+        nreroll++;
     }
 }
 
-static uint32_t cloth(Rng *R) { return CLOTH[ri(R, 0, NCLOTH - 1)]; }
-
-static void rand_person(Rng *R, int th, Person *p)
-{
-    memset(p, 0, sizeof *p);
-    p->skin = SKIN[ri(R, 0, NA(SKIN) - 1)];
-    p->hair = HAIR[ri(R, 0, NA(HAIR) - 1)];
-    p->shirt = cloth(R);
-    int r = ri(R, 0, 99);
-    p->pattern = r < 50 ? 0 : r < 70 ? 1 : r < 80 ? 2 : r < 87 ? 3 : r < 94 ? 4 : 0;
-    p->shirt2 = cloth(R);
-    if (p->shirt2 == p->shirt) p->shirt2 = 0xFFF2F0E8u;
-    p->hood = (uint8_t)(ri(R, 0, 99) < (th == TH_SKI ? 40 : 12));
-    p->pants = PANTS[ri(R, 0, NA(PANTS) - 1)];
-    p->shoe = SHOES[ri(R, 0, NA(SHOES) - 1)];
-    if (th == TH_BEACH && ri(R, 0, 99) < 75) { p->shorts = 1; p->pants = cloth(R); }
-    if (th == TH_SPACE && ri(R, 0, 99) < 55) p->pants = p->shirt;
-    p->hair_style = (uint8_t)(ri(R, 0, 99) < 6 ? HAIR_BALD : ri(R, 1, HAIR_COUNT - 1));
-    p->beard = (uint8_t)(p->hair_style == HAIR_SHORT && ri(R, 0, 99) < 14);
-    p->glasses = (uint8_t)(ri(R, 0, 99) < 10);
-    if (th == TH_BEACH && !p->glasses && ri(R, 0, 99) < 22) p->sunglasses = 1;
-    p->hat = (uint8_t)pick_hat(R, th);
-    p->hatc = cloth(R); p->hatc2 = cloth(R); p->hatc3 = cloth(R);
-    switch (p->hat) {
-    case HAT_CHEF: p->hatc = 0xFFF4F4F0u; break;
-    case HAT_HELMET: { static const uint32_t hc[] = { 0xFFF2F0E8, 0xFFD43A3A, 0xFF2B3F8F, 0xFF8D96A0, 0xFF2A2A33 }; p->hatc = hc[ri(R, 0, 4)]; p->hatc2 = th == TH_SPACE ? 0xFF1F2F55u : 0xFF3A4A6Au; break; }
-    case HAT_HARD: p->hatc = ri(R, 0, 1) ? 0xFFF2F0E8u : 0xFF9BCB3Bu; p->hatc2 = 0xFF8D96A0u; break;
-    case HAT_TOP: p->hatc = 0xFF2A2A33u; p->hatc2 = 0xFFD43A3Au; break;
-    case HAT_SUN: p->hatc = 0xFFE8D090u; break;
-    case HAT_BEANIE: p->hatc2 = shade(p->hatc, 0.85f); break;
-    default: break;
-    }
-    if (p->hat == HAT_BEANIE && p->hatc == CLOTH[13]) p->hatc = CLOTH[3];     /* keep coral away from Finn's orange */
-    int sc = th == TH_SKI ? 40 : th == TH_MARKET ? 12 : 4;
-    if (ri(R, 0, 99) < sc) p->scarf = cloth(R);
-    r = ri(R, 0, 99);
-    p->pose = (uint8_t)(r < 42 ? POSE_WALK : r < 62 ? POSE_STAND : r < 70 ? POSE_WAVE : r < 76 ? POSE_UP : r < 88 ? POSE_HOLD : POSE_POINT);
-    p->face = ri(R, 0, 1) ? 1 : -1;
-    p->ph = rf(R);
-    p->propc = BRIGHT[ri(R, 0, NA(BRIGHT) - 1)];
-    if (p->pose == POSE_WALK || p->pose == POSE_STAND || p->pose == POSE_HOLD) {
-        if (ri(R, 0, 99) < 30) p->prop = (uint8_t)ri(R, 1, PROP_BAG);
-    }
-    if (ri(R, 0, 99) < (th == TH_BEACH ? 6 : 14)) { p->pack = 1; p->propc = cloth(R); }
-    if (th == TH_SKI && ri(R, 0, 99) < 32) {
-        p->skis = 1; p->prop = PROP_NONE;
-        if (p->pose == POSE_WALK || p->pose == POSE_HOLD) p->pose = POSE_STAND;
-        if (ri(R, 0, 1)) p->prop = PROP_POLES, p->pose = POSE_STAND;
-        p->propc = BRIGHT[ri(R, 0, NA(BRIGHT) - 1)];
-        if (p->prop == PROP_POLES) p->propc = p->propc;
-    }
-    if (p->skis == 0 && p->prop == PROP_POLES) p->prop = PROP_NONE;
-    if (p->prop == PROP_POLES && p->skis) { /* pole colour is fixed grey; ski colour is propc */ }
-}
-
-/* The things that make a decoy look a bit like Finn: one or two features, never all three. */
-static void make_decoy(Rng *R, Person *p, int mode)
-{
-    if (p->shirt == C_TEAL) p->shirt = CLOTH[14];
-    if (p->scarf == C_YEL) p->scarf = 0;
-    if (p->hat == HAT_BEANIE && p->hatc == C_ORG) p->hatc = CLOTH[3];
-    switch (mode) {
-    case 0: p->hat = HAT_BEANIE; p->hatc = C_ORG; p->hatc2 = C_ORG2; p->hatc3 = C_CREAM; if (ri(R, 0, 2) == 0) p->scarf = cloth(R); break;
-    case 1: p->scarf = C_YEL; if (p->hat == HAT_BEANIE) p->hatc = CLOTH[ri(R, 4, 6)]; break;
-    case 2: p->shirt = C_TEAL; p->hood = (uint8_t)(ri(R, 0, 1)); p->pattern = 0; break;
-    case 3: p->hat = HAT_BEANIE; p->hatc = C_ORG; p->hatc2 = C_ORG2; p->hatc3 = C_CREAM; p->scarf = C_YEL; p->shirt = cloth(R); if (p->shirt == C_TEAL) p->shirt = CLOTH[0]; break;
-    case 4: p->hat = HAT_BEANIE; p->hatc = C_ORG; p->hatc2 = C_ORG2; p->hatc3 = C_CREAM; p->shirt = C_TEAL; p->hood = 1; p->pattern = 0; p->scarf = ri(R, 0, 1) ? 0 : CLOTH[ri(R, 0, 5)]; break;
-    case 5: p->scarf = C_YEL; p->shirt = C_TEAL; p->hood = 1; p->pattern = 0; if (p->hat == HAT_BEANIE) p->hat = HAT_CAP; break;
-    default:  /* near miss: darker teal, redder orange, mustard scarf */
-        p->shirt = 0xFF2A8F9Cu; p->hood = 1; p->pattern = 0; p->hat = HAT_BEANIE; p->hatc = 0xFFE0501Au; p->hatc2 = 0xFFB83F10u; p->hatc3 = 0xFFF2E6C0u; p->scarf = 0xFFD9A800u; break;
-    }
-    if (mode == 3 || mode == 1 || mode == 5) p->skis = 0;
-    if (p->skis) { p->hat = p->hat; }
-}
+static int cmp_u64(const void *a, const void *b) { uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b; return x < y ? -1 : x > y; }
+static int cmp_u32(const void *a, const void *b) { uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b; return x < y ? -1 : x > y; }
 
 static void person_ent(Ent *e, float x, float y, float s)
 {
-    e->kind = K_PERSON; e->x = x; e->y = y; e->sy = y; e->s = s; e->bw = 9 * s; e->bh = 56 * s; e->fw = 0;
+    e->kind = K_PERSON; e->x = x; e->y = y; e->sy = y; e->s = s; e->bw = 11 * s; e->bh = 70 * s; e->fw = 0;
 }
 
 /* ---------------------------------------------------------- backdrops */
@@ -308,9 +246,8 @@ static void bg_ski(Img *im, Rng *R)
         float x = 70 + (float)i * 330 + rr(R, -30, 30), cy = 156 - (x + 10) * (86.0f / 1940.0f) + 3;
         p_cap_o(im, x, cy, x, cy + 20, 2, 0xFF39435Fu);
         p_rrect_o(im, x, cy + 24, 24, 8, 2, BRIGHT[ri(R, 0, NA(BRIGHT) - 1)]);
-        Person p; rand_person(R, TH_SKI, &p); p.skis = 0; p.pose = POSE_STAND; p.prop = 0; p.hat = HAT_BEANIE; p.hatc = cloth(R); p.hatc2 = shade(p.hatc, 0.85f);
-        if (p.hatc == C_ORG) p.hatc = CLOTH[3];
-        person_draw(im, x, cy + 46, 0.55f, &p);
+        Person p; roll_person(R, TH_SKI, &p, -1); p.skis = 0; p.pose = POSE_SIT; p.prop = 0; p.pack = 0;
+        person_draw(im, x, cy + 29, 0.55f, &p);
     }
 }
 
@@ -489,8 +426,8 @@ static void place_props(Rng *R, int th)
             if (e->type == S_PINE) e->c1 = (e->c3 & 1) ? 0xFF1F5A44u : 0xFF2A6E50u;
             else if (e->type == S_SNOWMAN) {
                 uint32_t r = (e->c3 >> 4) % 6;               /* some snowmen dress like Finn: one feature at most */
-                e->c1 = r == 0 ? C_YEL : CLOTH[(e->c3 >> 8) % NCLOTH]; e->c2 = (r == 1) ? C_ORG : (r == 2 ? 0 : CLOTH[(e->c3 >> 12) % NCLOTH]);
-                if (e->c1 == C_YEL && e->c2 == C_ORG) e->c2 = 0;
+                e->c1 = r == 0 ? pal(PC_ORANGE) : CLOTH[(e->c3 >> 8) % NCLOTH]; e->c2 = (r == 1) ? pal(PC_TEAL) : (r == 2 ? 0 : CLOTH[(e->c3 >> 12) % NCLOTH]);
+                if (e->c1 == pal(PC_ORANGE) && e->c2 == pal(PC_TEAL)) e->c2 = 0;
             }
             else if (e->type == S_DOG) { e->c1 = (e->c3 & 2) ? 0xFFD8D4C8u : 0xFF8A5A33u; e->c2 = (e->c3 & 2) ? 0xFF3A3A44u : 0xFFE8D8B0u; }
         }
@@ -533,7 +470,7 @@ void scene_paint(Img *im, int th, uint32_t seed, SceneInfo *out)
 {
     Rng R = { seed ? seed : 1u };
     for (int i = 0; i < 6; i++) rn(&R);
-    nE = 0;
+    nE = 0; nsig = nreroll = nforced = 0;
     p_ol = 0xFF2B2030u;
     static const float zy0[4] = { 470, 400, 430, 410 };
     float y0 = zy0[th], y1 = 1062;
@@ -550,7 +487,8 @@ void scene_paint(Img *im, int th, uint32_t seed, SceneInfo *out)
         if (FX > 1220 && FY > 960) continue;
         break;
     }
-    fp.pose = ri(&R, 0, 1) ? POSE_WALK : POSE_STAND; fp.face = ri(&R, 0, 1) ? 1 : -1; fp.ph = rf(&R);
+    fp.pose = ri(&R, 0, 1) ? POSE_WALK : POSE_STAND; fp.face = ri(&R, 0, 1) ? 1 : -1; fp.pv = (uint8_t)ri(&R, 0, 2);
+    sigs[nsig] = person_sig(&fp); outs[nsig] = person_outfit(&fp); nsig++;
     float fs = dscale(FY);
     Ent *fe = new_ent();
     person_ent(fe, FX, FY, fs); fe->p = fp;
@@ -558,7 +496,7 @@ void scene_paint(Img *im, int th, uint32_t seed, SceneInfo *out)
     place_props(&R, th);
 
     /* the crowd */
-    int total = th == TH_SPACE ? 420 : 500;
+    int total = th == TH_SPACE ? 400 : 460;
     int made = 0, guard = 0;
     while (made < total && guard < total * 30) {
         guard++;
@@ -567,33 +505,45 @@ void scene_paint(Img *im, int th, uint32_t seed, SceneInfo *out)
         if (near) { x = FX + gauss(&R) * 90; y = FY + gauss(&R) * 45; if (x < 30 || x > 1890 || y < y0 || y > y1) continue; }
         else rand_pos(&R, y0, y1, &x, &y, 0.55f);
         if (fabsf(x - FX) < 20 && fabsf(y - FY) < 12) continue;
+        { float ddx = fabsf(x - FX); if ((ddx < 22 && y > FY - 3 && y < FY + 46) || (ddx < 32 && y > FY - 3 && y < FY + 12)) continue; }   /* nobody stands in front of Finn's shirt */
         if (x < 300 && y > 740 && ri(&R, 0, 2) == 0) continue;   /* a little thinner behind the card */
         bool ok = true;
         for (int i = 0; i < nE && ok; i++) {
             const Ent *o = &E[i];
-            if (o->kind == K_PERSON) { float dx = (x - o->x) / 17.0f, dy = (y - o->y) / 8.0f; if (dx * dx + dy * dy < 1.0f) ok = false; }
+            if (o->kind == K_PERSON) { float dx = (x - o->x) / 19.0f, dy = (y - o->y) / 8.5f; if (dx * dx + dy * dy < 1.0f) ok = false; }
             else if (o->fw > 0 && fabsf(x - o->x) < o->fw + 6 && fabsf(y - o->y) < 14) ok = false;
         }
         if (!ok) continue;
         Ent t; memset(&t, 0, sizeof t);
-        bool kid = ri(&R, 0, 99) < 14;
-        float s = dscale(y) * rr(&R, 0.95f, 1.05f) * (kid ? 0.78f : 1.0f);
+        float s = dscale(y) * rr(&R, 0.97f, 1.03f);
         person_ent(&t, x, y, s);
         if (hits_finn(&t)) continue;
         Ent *e = new_ent(); if (!e) break;
         *e = t;
-        rand_person(&R, th, &e->p);
-        int dr = ri(&R, 0, 99);
-        if (near && made < 14) make_decoy(&R, &e->p, made % 7);
-        else if (dr < 15) make_decoy(&R, &e->p, ri(&R, 0, 6) < 3 ? ri(&R, 0, 2) : ri(&R, 0, 6));
-        if (kid) e->p.beard = 0;
+        int dr = ri(&R, 0, 99), dm = -1;
+        if (near) dm = made % N_DECOY;
+        else if (dr < 15) dm = ri(&R, 0, 5) < 4 ? ri(&R, 0, 6) : 7;
+        roll_person(&R, th, &e->p, dm);
         made++;
     }
     qsort(E, (size_t)nE, sizeof E[0], cmp_ent);
+    float fb[4] = { FX - 10, FY - 60, FX + 10, FY };
     for (int i = 0; i < nE; i++) {
         const Ent *e = &E[i];
         if (e->kind == K_PROP) prop_render(im, e);
-        else person_draw(im, e->x, e->y, e->s, &e->p);
+        else {
+            person_draw(im, e->x, e->y, e->s, &e->p);
+            if (e->p.finn) person_bounds(&fb[0], &fb[1], &fb[2], &fb[3]);
+        }
+    }
+    /* how many people, how many distinct */
+    {
+        static uint64_t tmp[MAXE]; static uint32_t tmo[MAXE];
+        memcpy(tmp, sigs, sizeof(uint64_t) * (size_t)nsig); memcpy(tmo, outs, sizeof(uint32_t) * (size_t)nsig);
+        qsort(tmp, (size_t)nsig, sizeof tmp[0], cmp_u64); qsort(tmo, (size_t)nsig, sizeof tmo[0], cmp_u32);
+        int du = nsig ? 1 : 0, dop = nsig ? 1 : 0;
+        for (int i = 1; i < nsig; i++) { du += tmp[i] != tmp[i - 1]; dop += tmo[i] != tmo[i - 1]; }
+        pg_log("find-finn: people=%d distinct_signatures=%d distinct_outfits=%d rerolls=%d forced_dups=%d", nsig, du, dop, nreroll, nforced);
     }
     /* vignette and a little paper grain */
     for (int y = 0; y < im->h; y++) {
@@ -611,5 +561,7 @@ void scene_paint(Img *im, int th, uint32_t seed, SceneInfo *out)
         }
     }
     out->feet_x = FX; out->feet_y = FY;
-    out->fx = FX + 0; out->fy = FY - 26.0f * fs;
+    out->bx0 = fb[0]; out->by0 = fb[1]; out->bx1 = fb[2]; out->by1 = fb[3];
+    out->fx = 0.5f * (fb[0] + fb[2]); out->fy = fb[1] + 0.5f * (fb[3] - fb[1]);
+    (void)fs;
 }

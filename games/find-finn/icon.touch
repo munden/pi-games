@@ -1,2 +1,3 @@
-# hold in the middle of the picture: zoomed-in crowd with the ring most of the way round
-hold 100 400 0 480 270
+# find-finn --seed 1 (market): Finn stands at canvas (655,443). Hold on him for the whole run: the picture zooms in and the 3 s ring
+# fills, and by tick ~226 he is found - the icon catches the first moments of his jump for joy with the confetti.
+hold 0 400 0 655 443

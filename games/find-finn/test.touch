@@ -1,4 +1,4 @@
-# find-finn at --seed 1: round 0 is the market, Finn stands at canvas (655,446) (the game logs it: "finn_canvas=").
+# find-finn at --seed 1: round 0 is the market, Finn stands at canvas (655,443) (the game logs it: "finn_canvas=" and his "box=").
 # ten fingers at once, a short burst while the picture is still fading in
 fuzz 4 16 10
 # wrong spot: hold 3.5 s over the cobbles -> gentle "not here", ring starts over
@@ -6,7 +6,7 @@ hold 100 260 0 200 200
 # a second finger that is ignored while the first one is held
 hold 200 60 3 700 300
 # Finn: hold 3.7 s on him (after the zoom-out has settled) -> celebration, then curtain and a new picture
-hold 440 220 1 655 446
+hold 440 220 1 655 442
 # the new picture is up from about tick 1000: pan around while holding, then ten fingers again
 drag 1040 120 2 300 300 700 380
 fuzz 1200 400 10
