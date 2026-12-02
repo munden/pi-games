@@ -128,35 +128,6 @@ static PG_Tex paint_stone(void)
     return finish_mat(im);
 }
 
-static PG_Tex paint_obelisk(void)
-{
-    PG_Image *im = pg_img_new(128, 128, 0xFF000000u);
-    for (int y = 0; y < 128; y++)
-        for (int x = 0; x < 64; x++) {
-            float g = fbm((float)x * 0.1f, (float)y * 0.1f, 61);
-            uint32_t c = mix(PG_RGB24(0x1f2438), PG_RGB24(0x434c6c), g);
-            if (x % 16 == 0 || x % 16 == 15) c = pg_argb_scale(c, 0.55f);
-            put(im, x, y, c);
-        }
-    for (int col = 0; col < 4; col++)
-        for (int k = 0; k < 7; k++) {
-            float cx = 8.0f + 16.0f * (float)col, cy = 16.0f + 14.0f * (float)k;
-            uint32_t h = hsh(col, k, 5);
-            float a = (float)(h & 3) * 0.78f;
-            uint32_t glow = PG_ARGB(110, 60, 220, 255), core = PG_RGB24(0x9af4ff);
-            pg_img_line(im, cx - cosf(a) * 4, cy - sinf(a) * 4, cx + cosf(a) * 4, cy + sinf(a) * 4, 3.4f, glow);
-            pg_img_line(im, cx - cosf(a) * 4, cy - sinf(a) * 4, cx + cosf(a) * 4, cy + sinf(a) * 4, 1.2f, core);
-            if (h & 8) pg_img_line(im, cx, cy - 5, cx, cy + 5, 1.2f, core);
-            if (h & 16) pg_img_disc(im, cx + 5, cy + 4, 1.4f, core);
-        }
-    pg_img_rect(im, 0, 3, 64, 5, PG_RGB24(0xc9a24a)); pg_img_rect(im, 0, 120, 64, 5, PG_RGB24(0xc9a24a));
-    pg_img_rect(im, 0, 4, 64, 1, PG_RGB24(0xf5dd8a)); pg_img_rect(im, 0, 121, 64, 1, PG_RGB24(0xf5dd8a));
-    cap_fill(im, PG_RGB24(0x2a3048), PG_RGB24(0x50597c), 67, 0.3f);
-    pg_img_ring(im, 96, 32, 18, 2.5f, PG_ARGB(255, 90, 230, 255));
-    pg_img_star(im, 96, 32, 14, 6, 4, 0.4f, PG_ARGB(255, 150, 240, 255));
-    return finish_mat(im);
-}
-
 static PG_Tex paint_crystal(void)
 {
     PG_Image *im = pg_img_new(128, 128, 0xFF000000u);
@@ -284,104 +255,563 @@ static PG_Tex paint_ice(void)
     return finish_mat(im);
 }
 
-/* ---------------------------------------------------------------- environment */
-static PG_Tex paint_floor(int variant)
+
+/* ---------------------------------------------------------------- periodic noise (seamless ground tiles, disc streaks) */
+static float pn(float x, float y, int px, int py, uint32_t s)
+{
+    int xi = (int)floorf(x), yi = (int)floorf(y);
+    float fx = x - (float)xi, fy = y - (float)yi;
+    fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+    int x0 = ((xi % px) + px) % px, x1 = (x0 + 1) % px, y0 = ((yi % py) + py) % py, y1 = (y0 + 1) % py;
+    float a = (float)(hsh(x0, y0, s) & 1023) / 1023.0f, b = (float)(hsh(x1, y0, s) & 1023) / 1023.0f;
+    float c = (float)(hsh(x0, y1, s) & 1023) / 1023.0f, d = (float)(hsh(x1, y1, s) & 1023) / 1023.0f;
+    return (a + (b - a) * fx) * (1 - fy) + (c + (d - c) * fx) * fy;
+}
+static float pf(float u, float v, int px, int py, uint32_t s)   /* u,v in 0..1 over the tile, wraps */
+{
+    return pn(u * (float)px, v * (float)py, px, py, s) * 0.55f + pn(u * (float)px * 2, v * (float)py * 2, px * 2, py * 2, s + 1) * 0.30f
+         + pn(u * (float)px * 4, v * (float)py * 4, px * 4, py * 4, s + 2) * 0.15f;
+}
+
+/* ---------------------------------------------------------------- building materials */
+static PG_Tex paint_logwall(void)
 {
     PG_Image *im = pg_img_new(128, 128, 0xFF000000u);
     for (int y = 0; y < 128; y++)
-        for (int x = 0; x < 128; x++) {
-            int sx = x / 64, sy = y / 64;
-            uint32_t h = hsh(sx, sy, 130 + (uint32_t)variant);
-            float g = fbm((float)x * 0.07f, (float)y * 0.07f, 131 + (uint32_t)variant);
-            uint32_t c = mix(PG_RGB24(0x3a3c58), PG_RGB24(0x70749a), g * 0.8f + (float)(h & 63) / 255.0f);
-            float moss = fbm((float)x * 0.09f + 11, (float)y * 0.09f, 137 + (uint32_t)variant);
-            if (moss > 0.66f) c = mix(c, PG_RGB24(0x3f7a4a), clampf((moss - 0.66f) * 5, 0, 0.7f));
-            if (x % 64 < 2 || y % 64 < 2) c = PG_RGB24(0x181a28);
-            else if (x % 64 == 2 || y % 64 == 2) c = pg_argb_scale(c, 1.3f);
-            float cr = fabsf(vnoise((float)x * 0.08f, (float)y * 0.08f, 139 + (uint32_t)variant) - 0.5f);
-            if (cr < 0.008f) c = pg_argb_scale(c, 0.55f);
+        for (int x = 0; x < 64; x++) {
+            int r = y % 16, row = y / 16;
+            float k = sinf(((float)r + 0.5f) / 16.0f * PG_PI);
+            float sh = 0.42f + 0.78f * powf(k, 0.75f);
+            float gr = fbm((float)x * 0.05f + (float)row * 3.7f, (float)y * 0.4f, 201);
+            uint32_t c = mix(PG_RGB24(0x5a3418), PG_RGB24(0xc08044), gr * 0.85f + 0.08f);
+            c = pg_argb_scale(c, sh);
+            if (r == 0 || r == 15) c = PG_RGB24(0x20120a);
             put(im, x, y, c);
         }
-    if (variant == 1) {
-        pg_img_ring(im, 32, 32, 22, 2.0f, PG_ARGB(255, 80, 200, 230)); pg_img_star(im, 32, 32, 14, 6, 6, 0.1f, PG_ARGB(255, 120, 230, 250));
-        pg_img_ring(im, 96, 96, 14, 1.6f, PG_ARGB(255, 80, 200, 230));
+    for (int i = 0; i < 7; i++) {
+        float kx = (float)(hsh(i, 5, 17) % 56) + 4, ky = (float)(hsh(i, 6, 17) % 8) * 16 + 8;
+        pg_img_disc(im, kx, ky, 3.2f, PG_RGB24(0x3a2010)); pg_img_ring(im, kx, ky, 2.2f, 1.0f, PG_RGB24(0x8a5a30));
     }
-    if (variant == 2) for (int i = 0; i < 14; i++) pg_img_disc(im, (float)(hsh(i, 1, 9) % 128), (float)(hsh(i, 2, 9) % 128), 1.8f, PG_RGB24(0x7a5a3a));
-    return finish(im, true);
+    cap_rings(im, PG_RGB24(0xd8aa6c), PG_RGB24(0xa06e3a), PG_RGB24(0x4a2a14), 211, 0.9f);
+    return finish_mat(im);
 }
 
-static PG_Tex paint_brickwall(void)
+static PG_Tex paint_log(void)
 {
     PG_Image *im = pg_img_new(128, 128, 0xFF000000u);
     for (int y = 0; y < 128; y++)
-        for (int x = 0; x < 128; x++) {
-            int row = y / 16, off = (row & 1) ? 16 : 0, bx = (x + off) / 32;
-            uint32_t h = hsh(bx, row, 141);
-            uint32_t base = mix(PG_RGB24(0x3c405c), PG_RGB24(0x726e86), (float)(h & 255) / 255.0f);
-            float g = fbm((float)x * 0.15f, (float)y * 0.15f, 143);
-            uint32_t c = pg_argb_scale(mix(base, pg_argb_scale(base, 1.35f), g), 0.9f);
-            float moss = fbm((float)x * 0.07f, (float)y * 0.07f, 149) + (float)y / 128.0f * 0.3f;
-            if (moss > 0.85f) c = mix(c, PG_RGB24(0x3f7a4a), clampf((moss - 0.85f) * 5, 0, 0.7f));
-            if (y % 16 == 0 || (x + off) % 32 == 0) c = PG_RGB24(0x1c1e2c);
-            else if (y % 16 == 1 || (x + off) % 32 == 1) c = pg_argb_scale(c, 1.25f);
-            put(im, x, y, c);
+        for (int x = 0; x < 64; x++) {
+            float g = fbm((float)x * 0.45f, (float)y * 0.04f, 221);
+            uint32_t c = mix(PG_RGB24(0x3c2412), PG_RGB24(0x80563a), g);
+            float fr = vnoise((float)x * 0.5f, (float)y * 0.06f, 223);
+            if (fr < 0.2f) c = pg_argb_scale(c, 0.55f);
+            float roll = 0.65f + 0.35f * sinf(((float)x + 0.5f) / 64.0f * PG_PI * 4.0f + 0.5f);
+            put(im, x, y, pg_argb_scale(c, roll + 0.2f));
         }
-    return finish(im, true);
+    cap_rings(im, PG_RGB24(0xe2bc80), PG_RGB24(0xb08046), PG_RGB24(0x3a2412), 227, 1.1f);
+    return finish_mat(im);
 }
 
-static PG_Tex paint_arch(void)
+static PG_Tex paint_plaster(void)
 {
     PG_Image *im = pg_img_new(128, 128, 0xFF000000u);
     for (int y = 0; y < 128; y++)
-        for (int x = 0; x < 128; x++) {
-            int row = y / 16, off = (row & 1) ? 16 : 0, bx = (x + off) / 32;
-            uint32_t h = hsh(bx, row, 141);
-            uint32_t base = mix(PG_RGB24(0x3c405c), PG_RGB24(0x726e86), (float)(h & 255) / 255.0f);
-            uint32_t c = pg_argb_scale(mix(base, pg_argb_scale(base, 1.35f), fbm((float)x * 0.15f, (float)y * 0.15f, 143)), 0.9f);
-            if (y % 16 == 0 || (x + off) % 32 == 0) c = PG_RGB24(0x1c1e2c);
+        for (int x = 0; x < 64; x++) {
+            float g = fbm((float)x * 0.11f, (float)y * 0.08f, 231);
+            uint32_t c = mix(PG_RGB24(0xd9ccb0), PG_RGB24(0xf6eedb), g);
+            float trow = 0.5f + 0.5f * sinf((float)y * 0.55f + g * 6.0f);
+            c = pg_argb_scale(c, 0.93f + 0.07f * trow);
+            if (hsh(x, y, 5) % 41 == 0) c = pg_argb_scale(c, 0.8f);
+            float cr = fabsf(vnoise((float)x * 0.07f, (float)y * 0.05f, 233) - 0.5f);
+            if (cr < 0.008f) c = pg_argb_scale(c, 0.6f);
             put(im, x, y, c);
         }
-    float cx = 63.5f, rad = 34.0f, spring = 66.0f;
-    for (int y = 6; y < 128; y++)
-        for (int x = 0; x < 128; x++) {
-            float dx = (float)x - cx, dy = (float)y - spring;
-            bool inside = fabsf(dx) < rad && (y >= (int)spring || sqrtf(dx * dx + dy * dy) < rad);
-            float fr = 0;
-            if (fabsf(dx) < rad + 7 && (y >= (int)spring || sqrtf(dx * dx + dy * dy) < rad + 7)) fr = 1;
-            if (inside) {
-                float t = (float)y / 128.0f;
-                uint32_t c = mix(PG_RGB24(0x1a1a52), PG_RGB24(0xc0605a), t * t * 0.9f);
-                if (hsh(x, y, 5) % 97 == 0) c = PG_RGB24(0xffffff);
-                put(im, x, y, c);
-            } else if (fr > 0) {
-                float ang = atan2f(dy, dx);
-                uint32_t c = PG_RGB24(0xa4a2b8);
-                if (((int)((ang + 3.2f) * 5.0f)) % 2 == 0 && y < (int)spring) c = PG_RGB24(0x8c8aa4);
-                if (y % 16 == 0) c = PG_RGB24(0x2a2c3a);
-                put(im, x, y, c);
-            }
-        }
-    pg_img_rect(im, 0, 120, 128, 8, PG_RGB24(0x2c2e40));
-    pg_img_star(im, 64, 70, 14, 5, 6, 0.0f, PG_ARGB(200, 120, 240, 255));
-    pg_img_ring(im, 64, 70, 18, 1.5f, PG_ARGB(200, 120, 240, 255));
-    return finish(im, true);
+    cap_fill(im, PG_RGB24(0xcfc2a4), PG_RGB24(0xece3cc), 237, 0.3f);
+    return finish_mat(im);
 }
 
-static PG_Tex paint_rune(void)
+static PG_Tex paint_timber(void)
 {
-    PG_Image *im = pg_img_new(128, 128, 0x00FFFFFF);
-    uint32_t w = PG_ARGB(255, 255, 255, 255), w2 = PG_ARGB(150, 255, 255, 255);
-    pg_img_ring(im, 64, 64, 60, 3.0f, w); pg_img_ring(im, 64, 64, 52, 1.6f, w2); pg_img_ring(im, 64, 64, 34, 2.4f, w); pg_img_ring(im, 64, 64, 56, 6.0f, PG_ARGB(60, 255, 255, 255));
-    for (int i = 0; i < 12; i++) {
-        float a = (float)i / 12.0f * PG_TAU;
-        pg_img_line(im, 64 + cosf(a) * 36, 64 + sinf(a) * 36, 64 + cosf(a) * 50, 64 + sinf(a) * 50, 1.6f, w2);
-        pg_img_line(im, 64 + cosf(a + 0.12f) * 43, 64 + sinf(a + 0.12f) * 43, 64 + cosf(a - 0.12f) * 47, 64 + sinf(a - 0.12f) * 47, 2.2f, w);
+    PG_Image *im = pg_img_new(128, 128, 0xFF000000u);
+    for (int y = 0; y < 128; y++)
+        for (int x = 0; x < 64; x++) {
+            float g = fbm((float)x * 0.35f, (float)y * 0.03f, 241);
+            uint32_t c = mix(PG_RGB24(0x32200f), PG_RGB24(0x6a4524), g);
+            float cr = fabsf(vnoise((float)x * 0.4f, (float)y * 0.05f, 243) - 0.5f);
+            if (cr < 0.02f) c = pg_argb_scale(c, 0.55f);
+            if (x < 3 || x > 60) c = pg_argb_scale(c, 0.6f);
+            else if (x == 3 || x == 4) c = pg_argb_scale(c, 1.25f);
+            put(im, x, y, c);
+        }
+    for (int i = 0; i < 4; i++) { float kx = (float)(hsh(i, 1, 31) % 44) + 10, ky = (float)(hsh(i, 2, 31) % 108) + 10; pg_img_disc(im, kx, ky, 3.0f, PG_RGB24(0x1e1208)); pg_img_ring(im, kx, ky, 4.2f, 1.2f, PG_RGB24(0x7a5230)); }
+    for (int k = 0; k < 4; k++) { pg_img_disc(im, 9, 10 + 36.0f * (float)k, 1.6f, PG_RGB24(0x9aa0aa)); pg_img_disc(im, 55, 28 + 36.0f * (float)k, 1.6f, PG_RGB24(0x9aa0aa)); }
+    cap_rings(im, PG_RGB24(0xa07848), PG_RGB24(0x70502c), PG_RGB24(0x2a1a0c), 247, 0.8f);
+    return finish_mat(im);
+}
+
+static PG_Tex paint_shingle(void)
+{
+    PG_Image *im = pg_img_new(128, 128, 0xFF000000u);
+    for (int y = 0; y < 128; y++)
+        for (int x = 0; x < 64; x++) {
+            int row = y / 16, r = y % 16, off = (row & 1) ? 7 : 0, sx = (x + off) / 14;
+            uint32_t h = hsh(sx, row, 251);
+            uint32_t base = mix(PG_RGB24(0x5c4636), PG_RGB24(0x9a7c5a), (float)(h & 255) / 255.0f);
+            float g = fbm((float)x * 0.3f, (float)y * 0.1f, 253);
+            uint32_t c = pg_argb_scale(mix(base, pg_argb_scale(base, 1.25f), g), 0.8f + 0.25f * (float)r / 16.0f);
+            if (r >= 13) c = pg_argb_scale(c, 0.45f + 0.1f * (float)(15 - r));
+            if ((x + off) % 14 == 0) c = pg_argb_scale(c, 0.4f);
+            if (r == 0) c = pg_argb_scale(c, 0.5f);
+            put(im, x, y, c);
+        }
+    cap_fill(im, PG_RGB24(0x7a6040), PG_RGB24(0xa88a62), 257, 0.3f);
+    return finish_mat(im);
+}
+
+static PG_Tex paint_thatch(void)
+{
+    PG_Image *im = pg_img_new(128, 128, 0xFF000000u);
+    for (int y = 0; y < 128; y++)
+        for (int x = 0; x < 64; x++) {
+            float g = fbm((float)x * 0.5f, (float)y * 0.07f, 261);
+            put(im, x, y, mix(PG_RGB24(0x8a6a2a), PG_RGB24(0xe4c76e), g));
+        }
+    for (int i = 0; i < 260; i++) {
+        float x0 = (float)(hsh(i, 1, 41) % 64), y0 = (float)(hsh(i, 2, 41) % 128), l = 5.0f + (float)(hsh(i, 3, 41) % 8);
+        uint32_t c = (hsh(i, 4, 41) & 1) ? PG_RGB24(0xf2dc8a) : PG_RGB24(0x7a5a22);
+        pg_img_line(im, x0, y0, x0 + 1.3f, y0 + l, 1.1f, c);
     }
-    pg_img_star(im, 64, 64, 30, 12, 6, 0.0f, w2); pg_img_star(im, 64, 64, 20, 8, 3, 0.5f, w);
-    pg_img_disc(im, 64, 64, 4, w);
+    for (int k = 0; k < 4; k++) { int yy = 12 + k * 32; pg_img_rect(im, 0, yy, 64, 3, PG_RGB24(0x4e3a18)); pg_img_rect(im, 0, yy + 3, 64, 1, PG_RGB24(0xb8963e)); }
+    cap_fill(im, PG_RGB24(0xc8a850), PG_RGB24(0xe8d088), 267, 0.4f);
+    return finish_mat(im);
+}
+
+static PG_Tex paint_tile(void)
+{
+    PG_Image *im = pg_img_new(128, 128, 0xFF000000u);
+    for (int y = 0; y < 128; y++)
+        for (int x = 0; x < 64; x++) {
+            int row = y / 16, r = y % 16, off = (row & 1) ? 8 : 0, cx = (x + off) / 16, lx = (x + off) % 16;
+            uint32_t h = hsh(cx, row, 271);
+            uint32_t base = mix(PG_RGB24(0x9a3c20), PG_RGB24(0xd9763a), (float)(h & 255) / 255.0f);
+            float edge = 12.0f + 3.0f * cosf(((float)lx - 8.0f) / 8.0f * PG_PI * 0.5f);
+            uint32_t c = pg_argb_scale(base, 0.75f + 0.35f * (float)r / 16.0f);
+            if ((float)r > edge) c = pg_argb_scale(c, 0.35f);
+            if (lx == 0) c = pg_argb_scale(c, 0.55f);
+            c = pg_argb_scale(c, 0.92f + 0.14f * fbm((float)x * 0.3f, (float)y * 0.3f, 273));
+            put(im, x, y, c);
+        }
+    cap_fill(im, PG_RGB24(0xa04424), PG_RGB24(0xd0703a), 277, 0.35f);
+    return finish_mat(im);
+}
+
+static PG_Tex paint_slate(void)
+{
+    PG_Image *im = pg_img_new(128, 128, 0xFF000000u);
+    for (int y = 0; y < 128; y++)
+        for (int x = 0; x < 64; x++) {
+            int row = y / 14, r = y % 14, off = (row & 1) ? 9 : 0, cx = (x + off) / 18, lx = (x + off) % 18;
+            uint32_t h = hsh(cx, row, 281);
+            uint32_t base = mix(PG_RGB24(0x3a4458), PG_RGB24(0x6c7a94), (float)(h & 255) / 255.0f);
+            uint32_t c = pg_argb_scale(base, 0.8f + 0.3f * fbm((float)x * 0.25f, (float)y * 0.25f, 283));
+            if (r >= 11) c = pg_argb_scale(c, 0.45f);
+            if (r == 0) c = pg_argb_scale(c, 1.3f);
+            if (lx == 0) c = pg_argb_scale(c, 0.4f);
+            put(im, x, y, c);
+        }
+    cap_fill(im, PG_RGB24(0x4a566c), PG_RGB24(0x7a88a0), 287, 0.35f);
+    return finish_mat(im);
+}
+
+static PG_Tex paint_window(void)       /* UV_FIT_Q: the whole window lives in the top-left 64x64 */
+{
+    PG_Image *im = pg_img_new(128, 128, 0xFF000000u);
+    uint32_t frame = PG_RGB24(0xe8dcc0), frame_d = PG_RGB24(0x9a8a6a);
+    for (int y = 0; y < 128; y++) for (int x = 0; x < 64; x++) put(im, x, y, mix(frame, frame_d, fbm((float)x * 0.2f, (float)y * 0.2f, 291) * 0.7f));
+    for (int y = 6; y < 58; y++)
+        for (int x = 5; x < 59; x++) {
+            if (abs(x - 32) <= 1 || abs(y - 32) <= 1) continue;
+            float t = (float)y / 64.0f;
+            uint32_t c = mix(PG_RGB24(0xc4e4f8), PG_RGB24(0x7ab0e0), t);
+            int a = 120 + (int)(30 * fbm((float)x * 0.2f, (float)y * 0.2f, 293));
+            float streak = (float)((x + y) % 24);
+            if (streak < 3) { c = PG_RGB24(0xffffff); a = 205; }
+            put(im, x, y, (c & 0x00FFFFFFu) | ((uint32_t)a << 24));
+        }
+    pg_img_rect(im, 2, 2, 60, 2, PG_RGB24(0xfff8e4)); pg_img_rect(im, 2, 60, 60, 2, PG_RGB24(0x7a6a4a));
+    pg_img_rect(im, 2, 2, 2, 60, PG_RGB24(0xfff8e4)); pg_img_rect(im, 60, 2, 2, 60, PG_RGB24(0x7a6a4a));
+    cap_fill(im, PG_RGB24(0xd8ccb0), PG_RGB24(0xf0e6cc), 297, 0.3f);
+    return finish_mat(im);
+}
+
+static PG_Tex paint_door(void)         /* UV_FIT_HALF */
+{
+    PG_Image *im = pg_img_new(128, 128, 0xFF000000u);
+    for (int y = 0; y < 128; y++)
+        for (int x = 0; x < 64; x++) {
+            int pl = x / 16;
+            float g = fbm((float)x * 0.5f + (float)pl * 5, (float)y * 0.04f, 301);
+            uint32_t c = mix(PG_RGB24(0x5a3818), PG_RGB24(0xa06c3a), g);
+            c = pg_argb_scale(c, 0.85f + 0.15f * (float)(hsh(pl, 3, 5) & 255) / 255.0f);
+            if (x % 16 == 0) c = PG_RGB24(0x1c1008); else if (x % 16 == 1) c = pg_argb_scale(c, 1.25f);
+            put(im, x, y, c);
+        }
+    for (int k = 0; k < 2; k++) {
+        int yy = k ? 96 : 20;
+        pg_img_rect(im, 0, yy, 64, 7, PG_RGB24(0x2a2e38)); pg_img_rect(im, 0, yy, 64, 1, PG_RGB24(0x6a7080));
+        for (int x = 6; x < 64; x += 16) { pg_img_disc(im, (float)x, (float)yy + 3.5f, 1.8f, PG_RGB24(0x8a90a0)); }
+    }
+    pg_img_ring(im, 46, 62, 5, 2.2f, PG_RGB24(0x2a2e38)); pg_img_disc(im, 46, 56, 2.5f, PG_RGB24(0x8a90a0));
+    pg_img_rect(im, 0, 0, 64, 3, PG_RGB24(0x2a1808)); pg_img_rect(im, 0, 125, 64, 3, PG_RGB24(0x2a1808));
+    cap_fill(im, PG_RGB24(0x7a5028), PG_RGB24(0xa87440), 303, 0.4f);
+    return finish_mat(im);
+}
+
+static PG_Tex paint_iron(void)
+{
+    PG_Image *im = pg_img_new(128, 128, 0xFF000000u);
+    for (int y = 0; y < 128; y++)
+        for (int x = 0; x < 64; x++) {
+            float g = fbm((float)x * 0.15f, (float)y * 0.15f, 311);
+            uint32_t c = mix(PG_RGB24(0x252a34), PG_RGB24(0x5c6676), g);
+            float rust = fbm((float)x * 0.08f + 3, (float)y * 0.08f, 313);
+            if (rust > 0.7f) c = mix(c, PG_RGB24(0x8a4a2a), clampf((rust - 0.7f) * 4, 0, 0.7f));
+            if (y % 32 == 0) c = pg_argb_scale(c, 0.45f); else if (y % 32 == 1) c = pg_argb_scale(c, 1.4f);
+            put(im, x, y, c);
+        }
+    for (int y = 8; y < 128; y += 32) for (int x = 8; x < 64; x += 24) { pg_img_disc(im, (float)x, (float)y, 2.0f, PG_RGB24(0x8a92a2)); pg_img_disc(im, (float)x - 0.6f, (float)y - 0.6f, 0.8f, PG_RGB24(0xe0e6f0)); }
+    cap_fill(im, PG_RGB24(0x5a6272), PG_RGB24(0x8a94a6), 317, 0.3f);
+    return finish_mat(im);
+}
+
+static PG_Tex paint_grate(void)        /* UV_FIT_HALF, see-through between the bars */
+{
+    PG_Image *im = pg_img_new(128, 128, 0x00000000u);
+    for (int x = 4; x < 64; x += 14) {
+        for (int y = 0; y < 128; y++) {
+            float k = 0.6f + 0.4f * (float)((x / 14) % 2 ? 1 : 0.8f);
+            for (int dx = 0; dx < 5; dx++) { uint32_t c = dx == 0 ? PG_RGB24(0x8a92a4) : dx == 4 ? PG_RGB24(0x1c2028) : mix(PG_RGB24(0x2e3440), PG_RGB24(0x606a7c), k * 0.6f); put(im, x + dx, y, c); }
+        }
+    }
+    for (int k = 0; k < 4; k++) { int yy = 10 + k * 36; pg_img_rect(im, 0, yy, 64, 5, PG_RGB24(0x3a4252)); pg_img_rect(im, 0, yy, 64, 1, PG_RGB24(0x9aa2b4)); pg_img_rect(im, 0, yy + 4, 64, 1, PG_RGB24(0x1c2028)); }
+    for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) put(im, 64 + x, y, mix(PG_RGB24(0x3a4252), PG_RGB24(0x7a869c), fbm((float)x * 0.3f, (float)y * 0.3f, 321)));
+    return finish_mat(im);
+}
+
+static PG_Tex paint_hay(void)
+{
+    PG_Image *im = pg_img_new(128, 128, 0xFF000000u);
+    for (int y = 0; y < 128; y++)
+        for (int x = 0; x < 64; x++) {
+            float g = fbm((float)x * 0.07f, (float)y * 0.5f, 331);
+            put(im, x, y, mix(PG_RGB24(0xa07c2c), PG_RGB24(0xf0d078), g));
+        }
+    for (int i = 0; i < 300; i++) {
+        float x0 = (float)(hsh(i, 1, 51) % 64), y0 = (float)(hsh(i, 2, 51) % 128), l = 6.0f + (float)(hsh(i, 3, 51) % 10);
+        pg_img_line(im, x0, y0, x0 + l, y0 + 1.0f, 1.0f, (hsh(i, 4, 51) & 1) ? PG_RGB24(0xfce89a) : PG_RGB24(0x80601c));
+    }
+    for (int k = 0; k < 2; k++) { int xx = k ? 48 : 12; pg_img_rect(im, xx, 0, 4, 128, PG_RGB24(0x5a4018)); pg_img_rect(im, xx, 0, 1, 128, PG_RGB24(0x9a7a30)); }
+    cap_fill(im, PG_RGB24(0xc8a448), PG_RGB24(0xf0d884), 337, 0.5f);
+    return finish_mat(im);
+}
+
+static PG_Tex paint_awning(void)
+{
+    PG_Image *im = pg_img_new(128, 128, 0xFF000000u);
+    for (int y = 0; y < 128; y++)
+        for (int x = 0; x < 64; x++) {
+            bool red = (x / 8) & 1;
+            uint32_t c = red ? PG_RGB24(0xc83030) : PG_RGB24(0xf2ecd8);
+            float fold = 0.82f + 0.18f * sinf((float)y * 0.28f + (float)x * 0.12f);
+            c = pg_argb_scale(c, fold * (0.93f + 0.1f * fbm((float)x * 0.4f, (float)y * 0.4f, 341)));
+            if (x % 8 == 0) c = pg_argb_scale(c, 0.75f);
+            put(im, x, y, c);
+        }
+    cap_fill(im, PG_RGB24(0xe8e0cc), PG_RGB24(0xc8c0a8), 347, 0.4f);
+    return finish_mat(im);
+}
+
+static PG_Tex paint_books(void)        /* UV_FIT_Q: a book spine; tint picks the colour */
+{
+    PG_Image *im = pg_img_new(128, 128, 0xFF000000u);
+    for (int y = 0; y < 128; y++) for (int x = 0; x < 64; x++) put(im, x, y, pg_argb_scale(mix(PG_RGB24(0xa8a8a8), PG_RGB24(0xe0e0e0), fbm((float)x * 0.3f, (float)y * 0.3f, 351)), 0.9f));
+    for (int k = 0; k < 2; k++) { int yy = k ? 46 : 8; pg_img_rect(im, 0, yy, 64, 5, PG_RGB24(0xe8c04a)); pg_img_rect(im, 0, yy + 7, 64, 2, PG_RGB24(0xe8c04a)); }
+    pg_img_rect(im, 14, 20, 36, 22, PG_RGB24(0xf2e6c4)); pg_img_frame(im, 14, 20, 36, 22, 2, PG_RGB24(0x7a5a20));
+    pg_img_star(im, 32, 31, 7, 3, 5, 0.0f, PG_RGB24(0x7a2a2a));
+    pg_img_rect(im, 0, 0, 3, 64, PG_RGB24(0x808080)); pg_img_rect(im, 61, 0, 3, 64, PG_RGB24(0x808080));
+    cap_fill(im, PG_RGB24(0xe8dcc0), PG_RGB24(0xf6f0e0), 357, 0.5f);
+    return finish_mat(im);
+}
+
+static PG_Tex paint_sack(void)
+{
+    PG_Image *im = pg_img_new(128, 128, 0xFF000000u);
+    for (int y = 0; y < 128; y++)
+        for (int x = 0; x < 64; x++) {
+            bool w = ((x / 2) + (y / 2)) & 1;
+            uint32_t c = mix(PG_RGB24(0xa88a5a), PG_RGB24(0xd6bc8a), fbm((float)x * 0.12f, (float)y * 0.12f, 361));
+            put(im, x, y, w ? c : pg_argb_scale(c, 0.82f));
+        }
+    pg_img_rect(im, 0, 0, 64, 14, PG_RGB24(0x7a6038)); pg_img_rect(im, 0, 10, 64, 4, PG_RGB24(0x4a381c));
+    cap_fill(im, PG_RGB24(0xa88a5a), PG_RGB24(0xd0b684), 367, 0.5f);
+    return finish_mat(im);
+}
+
+static PG_Tex paint_snow(void)
+{
+    PG_Image *im = pg_img_new(128, 128, 0xFF000000u);
+    for (int y = 0; y < 128; y++)
+        for (int x = 0; x < 64; x++) {
+            float g = fbm((float)x * 0.09f, (float)y * 0.09f, 371);
+            uint32_t c = mix(PG_RGB24(0xc4d6ee), PG_RGB24(0xffffff), g * 0.9f + 0.15f);
+            if (hsh(x, y, 9) % 53 == 0) c = PG_RGB24(0xffffff);
+            put(im, x, y, c);
+        }
+    cap_fill(im, PG_RGB24(0xd8e6f8), PG_RGB24(0xffffff), 377, 0.3f);
+    return finish_mat(im);
+}
+
+static PG_Tex paint_banner(void)       /* UV_FIT_HALF: hanging cloth with a crest, swallow-tail cut at the bottom */
+{
+    PG_Image *im = pg_img_new(128, 128, 0x00000000u);
+    for (int y = 0; y < 128; y++)
+        for (int x = 0; x < 64; x++) {
+            float cx = fabsf((float)x - 31.5f) / 31.5f;
+            if ((float)y > 105.0f + cx * 22.0f) continue;
+            float fold = 0.78f + 0.22f * sinf((float)x * 0.45f + fbm((float)x * 0.1f, (float)y * 0.05f, 381) * 3.0f);
+            put(im, x, y, pg_argb_scale(mix(PG_RGB24(0x8a1428), PG_RGB24(0xc8283c), (float)y / 128.0f), fold));
+        }
+    pg_img_rect(im, 0, 0, 64, 6, PG_RGB24(0xe0b84a)); pg_img_rect(im, 0, 6, 64, 1, PG_RGB24(0x7a5a18));
+    pg_img_rect(im, 3, 0, 2, 100, PG_RGB24(0xe0b84a)); pg_img_rect(im, 59, 0, 2, 100, PG_RGB24(0xe0b84a));
+    pg_img_disc(im, 32, 52, 15, PG_RGB24(0xe0b84a)); pg_img_disc(im, 32, 52, 12, PG_RGB24(0x8a1428));
+    pg_img_star(im, 32, 52, 12, 5, 5, 0.0f, PG_RGB24(0xf6dc78));
+    cap_fill(im, PG_RGB24(0x8a1428), PG_RGB24(0xc8283c), 387, 0.4f);
+    return finish_mat(im);
+}
+
+static PG_Tex paint_goldmat(void)
+{
+    PG_Image *im = pg_img_new(128, 128, 0xFF000000u);
+    for (int y = 0; y < 128; y++)
+        for (int x = 0; x < 64; x++) {
+            float g = fbm((float)x * 0.12f, (float)y * 0.12f, 391);
+            uint32_t c = mix(PG_RGB24(0x8a5a10), PG_RGB24(0xffe27a), 0.5f + 0.5f * sinf((float)x * 0.35f + (float)y * 0.12f + g * 3.0f));
+            if (y % 24 == 0) c = PG_RGB24(0x5a3a08); else if (y % 24 == 1) c = PG_RGB24(0xfff2b0);
+            put(im, x, y, c);
+        }
+    cap_fill(im, PG_RGB24(0xd8aa30), PG_RGB24(0xffe27a), 397, 0.4f);
+    return finish_mat(im);
+}
+
+static PG_Tex paint_leaf(void)
+{
+    PG_Image *im = pg_img_new(128, 128, 0xFF000000u);
+    for (int y = 0; y < 128; y++)
+        for (int x = 0; x < 64; x++) put(im, x, y, mix(PG_RGB24(0x1e5a24), PG_RGB24(0x56b04a), fbm((float)x * 0.14f, (float)y * 0.14f, 401)));
+    for (int i = 0; i < 70; i++) {
+        float x0 = (float)(hsh(i, 1, 61) % 64), y0 = (float)(hsh(i, 2, 61) % 128), a = (float)(hsh(i, 3, 61) % 628) / 100.0f;
+        pg_img_line(im, x0, y0, x0 + cosf(a) * 6, y0 + sinf(a) * 6, 2.6f, (hsh(i, 4, 61) & 1) ? PG_RGB24(0x7ad060) : PG_RGB24(0x1a4a20));
+    }
+    cap_fill(im, PG_RGB24(0x2e7a30), PG_RGB24(0x6ac05a), 407, 0.4f);
+    return finish_mat(im);
+}
+
+/* ---------------------------------------------------------------- ground and scenery (64x64, seamless) */
+static PG_Image *tile64(void) { return pg_img_new(64, 64, 0xFF000000u); }
+#define FOR64 for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++)
+#define U64 ((float)x / 64.0f)
+#define V64 ((float)y / 64.0f)
+
+static PG_Tex paint_grass(void)
+{
+    PG_Image *im = tile64();
+    FOR64 {
+        float g = pf(U64, V64, 4, 4, 411), h = pf(U64, V64, 8, 8, 413);
+        uint32_t c = mix(PG_RGB24(0x2f6a2a), PG_RGB24(0x68b84a), g * 0.8f + h * 0.3f);
+        if (hsh(x, y, 3) % 23 == 0) c = pg_argb_scale(c, 1.3f); else if (hsh(x, y, 4) % 17 == 0) c = pg_argb_scale(c, 0.7f);
+        put(im, x, y, c);
+    }
+    return finish(im, true);
+}
+static PG_Tex paint_cobble(void)
+{
+    PG_Image *im = tile64();
+    FOR64 {
+        float best = 1e9f, second = 1e9f; uint32_t id = 0;
+        for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+            int cx = (x / 11) + i, cy = (y / 11) + j;
+            uint32_t h = hsh(((cx % 6) + 6) % 6, ((cy % 6) + 6) % 6, 421);
+            float px = (float)cx * 11.0f + 2.0f + (float)(h & 7), py = (float)cy * 11.0f + 2.0f + (float)((h >> 4) & 7);
+            float d = sqrtf(((float)x - px) * ((float)x - px) + ((float)y - py) * ((float)y - py));
+            if (d < best) { second = best; best = d; id = h; } else if (d < second) second = d;
+        }
+        uint32_t c = mix(PG_RGB24(0x5a5a68), PG_RGB24(0xa8a4a0), (float)((id >> 8) & 255) / 255.0f);
+        c = pg_argb_scale(c, 0.8f + 0.3f * pf(U64, V64, 8, 8, 423));
+        float edge = second - best;
+        if (edge < 1.6f) c = PG_RGB24(0x24222c); else if (edge < 3.0f) c = pg_argb_scale(c, 0.78f + 0.08f * edge);
+        put(im, x, y, c);
+    }
+    return finish(im, true);
+}
+static PG_Tex paint_dirt(void)
+{
+    PG_Image *im = tile64();
+    FOR64 {
+        float g = pf(U64, V64, 4, 4, 431);
+        uint32_t c = mix(PG_RGB24(0x5a4028), PG_RGB24(0x9a7a50), g);
+        if (hsh(x, y, 7) % 29 == 0) c = PG_RGB24(0x3a2a1a); else if (hsh(x, y, 8) % 31 == 0) c = PG_RGB24(0xb8a07a);
+        put(im, x, y, c);
+    }
+    return finish(im, true);
+}
+static PG_Tex paint_flag(void)
+{
+    PG_Image *im = tile64();
+    FOR64 {
+        int cx = x / 32, cy = y / 32; uint32_t h = hsh(cx, cy, 441);
+        float g = pf(U64, V64, 4, 4, 443);
+        uint32_t c = mix(PG_RGB24(0x4a4c60), PG_RGB24(0x8a8ea6), g * 0.7f + (float)(h & 63) / 255.0f);
+        float moss = pf(U64, V64, 8, 8, 447);
+        if (moss > 0.62f) c = mix(c, PG_RGB24(0x3f7a4a), clampf((moss - 0.62f) * 5, 0, 0.7f));
+        if (x % 32 < 2 || y % 32 < 2) c = PG_RGB24(0x1a1c28); else if (x % 32 == 2 || y % 32 == 2) c = pg_argb_scale(c, 1.25f);
+        put(im, x, y, c);
+    }
+    return finish(im, true);
+}
+static PG_Tex paint_dock(void)
+{
+    PG_Image *im = tile64();
+    FOR64 {
+        int pl = y / 16; float g = fbm((float)x * 0.08f + (float)pl * 9, (float)y * 0.5f, 451);
+        uint32_t c = mix(PG_RGB24(0x4a3a2c), PG_RGB24(0x8a7258), g);
+        c = pg_argb_scale(c, 0.85f + 0.2f * (float)(hsh(pl, (x + (pl & 1) * 16) / 32, 5) & 255) / 255.0f);
+        if (y % 16 < 2) c = PG_RGB24(0x1e160e); else if (y % 16 == 2) c = pg_argb_scale(c, 1.25f);
+        if ((x + (pl & 1) * 16) % 32 == 0) c = pg_argb_scale(c, 0.5f);
+        put(im, x, y, c);
+    }
+    for (int pl = 0; pl < 4; pl++) for (int k = 0; k < 2; k++) put(im, 6 + k * 52, pl * 16 + 8, PG_RGB24(0xa0a6b0));
+    return finish(im, true);
+}
+static PG_Tex paint_snowg(void)
+{
+    PG_Image *im = tile64();
+    FOR64 {
+        float g = pf(U64, V64, 4, 4, 461);
+        uint32_t c = mix(PG_RGB24(0xb4c8e6), PG_RGB24(0xfafcff), g * 0.9f + 0.1f);
+        if (hsh(x, y, 11) % 37 == 0) c = PG_RGB24(0xffffff); else if (hsh(x, y, 12) % 41 == 0) c = PG_RGB24(0x9ab4dc);
+        put(im, x, y, c);
+    }
+    return finish(im, true);
+}
+static PG_Tex paint_water(void)
+{
+    PG_Image *im = tile64();
+    FOR64 {
+        float g = pf(U64, V64, 4, 8, 471), w = sinf((V64 * 8.0f + g * 2.0f) * PG_TAU);
+        uint32_t c = mix(PG_RGB24(0x1c4a8a), PG_RGB24(0x4a9ad8), 0.5f + 0.5f * w * 0.6f + (g - 0.5f) * 0.5f);
+        if (w > 0.93f) c = mix(c, PG_RGB24(0xe8f6ff), 0.7f);
+        put(im, x, y, c);
+    }
+    return finish(im, true);
+}
+static PG_Tex paint_wheat(void)
+{
+    PG_Image *im = tile64();
+    FOR64 {
+        float g = pf(U64, V64, 12, 3, 481);
+        uint32_t c = mix(PG_RGB24(0x9a7a28), PG_RGB24(0xe8c85a), g);
+        if (hsh(x, y, 13) % 19 == 0) c = PG_RGB24(0xfce48a); else if (x % 4 == 0) c = pg_argb_scale(c, 0.82f);
+        put(im, x, y, c);
+    }
+    return finish(im, true);
+}
+static PG_Tex paint_rockg(void)
+{
+    PG_Image *im = tile64();
+    FOR64 {
+        float g = pf(U64, V64, 4, 4, 491), strata = 0.5f + 0.5f * sinf(V64 * PG_TAU * 3.0f + g * 4.0f);
+        uint32_t c = mix(PG_RGB24(0x4a4a5a), PG_RGB24(0x9a9aa8), g * 0.7f + strata * 0.3f);
+        if (hsh(x, y, 14) % 43 == 0) c = pg_argb_scale(c, 0.6f);
+        put(im, x, y, c);
+    }
+    return finish(im, true);
+}
+static PG_Tex paint_floorw(void)
+{
+    PG_Image *im = tile64();
+    FOR64 {
+        int pl = x / 16; float g = fbm((float)x * 0.5f + (float)pl * 7, (float)y * 0.05f, 501);
+        uint32_t c = mix(PG_RGB24(0x5a3c22), PG_RGB24(0xa07848), g);
+        c = pg_argb_scale(c, 0.85f + 0.2f * (float)(hsh(pl, y / 32, 6) & 255) / 255.0f);
+        if (x % 16 < 1) c = PG_RGB24(0x20140a); else if (x % 16 == 1) c = pg_argb_scale(c, 1.2f);
+        if (y % 32 == 0) c = pg_argb_scale(c, 0.5f);
+        put(im, x, y, c);
+    }
+    return finish(im, true);
+}
+static PG_Tex paint_pine(void)
+{
+    PG_Image *im = tile64();
+    FOR64 {
+        float g = pf(U64, V64, 4, 4, 511);
+        uint32_t c = mix(PG_RGB24(0x143a2a), PG_RGB24(0x2c7a48), g);
+        if ((y % 16) > 11) c = pg_argb_scale(c, 0.6f);
+        if (hsh(x, y, 15) % 11 == 0) c = pg_argb_scale(c, 1.3f);
+        put(im, x, y, c);
+    }
+    return finish(im, true);
+}
+
+static PG_Tex paint_win(void)           /* distant lit window: 32x32, tinted per prop */
+{
+    PG_Image *im = pg_img_new(32, 32, 0xFF000000u);
+    for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {
+        uint32_t c = mix(PG_RGB24(0xffeeb0), PG_RGB24(0xe8b860), (float)y / 32.0f);
+        if (x < 3 || x > 28 || y < 3 || y > 28 || (x >= 15 && x <= 16) || (y >= 15 && y <= 16)) c = PG_RGB24(0x5a4028);
+        im->px[y * 32 + x] = c;
+    }
+    return finish(im, true);
+}
+
+/* ---------------------------------------------------------------- black hole */
+/* accretion disc: u runs round the ring (seamless), v runs from the hot inner edge (0) to the cool rim (1).
+ * White-yellow -> orange -> deep red, streaky along u. Three concentric rings sample thirds of v. */
+static PG_Tex paint_disc(void)
+{
+    PG_Image *im = pg_img_new(128, 96, 0x00000000u);
+    for (int y = 0; y < 96; y++)
+        for (int x = 0; x < 128; x++) {
+            float u = ((float)x + 0.5f) / 128.0f, v = ((float)y + 0.5f) / 96.0f;
+            float s1 = pn(u * 8, v * 70, 8, 70, 521), s2 = pn(u * 16, v * 36, 16, 36, 523), s3 = pn(u * 4, v * 14, 4, 14, 527);
+            float streak = 0.25f + 0.85f * (s1 * 0.5f + s2 * 0.35f + s3 * 0.35f);
+            float t = powf(1.0f - v, 0.8f);
+            float r, g, b;
+            if (t > 0.72f)      { float k = (t - 0.72f) / 0.28f; r = 255; g = 218 + 37 * k; b = 130 + 110 * k; }
+            else if (t > 0.40f) { float k = (t - 0.40f) / 0.32f; r = 255; g = 130 + 88 * k; b = 36 + 94 * k; }
+            else if (t > 0.12f) { float k = (t - 0.12f) / 0.28f; r = 190 + 65 * k; g = 50 + 80 * k; b = 14 + 22 * k; }
+            else                { float k = t / 0.12f; r = 70 + 120 * k; g = 14 + 36 * k; b = 8 + 6 * k; }
+            float lum = clampf(streak * (0.8f + 0.75f * t) + 0.1f * t, 0, 1.25f);
+            float a_in = clampf(v / 0.07f, 0, 1), a_out = clampf((1.0f - v) / 0.22f, 0, 1);
+            float a = a_in * a_out * clampf(0.35f + streak * 0.8f, 0, 1);
+            uint32_t R = (uint32_t)clampf(r * lum, 0, 255), G = (uint32_t)clampf(g * lum, 0, 255), B = (uint32_t)clampf(b * lum, 0, 255);
+            im->px[y * 128 + x] = PG_ARGB((uint32_t)(a * 255.0f), R, G, B);
+        }
     return finish(im, false);
 }
-
+/* glow ring for the horizon: nothing inside r<0.26 (the event horizon), warm bloom falling off outside */
+static PG_Tex paint_halo(void)
+{
+    PG_Image *im = pg_img_new(96, 96, 0x00000000u);
+    for (int y = 0; y < 96; y++)
+        for (int x = 0; x < 96; x++) {
+            float dx = ((float)x + 0.5f) / 48.0f - 1, dy = ((float)y + 0.5f) / 48.0f - 1, d = sqrtf(dx * dx + dy * dy);
+            float inner = clampf((d - 0.255f) / 0.07f, 0, 1); inner = inner * inner * (3 - 2 * inner);
+            float f = clampf(1.0f - (d - 0.3f) / 0.7f, 0, 1);
+            float a = inner * f * f;
+            im->px[y * 96 + x] = PG_ARGB((uint32_t)(a * 255.0f), 255, 176, 96);
+        }
+    return finish(im, false);
+}
 static PG_Tex paint_radial(int sz, uint32_t inner, uint32_t outer, float pow_)
 {
     PG_Image *im = pg_img_new(sz, sz, 0);
@@ -497,7 +927,7 @@ static SDL_Texture *icon_fire(SDL_Renderer *r)
 {
     PG_Image *im = pg_img_new(104, 104, 0);
     medallion(im, PG_RGB24(0xff8a2a));
-    static const float fx[9][3] = { {52, 70, 22}, {45, 60, 17}, {58, 58, 16}, {47, 47, 12}, {56, 45, 11}, {50, 36, 8}, {55, 31, 6}, {52, 24, 4}, {52, 70, 0} };
+    static const float fx[8][3] = { {52, 70, 22}, {45, 60, 17}, {58, 58, 16}, {47, 47, 12}, {56, 45, 11}, {50, 36, 8}, {55, 31, 6}, {52, 24, 4} };
     for (int i = 0; i < 8; i++) pg_img_disc(im, fx[i][0], fx[i][1], fx[i][2], PG_RGB24(0xe8321c));
     for (int i = 0; i < 8; i++) pg_img_disc(im, fx[i][0], fx[i][1] + 3, fx[i][2] * 0.72f, PG_RGB24(0xff8a1c));
     for (int i = 0; i < 4; i++) pg_img_disc(im, fx[i][0], fx[i][1] + 7, fx[i][2] * 0.45f, PG_RGB24(0xffe27a));
@@ -505,59 +935,82 @@ static SDL_Texture *icon_fire(SDL_Renderer *r)
     SDL_Texture *t = pg_texture_from_image(r, im, true); pg_img_free(im); return t;
 }
 
-static SDL_Texture *icon_cut(SDL_Renderer *r)
+static SDL_Texture *icon_cut(SDL_Renderer *r)       /* a glowing energy crescent: the "blade" */
 {
     PG_Image *im = pg_img_new(104, 104, 0);
     medallion(im, PG_RGB24(0x8ff0ff));
-    pg_img_line(im, 24, 80, 80, 24, 12, PG_ARGB(90, 120, 240, 255));
-    pg_img_line(im, 24, 80, 80, 24, 7, PG_RGB24(0xc8faff));
-    pg_img_line(im, 26, 78, 78, 26, 3, PG_RGB24(0xffffff));
-    pg_img_star(im, 30, 36, 9, 3, 4, 0.0f, PG_RGB24(0xffe27a)); pg_img_star(im, 76, 70, 8, 3, 4, 0.4f, PG_RGB24(0xffe27a));
-    pg_img_line(im, 20, 56, 36, 46, 3, PG_RGB24(0x8ff0ff)); pg_img_line(im, 68, 58, 84, 48, 3, PG_RGB24(0x8ff0ff));
+    for (int i = 0; i < 28; i++) {
+        float t = (float)i / 27.0f, a = -0.9f + t * 1.8f;
+        float cx = 52 - 30 + cosf(a) * 46, cy = 52 + sinf(a) * 46, w = 3.0f + 9.0f * sinf(t * PG_PI);
+        pg_img_disc(im, cx, cy, w + 3, PG_ARGB(70, 120, 240, 255));
+        pg_img_disc(im, cx, cy, w, PG_RGB24(0xc8faff));
+        pg_img_disc(im, cx, cy, w * 0.5f, PG_RGB24(0xffffff));
+    }
+    pg_img_star(im, 78, 28, 9, 3, 4, 0.0f, PG_RGB24(0xffe27a)); pg_img_star(im, 28, 78, 7, 2.5f, 4, 0.4f, PG_RGB24(0xffe27a));
     SDL_Texture *t = pg_texture_from_image(r, im, true); pg_img_free(im); return t;
 }
 
-static SDL_Texture *icon_hole(SDL_Renderer *r)
+static SDL_Texture *icon_hole(SDL_Renderer *r)      /* dark orb + photon ring + tilted hot disc: a tiny Gargantua */
 {
     PG_Image *im = pg_img_new(104, 104, 0);
     medallion(im, PG_RGB24(0xb06bff));
-    for (int arm = 0; arm < 2; arm++)
-        for (int i = 0; i < 26; i++) {
-            float t = (float)i / 26.0f, a = t * 4.4f + (float)arm * PG_PI, rr = 36.0f - 28.0f * t;
-            pg_img_disc(im, 52 + cosf(a) * rr, 52 + sinf(a) * rr, 5.0f - 3.0f * t, i < 14 ? PG_RGB24(0xff9a3a) : PG_RGB24(0xffe27a));
+    for (int pass = 0; pass < 2; pass++) {
+        if (pass == 1) {
+            pg_img_disc(im, 52, 52, 15, PG_RGB24(0x000000));
+            pg_img_ring(im, 52, 52, 16.5f, 2.2f, PG_RGB24(0xfff0c0));
+            for (int i = 0; i < 40; i++) { float a = PG_PI * 1.15f + (float)i / 39.0f * PG_PI * 0.7f; pg_img_disc(im, 52 + cosf(a) * 21, 52 + sinf(a) * 21, 1.6f, PG_RGB24(0xffb050)); }
+            for (int i = 0; i < 40; i++) { float a = PG_PI * 0.2f + (float)i / 39.0f * PG_PI * 0.6f; pg_img_disc(im, 52 + cosf(a) * 19, 52 + sinf(a) * 19, 1.1f, PG_RGB24(0xff8a30)); }
         }
-    pg_img_disc(im, 52, 52, 12, PG_RGB24(0x000000)); pg_img_ring(im, 52, 52, 13, 2.0f, PG_RGB24(0xe0a8ff));
+        for (int i = 0; i < 90; i++) {
+            float a = (float)i / 90.0f * PG_TAU, sn = sinf(a);
+            if ((pass == 0) != (sn < 0)) continue;
+            for (int k = 0; k < 3; k++) {
+                float rad = 23.0f + 7.0f * (float)k, e = 0.22f;
+                uint32_t col = k == 0 ? PG_RGB24(0xfff2c0) : k == 1 ? PG_RGB24(0xffb04a) : PG_RGB24(0xe0501c);
+                pg_img_disc(im, 52 + cosf(a) * rad * 1.35f, 52 + sn * rad * e * 1.35f, 3.1f - 0.5f * (float)k, col);
+            }
+        }
+    }
     SDL_Texture *t = pg_texture_from_image(r, im, true); pg_img_free(im); return t;
 }
 
-static SDL_Texture *icon_build(SDL_Renderer *r)
+static SDL_Texture *icon_area(SDL_Renderer *r)      /* a little house and a forward arrow: "next place" */
 {
     PG_Image *im = pg_img_new(104, 104, 0);
     medallion(im, PG_RGB24(0x7fe07a));
-    pg_img_rect(im, 28, 62, 22, 16, PG_RGB24(0xb87a3c)); pg_img_rect(im, 54, 62, 22, 16, PG_RGB24(0x8a8ea8));
-    pg_img_rect(im, 40, 44, 22, 16, PG_RGB24(0xd0693a)); pg_img_frame(im, 28, 62, 22, 16, 2, PG_RGB24(0x5a3516)); pg_img_frame(im, 54, 62, 22, 16, 2, PG_RGB24(0x4a4e68)); pg_img_frame(im, 40, 44, 22, 16, 2, PG_RGB24(0x7a2a10));
-    pg_img_line(im, 52, 36, 52, 16, 5, PG_RGB24(0x9af09a)); pg_img_line(im, 52, 14, 42, 24, 5, PG_RGB24(0x9af09a)); pg_img_line(im, 52, 14, 62, 24, 5, PG_RGB24(0x9af09a));
+    pg_img_rect(im, 36, 56, 30, 22, PG_RGB24(0xe8dcc0)); pg_img_frame(im, 36, 56, 30, 22, 2, PG_RGB24(0x7a5a38));
+    pg_img_line(im, 31, 56, 51, 38, 6, PG_RGB24(0xc8503a)); pg_img_line(im, 71, 56, 51, 38, 6, PG_RGB24(0xc8503a));
+    pg_img_rect(im, 47, 64, 8, 14, PG_RGB24(0x7a4a22)); pg_img_rect(im, 38, 60, 6, 6, PG_RGB24(0x9ad4f0));
+    pg_img_line(im, 62, 30, 86, 30, 5, PG_RGB24(0x9af09a)); pg_img_line(im, 86, 30, 77, 21, 5, PG_RGB24(0x9af09a)); pg_img_line(im, 86, 30, 77, 39, 5, PG_RGB24(0x9af09a));
     SDL_Texture *t = pg_texture_from_image(r, im, true); pg_img_free(im); return t;
 }
 
 void paint_all(SDL_Renderer *r, Tex *t)
 {
     memset(t, 0, sizeof *t);
-    t->mat[M_CRATE] = paint_crate();   t->mat[M_BARREL] = paint_barrel(); t->mat[M_STONE] = paint_stone();
-    t->mat[M_OBELISK] = paint_obelisk(); t->mat[M_CRYSTAL] = paint_crystal(); t->mat[M_PUMPKIN] = paint_pumpkin();
-    t->mat[M_PLANK] = paint_plank();   t->mat[M_URN] = paint_urn();       t->mat[M_BRICK] = paint_brick();
-    t->mat[M_ICE] = paint_ice();
-    for (int i = 0; i < 3; i++) t->floor[i] = paint_floor(i);
-    t->brick = paint_brickwall(); t->arch = paint_arch(); t->rune = paint_rune();
+    PG_Tex *m = t->t;
+    m[M_CRATE] = paint_crate();   m[M_BARREL] = paint_barrel(); m[M_STONE] = paint_stone();
+    m[M_CRYSTAL] = paint_crystal(); m[M_PUMPKIN] = paint_pumpkin();
+    m[M_PLANK] = paint_plank();   m[M_URN] = paint_urn();       m[M_BRICK] = paint_brick();
+    m[M_ICE] = paint_ice();
+    m[M_LOGWALL] = paint_logwall(); m[M_LOG] = paint_log(); m[M_PLASTER] = paint_plaster(); m[M_TIMBER] = paint_timber();
+    m[M_SHINGLE] = paint_shingle(); m[M_THATCH] = paint_thatch(); m[M_TILE] = paint_tile(); m[M_SLATE] = paint_slate();
+    m[M_WINDOW] = paint_window(); m[M_DOOR] = paint_door(); m[M_IRON] = paint_iron(); m[M_GRATE] = paint_grate();
+    m[M_HAY] = paint_hay(); m[M_AWNING] = paint_awning(); m[M_BOOKS] = paint_books(); m[M_SACK] = paint_sack();
+    m[M_SNOW] = paint_snow(); m[M_BANNER] = paint_banner(); m[M_GOLD] = paint_goldmat(); m[M_LEAF] = paint_leaf();
+    m[E_GRASS] = paint_grass(); m[E_COBBLE] = paint_cobble(); m[E_DIRT] = paint_dirt(); m[E_FLAG] = paint_flag();
+    m[E_DOCK] = paint_dock(); m[E_SNOW] = paint_snowg(); m[E_WATER] = paint_water(); m[E_WHEAT] = paint_wheat();
+    m[E_ROCK] = paint_rockg(); m[E_FLOORW] = paint_floorw(); m[E_PINE] = paint_pine(); m[E_WIN] = paint_win();
     t->pool = paint_radial(64, PG_RGB24(0xffb060), PG_RGB24(0xff7020), 1.4f);
     t->ring = paint_ringtex(); t->swirl = paint_swirl(); t->cloth = paint_cloth();
     t->gold = paint_gold(); t->lava = paint_lava(); t->steel = paint_steel();
     t->moonglow = paint_radial(64, PG_RGB24(0xd8e0ff), PG_RGB24(0x8890e0), 1.8f);
-    t->ico_ice = icon_ice(r); t->ico_fire = icon_fire(r); t->ico_cut = icon_cut(r); t->ico_hole = icon_hole(r); t->ico_build = icon_build(r);
+    t->disc = paint_disc(); t->halo = paint_halo();
+    t->ico[0] = icon_ice(r); t->ico[1] = icon_fire(r); t->ico[2] = icon_cut(r); t->ico[3] = icon_hole(r); t->ico_area = icon_area(r);
 }
 
 void paint_free(Tex *t)
 {
-    SDL_Texture **a[5] = { &t->ico_ice, &t->ico_fire, &t->ico_cut, &t->ico_hole, &t->ico_build };
-    for (int i = 0; i < 5; i++) if (*a[i]) { SDL_DestroyTexture(*a[i]); *a[i] = NULL; }
+    for (int i = 0; i < 4; i++) if (t->ico[i]) { SDL_DestroyTexture(t->ico[i]); t->ico[i] = NULL; }
+    if (t->ico_area) { SDL_DestroyTexture(t->ico_area); t->ico_area = NULL; }
 }

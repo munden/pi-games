@@ -56,21 +56,50 @@ static FV lathe_v(const float (*prof)[2], const float *pnr, const float *pny, in
     return f;
 }
 
-static void box_uv(Face *F, float hx, float hy, float hz)
+static uint32_t hash32(uint32_t x) { x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16; return x; }
+
+/* texture a polyhedron by its bounding box. The tile's side texture is world-scale (TILE_W x TILE_H px) so texel density
+ * stays constant: a small face shows a (randomly offset) crop of the tile instead of a squashed copy. */
+#define TILE_W 96.0f
+#define TILE_H 128.0f
+static void poly_uv(Poly *P, int mode, uint32_t seed)
 {
-    PG_V3 N = newell(F->v, F->n);
-    float ax = fabsf(N.x), ay = fabsf(N.y), az = fabsf(N.z);
-    for (int i = 0; i < F->n; i++) {
-        PG_V3 p = F->v[i].p; float u, v;
-        if (ax >= ay && ax >= az) { u = p.z / (2 * hz) + 0.5f; v = p.y / (2 * hy) + 0.5f; }
-        else if (ay >= az)        { u = p.x / (2 * hx) + 0.5f; v = p.z / (2 * hz) + 0.5f; }
-        else                      { u = p.x / (2 * hx) + 0.5f; v = p.y / (2 * hy) + 0.5f; }
-        F->v[i].u = u * 0.5f;
-        F->v[i].v = 1.0f - v;
+    PG_V3 lo = { 1e9f, 1e9f, 1e9f }, hi = { -1e9f, -1e9f, -1e9f };
+    for (int f = 0; f < P->nf; f++)
+        for (int i = 0; i < P->f[f].n; i++) {
+            PG_V3 p = P->f[f].v[i].p;
+            lo.x = fminf(lo.x, p.x); lo.y = fminf(lo.y, p.y); lo.z = fminf(lo.z, p.z);
+            hi.x = fmaxf(hi.x, p.x); hi.y = fmaxf(hi.y, p.y); hi.z = fmaxf(hi.z, p.z);
+        }
+    float lov[3] = { lo.x, lo.y, lo.z }, ext[3] = { hi.x - lo.x, hi.y - lo.y, hi.z - lo.z };
+    for (int k = 0; k < 3; k++) if (ext[k] < 1) ext[k] = 1;
+    float ou = (float)(hash32(seed * 2 + 1) & 1023) / 1023.0f, ov = (float)(hash32(seed * 2 + 2) & 1023) / 1023.0f;
+    for (int f = 0; f < P->nf; f++) {
+        Face *F = &P->f[f];
+        PG_V3 N = newell(F->v, F->n);
+        float ax = fabsf(N.x), ay = fabsf(N.y), az = fabsf(N.z);
+        int A, B;                                   /* axis indices: A = natural horizontal, B = natural vertical */
+        if (ax >= ay && ax >= az) { A = 2; B = 1; } else if (ay >= az) { A = 0; B = 2; } else { A = 0; B = 1; }
+        int U = A, V = B;
+        if (mode == UV_LONGV && ext[A] > ext[B]) { U = B; V = A; }
+        if (mode == UV_LONGU && ext[B] > ext[A]) { U = B; V = A; }
+        for (int i = 0; i < F->n; i++) {
+            const float p[3] = { F->v[i].p.x, F->v[i].p.y, F->v[i].p.z };
+            float tu = (p[U] - lov[U]) / ext[U], tv = (p[V] - lov[V]) / ext[V], u, v;
+            if (mode == UV_FIT_Q) { u = tu * 0.5f; v = (1.0f - tv) * 0.5f; }
+            else if (mode == UV_FIT_HALF) { u = tu * 0.5f; v = 1.0f - tv; }
+            else {
+                float ur = ext[U] / TILE_W, vr = ext[V] / TILE_H;
+                ur = fminf(ur, 1.0f); vr = fminf(vr, 1.0f);
+                u = (ou * (1 - ur) + tu * ur) * 0.5f;
+                v = 1.0f - (ov * (1 - vr) + tv * vr);
+            }
+            F->v[i].u = u; F->v[i].v = v;
+        }
     }
 }
 
-void poly_box(Poly *P, float hx, float hy, float hz, float b)
+void poly_box(Poly *P, float hx, float hy, float hz, float b, int uvmode, uint32_t seed)
 {
     P->nf = 0;
     float h[3] = { hx, hy, hz };
@@ -84,8 +113,8 @@ void poly_box(Poly *P, float hx, float hy, float hz, float b)
                     q[k] = (FV){ pg_v3(p[0], p[1], p[2]), pg_v3(0, 0, 0), 0, 0 };
                 }
                 face_add(P, 4, q);
-                box_uv(&P->f[P->nf - 1], hx, hy, hz);
             }
+        poly_uv(P, uvmode, seed);
         return;
     }
     /* chamfered box: every corner has 3 vertices, one per face axis, each carrying that face's normal */
@@ -113,7 +142,32 @@ void poly_box(Poly *P, float hx, float hy, float hz, float b)
         face_add(P, 3, q);
     }
 #undef BV
-    for (int f = 0; f < P->nf; f++) box_uv(&P->f[f], hx, hy, hz);
+    poly_uv(P, uvmode, seed);
+}
+
+
+void poly_prism(Poly *P, const float (*pts)[2], int n, float hz, int uvmode, uint32_t seed)
+{
+    P->nf = 0;
+    if (n < 3 || n > 6) return;
+    float mx = 0, my = 0;
+    for (int i = 0; i < n; i++) { mx += pts[i][0]; my += pts[i][1]; }
+    mx /= (float)n; my /= (float)n;
+    for (int s = -1; s <= 1; s += 2) {
+        FV q[6];
+        for (int i = 0; i < n; i++) { int k = s > 0 ? i : n - 1 - i; q[i] = (FV){ pg_v3(pts[k][0] - mx, pts[k][1] - my, (float)s * hz), pg_v3(0, 0, 0), 0, 0 }; }
+        face_add(P, n, q);
+    }
+    for (int i = 0; i < n; i++) {
+        int j = (i + 1) % n; FV q[4];
+        q[0] = (FV){ pg_v3(pts[i][0] - mx, pts[i][1] - my, -hz), pg_v3(0, 0, 0), 0, 0 };
+        q[1] = (FV){ pg_v3(pts[j][0] - mx, pts[j][1] - my, -hz), pg_v3(0, 0, 0), 0, 0 };
+        q[2] = (FV){ pg_v3(pts[j][0] - mx, pts[j][1] - my, hz), pg_v3(0, 0, 0), 0, 0 };
+        q[3] = (FV){ pg_v3(pts[i][0] - mx, pts[i][1] - my, hz), pg_v3(0, 0, 0), 0, 0 };
+        face_add(P, 4, q);
+    }
+    poly_uv(P, uvmode, seed);
+    poly_shift(P, pg_v3(mx, my, 0));
 }
 
 void poly_lathe(Poly *P, int n, const float (*prof)[2], int np, int flat, float rot)
