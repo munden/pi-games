@@ -90,12 +90,13 @@ static float trans_t, fade;
 static float cam_e[3], cam_t[3], cam_fov;
 
 /* single-button UI */
-#define BTN_Y     470.0f
-#define BTN_SX    70.0f
-#define BTN_AX    890.0f
-#define BTN_R     48.0f
+#define BTN_Y     462.0f
+#define BTN_SX    78.0f
+#define BTN_AX    882.0f
+#define BTN_R     76.0f                 /* hit radius: the 128 px picture plus 12 px of padding */
+#define BTN_KEEP  108.0f                /* a finger that started on a button may wander this far */
 #define STAFF_COOL 0.6f
-#define AREA_HOLD  0.7f
+#define AREA_HOLD  0.45f
 static float btn_cool, swap_t, area_hold_vis, btn_press_s, btn_press_a;
 
 #define WHITE pg_rgb(255, 255, 255)
@@ -1293,13 +1294,8 @@ static void area_update(void)
 
 /* ------------------------------------------------------------------ input */
 static inline bool in_disc(float x, float y, float cx) { float dx = x - cx, dy = y - BTN_Y; return dx * dx + dy * dy <= BTN_R * BTN_R; }
+static inline bool near_disc(float x, float y, float cx) { float dx = x - cx, dy = y - BTN_Y; return dx * dx + dy * dy <= BTN_KEEP * BTN_KEEP; }
 
-static bool scene_active(int except)         /* a finger is casting in the scene */
-{
-    const PG_Touch *t = pg_touches();
-    for (int i = 0; i < PG_MAX_TOUCH; i++) if (i != except && SL[i].mode >= 2 && SL[i].mode <= 5 && t[i].state != PG_TOUCH_NONE) return true;
-    return false;
-}
 
 static void open_hole(int slot, float x, float y)
 {
@@ -1340,22 +1336,23 @@ static void input(void)
             idle_t = 0;
             s->sx = p->x; s->sy = p->y; s->lx = p->x; s->ly = p->y; s->hole = -1; s->mode = 0; s->hold = 0;
             if (p->y < 96 && (p->x < 96 || p->x > PG_W - 96)) { s->mode = -1; continue; }           /* the parent gate */
-            if (in_disc(p->x, p->y, BTN_SX)) { s->mode = (scene_active(i) || btn_cool > 0 || trans) ? -1 : 1; continue; }
-            if (in_disc(p->x, p->y, BTN_AX)) { s->mode = (scene_active(i) || trans) ? -1 : 6; continue; }
+            if (in_disc(p->x, p->y, BTN_SX)) { s->mode = (btn_cool > 0 || trans) ? -1 : 1; continue; }
+            if (in_disc(p->x, p->y, BTN_AX)) { s->mode = trans ? -1 : 6; continue; }
             if (trans >= 2) { s->mode = -1; continue; }
             if (staff == ST_ICE) { s->mode = 2; ice_touch(p->x, p->y, true, 0); }
             else if (staff == ST_FIRE) { s->mode = 3; fire_launch(p->x, p->y); }
             else if (staff == ST_CUT) s->mode = 4;
             else { s->mode = 5; open_hole(i, p->x, p->y); }
         }
-        if (s->mode == 1) {                          /* staff button: only a short tap that starts AND ends inside the drawn disc */
+        if (s->mode == 1) {                          /* staff button: the touch must START on it; it switches on release or after a short press */
             pressS = true;
-            if (p->state == PG_TOUCH_UP && in_disc(p->x, p->y, BTN_SX) && p->ticks <= 50 && !scene_active(i) && btn_cool <= 0 && !trans) switch_staff();
+            if (!near_disc(p->x, p->y, BTN_SX)) { s->mode = -1; continue; }
+            if ((p->state == PG_TOUCH_UP || p->ticks >= 12) && btn_cool <= 0 && !trans) { switch_staff(); s->mode = -1; }
             continue;
         }
         if (s->mode == 6) {                          /* area button: a deliberate hold, cancelled by leaving the disc */
             if (p->state == PG_TOUCH_UP) continue;
-            if (!in_disc(p->x, p->y, BTN_AX) || scene_active(i) || trans) { s->mode = -1; continue; }
+            if (!near_disc(p->x, p->y, BTN_AX) || trans) { s->mode = -1; continue; }
             pressA = true;
             s->hold += PG_DT;
             if (s->hold / AREA_HOLD > hold_vis) hold_vis = s->hold / AREA_HOLD;
@@ -1774,25 +1771,25 @@ static void overlay(SDL_Renderer *r)
         float wsc = swap_t > 0 ? fabsf(cosf(k * PG_PI)) : 1.0f;
         if (wsc < 0.1f) wsc = 0.1f;
         PG_Color bc = ACCENT[shown];
-        pg_glow(r, cx, cy, 78 + 6 * sinf(tm * 3), pg_rgba(bc.r, bc.g, bc.b, btn_cool > 0 ? 120 : 190));
-        draw_icon(r, T.ico[shown], cx, cy, 96 * press * wsc, 96 * press, btn_cool > 0 ? 200 : 255);
-        if (swap_t > 0) pg_ring(r, cx, cy, 48 + 30 * k, 3, pg_rgba(bc.r, bc.g, bc.b, (uint8_t)(220 * (1 - k))));
+        pg_glow(r, cx, cy, 100 + 6 * sinf(tm * 3), pg_rgba(bc.r, bc.g, bc.b, btn_cool > 0 ? 120 : 190));
+        draw_icon(r, T.ico[shown], cx, cy, 128 * press * wsc, 128 * press, btn_cool > 0 ? 200 : 255);
+        if (swap_t > 0) pg_ring(r, cx, cy, 64 + 30 * k, 3, pg_rgba(bc.r, bc.g, bc.b, (uint8_t)(220 * (1 - k))));
     }
     /* ---- the place button: bottom right, hold to go on. Twelve pips round it show where we are; a ring fills while held. */
     {
         float cx = BTN_AX, cy = BTN_Y, press = btn_press_a ? 0.92f : 1.0f;
-        pg_glow(r, cx, cy, 74, pg_rgba(120, 230, 130, 150));
-        draw_icon(r, T.ico_area, cx, cy, 96 * press, 96 * press, 255);
+        pg_glow(r, cx, cy, 96, pg_rgba(120, 230, 130, 150));
+        draw_icon(r, T.ico_area, cx, cy, 128 * press, 128 * press, 255);
         for (int i = 0; i < NAREA; i++) {
             float a = -PG_PI * 0.5f + (float)i / (float)NAREA * PG_TAU;
             bool cur = i == area;
-            pg_disc(r, cx + cosf(a) * 62, cy + sinf(a) * 62, cur ? 5.0f : 3.2f, cur ? pg_rgba(255, 220, 110, 255) : pg_rgba(220, 230, 255, 150));
+            pg_disc(r, cx + cosf(a) * 74, cy + sinf(a) * 74, cur ? 5.0f : 3.2f, cur ? pg_rgba(255, 220, 110, 255) : pg_rgba(220, 230, 255, 150));
         }
         if (area_hold_vis > 0.01f) {
             int n = (int)(clampf(area_hold_vis, 0, 1) * 40.0f);
             for (int i = 0; i < n; i++) {
                 float a = -PG_PI * 0.5f + (float)i / 40.0f * PG_TAU;
-                pg_disc(r, cx + cosf(a) * 52, cy + sinf(a) * 52, 3.6f, pg_rgba(150, 255, 150, 255));
+                pg_disc(r, cx + cosf(a) * 66, cy + sinf(a) * 66, 4.2f, pg_rgba(150, 255, 150, 255));
             }
         }
     }

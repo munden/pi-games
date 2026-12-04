@@ -23,16 +23,15 @@ roofs come off.
   a short sparkle. The places come in a fixed order 1..12 and loop; the current one is remembered (`pg_save`, written
   only when the place changes).
 
-## Anti-accident rules for the two buttons
+## Rules for the two buttons
 
-Both buttons are 96 px discs with **no hit padding**: a touch has to start inside the drawn disc.
-- A touch that starts in the scene and slides onto a button does nothing. A touch that starts on a button never casts a
-  spell, even if it slides off, and leaving the disc cancels a hold.
-- The staff button switches only on a short tap (down and up inside the disc, within ~0.8 s). After a switch it ignores
-  touches for 0.6 s.
-- Both buttons are ignored while any finger is casting in the scene (a palm on the corner while the other hand plays
-  does nothing) and during the fade between places.
-- The place button needs the 0.7 s hold.
+Both buttons are 128 px pictures with a 76 px hit radius (12 px of padding).
+- A touch has to START on a button to press it; sliding onto one from the scene does nothing, and a touch that
+  starts on a button never casts a spell.
+- The staff button switches on release, or after 0.2 s if the finger stays down. After a switch it ignores presses
+  for 0.6 s.
+- The place button needs a 0.45 s hold (a ring fills); the finger may wander a little (108 px) without cancelling.
+- Other fingers on the screen do not block either button.
 
 ## How it is built
 
@@ -75,5 +74,5 @@ Stability test of an untouched place: `WS_AREA=k WS_LOG=3595 wizard-smash --head
 - Sound only on events (spells, freeze, shatter, slice, explosions, rate-limited impacts, the staff chime).
 - No network, no files except the tiny `area` save. Nothing is spawned per frame; all meshes and textures are made in
   `init`. Place changes allocate/free two ground meshes (not per frame).
-- Verified headless only (`make check`, ASan/UBSan fuzz). Frame time, touch feel, audio levels and how the 96 px buttons
+- Verified headless only (`make check`, ASan/UBSan fuzz). Frame time, touch feel, audio levels and how the buttons
   feel under a real hand are unverified on the Pi and the touch frame.
