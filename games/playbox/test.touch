@@ -1,22 +1,53 @@
-# Playbox: every tool, then CLEAR, then ten fingers. Tool buttons sit at canvas y=490, x = 70 + 106*i; CLEAR at x=870.
-tap   5 0 70 490
-hold  10 22 0 300 100
-hold  10 22 1 560 60
-tap   34 0 176 490
-hold  38 14 0 640 150
-tap   55 0 282 490
-drag  60 30 0 150 40 250 60
-drag  60 30 1 700 40 780 70
-tap   92 0 388 490
-drag  96 20 0 60 330 300 360
-drag  96 20 1 900 300 640 330
-tap   120 0 494 490
-hold  124 18 0 480 380
-hold  124 18 1 600 380
-tap   146 0 600 490
-drag  150 20 0 300 300 500 200
-tap   174 0 706 490
-wave  178 20 0 400 300 80 1
-tap   200 0 870 490
-tap   216 0 70 490
-fuzz  222 78 10
+# Playbox: every tool, the kinds of balls/blocks/gadgets (tap the selected tool again), the hatch, the Bin, ten fingers (bin and fuzz are last).
+# Tray buttons (y=488): ball 56, block 162, sand 268, draw 374, balloon 480, gadget 586, hand 692, eraser 798, bin 904.
+# Start view is the upper left zone; the hatch machine is at screen (740,70).
+tap   0   15 56 488
+hold  6   14 0 200 150
+tap   22  15 56 488
+hold  28  12 0 320 120
+tap   42  15 162 488
+hold  46  8 0 520 200
+tap   56  15 162 488
+hold  60  8 0 560 180
+tap   70  15 162 488
+hold  74  8 0 600 150
+tap   84  15 162 488
+hold  88  8 0 640 170
+tap   98  15 268 488
+hold  102 36 0 400 120
+drag  102 36 1 330 100 470 100
+tap   142 15 374 488
+drag  146 20 0 150 330 330 360
+drag  146 20 1 700 300 560 340
+tap   170 15 480 488
+hold  174 10 0 450 300
+tap   188 15 586 488
+tap   192 0 300 300
+tap   198 15 586 488
+tap   202 0 240 200
+tap   208 15 586 488
+tap   212 0 680 250
+tap   218 15 586 488
+tap   222 0 580 230
+tap   228 15 586 488
+tap   232 0 440 250
+tap   238 15 586 488
+tap   242 0 500 300
+tap   248 14 740 70
+tap   252 15 692 488
+drag  256 14 0 700 300 300 300
+# second half: pan with the edge tabs, then every trigger machine (view starts upper-left, the hand drag moved it)
+tap   306 15 692 488
+hold  310 40 0 914 215
+tap   400 15 280 105
+hold  410 130 0 914 215
+tap   600 15 850 150
+hold  610 160 0 480 52
+tap   780 15 520 320
+hold  790 160 0 46 215
+tap   1000 15 450 230
+hold  1010 120 0 46 215
+tap   1140 15 480 240
+drag  1160 30 0 300 300 700 260
+tap   1200 15 904 488
+fuzz  1206 120 10
