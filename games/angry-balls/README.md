@@ -3,8 +3,9 @@
 A side-view physics game: grumpy balls are fired from a cannon at robots and blobs sitting in wobbly towers.
 2D on purpose (maintainer-specified); everything is painted procedurally into one sprite atlas.
 
-- **Aim**: put a finger anywhere and pull back; a dotted path shows the shot, let go to fire. A quick swipe
-  forward also fires, using the swipe speed. Only the first finger aims, extra fingers are ignored.
+- **Shoot**: swipe a finger from left to right, anywhere. The direction of the swipe aims, a faster or longer
+  swipe shoots harder, and a dotted path shows the shot while the finger moves. Swipes to the left do nothing.
+  Only the first finger aims, extra fingers are ignored.
 - **Tap** while a ball flies for its special (each ball is used once):
   Rowdy (red) speed boost, Trio (blue) splits in three, Chunk (purple) heavy slam down, Boomer (orange) small blast.
 - Wood cracks and breaks, stone is tough, glass shatters. Enemies pop into stars and parts when hit hard or crushed.

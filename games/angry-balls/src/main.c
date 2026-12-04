@@ -17,7 +17,6 @@
 #define MAXENT    160
 #define MAXP      280
 #define GRACE     90                           /* ticks after a level starts with no damage */
-#define MAX_PULL  230.0f
 
 enum { K_NONE, K_PIECE, K_ROCK, K_ENEMY, K_BALL };
 enum { MD_PLAY, MD_CLEAR, MD_AGAIN };
@@ -273,7 +272,8 @@ static void aim_vec(float *vx, float *vy, int *valid)
     *valid = 0; *vx = 0; *vy = 0;
     if (len < 22) return;
     float wx = dx, wy = -dy;
-    if (dx > 0 && dx > 0.6f * fabsf(dy)) {                 /* quick swipe forward */
+    if (dx <= 0 || dx < 0.35f * fabsf(dy)) return;        /* only a swipe to the right shoots */
+    {
         float n = (float)(hist_n < 6 ? hist_n : 6);
         float fvx = 0, fvy = 0;
         if (n >= 2) {
@@ -285,10 +285,6 @@ static void aim_vec(float *vx, float *vy, int *valid)
         if (fs > 150 && fvx > 0) { ux = fvx / fs; uy = fvy / fs; speed = clampf(fs * 0.9f, 520, 1250); }
         else { ux = wx / len; uy = wy / len; speed = clampf(len * 4.0f, 450, 1250); }
         *vx = ux * speed; *vy = uy * speed;
-    } else {                                               /* pull back: shoot the opposite way */
-        float l2 = fminf(len, MAX_PULL);
-        float speed = clampf(l2 * 5.4f, 450, 1250);
-        *vx = -wx / len * speed; *vy = -wy / len * speed;
     }
     float ang = atan2f(*vy, *vx), sp = hypotf(*vx, *vy);
     ang = clampf(ang, -0.14f, 1.40f);
@@ -874,12 +870,12 @@ static int demo_vec(float *vx, float *vy, float *fx, float *fy, float *alpha)
     int ph = (idle_t - 150) % 170;
     float p = clampf(((float)ph - 20.0f) / 70.0f, 0, 1);
     p = p * p * (3 - 2 * p);
-    *fx = 520.0f - 150.0f * p; *fy = 250.0f + 80.0f * p;
+    *fx = 330.0f + 190.0f * p; *fy = 340.0f - 90.0f * p;
     *alpha = clampf((float)ph / 15.0f, 0, 1) * clampf((float)(150 - ph) / 20.0f, 0, 1);
-    float dx = -150.0f * p, dy = -80.0f * p, len = hypotf(dx, dy);
+    float dx = 190.0f * p, dy = -90.0f * p, len = hypotf(dx, dy);
     if (len < 22) { *vx = 0; *vy = 0; return 1; }
-    float sp = clampf(len * 5.4f, 450, 1250);
-    *vx = -dx / len * sp; *vy = -dy / len * sp;
+    float sp = clampf(len * 4.0f, 450, 1250);
+    *vx = dx / len * sp; *vy = -dy / len * sp;
     return 1;
 }
 
