@@ -339,7 +339,7 @@ int pg_touch_count(void)
 }
 
 /* ============================================================== touch script */
-enum { EV_DOWN, EV_MOVE, EV_UP };
+enum { EV_DOWN, EV_MOVE, EV_UP, EV_PAD_AXIS, EV_PAD_BTN };
 typedef struct { uint32_t tick, order; int slot, type; float x, y; } ScriptEv;
 static ScriptEv *sev; static size_t sev_n, sev_cap, sev_next;
 
@@ -374,6 +374,24 @@ static void script_drag(uint32_t t, int dur, int slot, float x0, float y0, float
 
 static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 
+/* scripted controllers: `pad` lines in a touch script drive pg_pad() when no real controller sits in that slot */
+static struct { bool on; float ax[6]; uint32_t held; } spad[4];
+static int pad_axis_code(const char *n)
+{
+    static const char *const names[6] = { "lx", "ly", "rx", "ry", "lt", "rt" };
+    for (int i = 0; i < 6; i++) if (!strcmp(n, names[i])) return i;
+    return -1;
+}
+static uint32_t pad_btn_bit(const char *n)
+{
+    static const struct { const char *n; uint32_t bit; } m[] = {
+        { "a", PG_PAD_A }, { "b", PG_PAD_B }, { "x", PG_PAD_X }, { "y", PG_PAD_Y }, { "lb", PG_PAD_LB }, { "rb", PG_PAD_RB },
+        { "back", PG_PAD_BACK }, { "start", PG_PAD_START }, { "up", PG_PAD_UP }, { "down", PG_PAD_DOWN },
+        { "left", PG_PAD_LEFT }, { "right", PG_PAD_RIGHT }, { "ls", PG_PAD_LSTICK }, { "rs", PG_PAD_RSTICK } };
+    for (size_t i = 0; i < sizeof m / sizeof m[0]; i++) if (!strcmp(n, m[i].n)) return m[i].bit;
+    return 0;
+}
+
 static void script_load(const char *path)
 {
     FILE *f = fopen(path, "r");
@@ -388,7 +406,21 @@ static void script_load(const char *path)
         if (sscanf(line, "%15s", cmd) != 1) continue;
         unsigned t; int d, s, n; float a, b, c, e, g, h;
         const char *args = line + strcspn(line, " \t");
-        if (!strcmp(cmd, "tap") && sscanf(args, "%u %d %f %f", &t, &s, &a, &b) == 4) {
+        char w1[16], w2[16];
+        if (!strcmp(cmd, "pad")) {                    /* pad T IDX axis NAME V | pad T IDX down|up|press NAME */
+            bool ok = false;
+            if (sscanf(args, "%u %d %15s %15s %f", &t, &s, w1, w2, &a) >= 4 && s >= 0 && s < 4) {
+                if (!strcmp(w1, "axis") && pad_axis_code(w2) >= 0 && sscanf(args, "%u %d %15s %15s %f", &t, &s, w1, w2, &a) == 5) {
+                    sev_add(t, s, EV_PAD_AXIS, (float)pad_axis_code(w2), a < -1 ? -1 : a > 1 ? 1 : a); ok = true;
+                } else if (pad_btn_bit(w2)) {
+                    float bit = (float)pad_btn_bit(w2);
+                    if (!strcmp(w1, "down")) { sev_add(t, s, EV_PAD_BTN, bit, 1); ok = true; }
+                    else if (!strcmp(w1, "up")) { sev_add(t, s, EV_PAD_BTN, bit, 0); ok = true; }
+                    else if (!strcmp(w1, "press")) { sev_add(t, s, EV_PAD_BTN, bit, 1); sev_add(t + 4, s, EV_PAD_BTN, bit, 0); ok = true; }
+                }
+            }
+            if (!ok) { fclose(f); pg_fatal("touch script %s line %d: cannot parse pad line", path, ln); }
+        } else if (!strcmp(cmd, "tap") && sscanf(args, "%u %d %f %f", &t, &s, &a, &b) == 4) {
             sev_add(t, s, EV_DOWN, a, b); sev_add(t + 4, s, EV_UP, a, b);
         } else if (!strcmp(cmd, "hold") && sscanf(args, "%u %d %d %f %f", &t, &d, &s, &a, &b) == 5) {
             sev_add(t, s, EV_DOWN, a, b); sev_add(t + (uint32_t)(d < 2 ? 2 : d), s, EV_UP, a, b);
@@ -439,6 +471,12 @@ static void script_apply(uint64_t tick)
 {
     while (sev_next < sev_n && sev[sev_next].tick <= tick) {
         const ScriptEv *e = &sev[sev_next++];
+        if (e->type == EV_PAD_AXIS) { spad[e->slot].on = true; spad[e->slot].ax[(int)e->x] = e->y; continue; }
+        if (e->type == EV_PAD_BTN) {
+            spad[e->slot].on = true;
+            if (e->y > 0) spad[e->slot].held |= (uint32_t)e->x; else spad[e->slot].held &= ~(uint32_t)e->x;
+            continue;
+        }
         float nx = e->x / (float)PG_W, ny = e->y / (float)PG_H;
         int64_t fid = SCRIPT_FINGER + e->slot;
         if (e->type == EV_DOWN) touch_down(fid, nx, ny, true);
@@ -480,12 +518,22 @@ static void evdev_inject(int kind, int64_t id, float nx, float ny)
 #define PAD_FINGER ((int64_t)9000000)
 typedef struct { SDL_GameController *gc; SDL_JoystickID id; float x, y; bool down; int idle, quit_hold; } Pad;
 static Pad pads[MAX_PADS];
+static void *pad_gc(int i) { return i >= 0 && i < MAX_PADS ? pads[i].gc : NULL; }
 static PG_Pad pad_state[MAX_PADS];
 static bool pad_pointer = true;
 static bool pad_pointer_allowed;        /* $PG_PAD_POINTER=1: off by default, the device is touch only */
 
 const PG_Pad *pg_pad(int i) { static const PG_Pad none; return i >= 0 && i < MAX_PADS ? &pad_state[i] : &none; }
 void pg_pad_pointer(bool on) { pad_pointer = on; }
+static void *pad_gc(int i);
+void pg_pad_rumble(int i, float low, float high, int ms)
+{
+    SDL_GameController *gc = pad_gc(i);
+    if (!gc) return;
+    low = low < 0 ? 0 : low > 1 ? 1 : low; high = high < 0 ? 0 : high > 1 ? 1 : high;
+    ms = ms < 0 ? 0 : ms > 2000 ? 2000 : ms;
+    SDL_GameControllerRumble(gc, (Uint16)(low * 65535.0f), (Uint16)(high * 65535.0f), (Uint32)ms);   /* unsupported: no-op */
+}
 
 static float stick(SDL_GameController *gc, SDL_GameControllerAxis a)
 {
@@ -507,7 +555,13 @@ static void pad_public(int i)
     };
     PG_Pad *o = &pad_state[i];
     SDL_GameController *gc = pads[i].gc;
-    if (!gc) { memset(o, 0, sizeof *o); return; }
+    if (!gc) {
+        if (!spad[i].on) { memset(o, 0, sizeof *o); return; }
+        o->pressed = spad[i].held & ~o->held; o->held = spad[i].held; o->connected = true;
+        o->lx = spad[i].ax[0]; o->ly = spad[i].ax[1]; o->rx = spad[i].ax[2]; o->ry = spad[i].ax[3];
+        o->lt = spad[i].ax[4] < 0 ? 0 : spad[i].ax[4]; o->rt = spad[i].ax[5] < 0 ? 0 : spad[i].ax[5];
+        return;
+    }
     uint32_t held = 0;
     for (size_t k = 0; k < sizeof map / sizeof map[0]; k++) if (SDL_GameControllerGetButton(gc, map[k].b)) held |= map[k].bit;
     o->pressed = held & ~o->held; o->held = held; o->connected = true;

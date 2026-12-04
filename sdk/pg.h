@@ -106,7 +106,7 @@ int      pg_rand_int(int lo, int hi);             /* [lo,hi] inclusive */
  * The device is opened once and streams silence while idle, so the first sound after
  * a quiet period is not clipped by the HDMI sink. If there is no audio device every
  * call is a silent no-op: never depend on audio for gameplay. */
-typedef enum { PG_WAVE_SINE, PG_WAVE_TRI, PG_WAVE_BELL, PG_WAVE_NOISE } PG_Wave;
+typedef enum { PG_WAVE_SINE, PG_WAVE_TRI, PG_WAVE_BELL, PG_WAVE_NOISE, PG_WAVE_SAW, PG_WAVE_SQUARE } PG_Wave;
 
 /* One voice gliding f0 -> f1 Hz over `ms` milliseconds (for NOISE they are low-pass cutoffs).
  * vol 0..1. Starts with a ~4 ms attack and decays to silence, so it never clicks. */
@@ -137,6 +137,15 @@ int  pg_sample_play(const PG_Sample *s, float pitch, float vol);  /* pitch 1 = a
                                                                      voice handle (0 if silent) */
 void pg_sample_stop(int handle, float release_ms);                /* fade a voice out (stale handles are ignored) */
 void pg_sample_volume(int handle, float vol);                     /* change a sounding voice smoothly (breath, swells) */
+void pg_sample_pitch(int handle, float pitch);                    /* glide a sounding voice to a new pitch (engines, bends) */
+
+/* Two mix buses: PG_BUS_SFX (default) and PG_BUS_MUSIC. pg_audio_bus() chooses the bus for the voices started
+ * AFTER the call (pg_tone, pg_sfx_*, pg_sample_play); pg_bus_volume() fades a whole bus (0 silences it, e.g. a
+ * "music off" option) and pg_bus_stop() fades out and ends everything sounding on it. */
+enum { PG_BUS_SFX = 0, PG_BUS_MUSIC = 1 };
+void pg_audio_bus(int bus);
+void pg_bus_volume(int bus, float vol);                           /* 0..1, default 1 */
+void pg_bus_stop(int bus, float release_ms);
 
 /* -------------------------------------------------------------------- saves */
 /* Small persistent data such as a high score. One file per `name` (letters, digits, '-', '_'; <= 32 chars), at most
@@ -148,7 +157,8 @@ bool pg_load(const char *name, void *data, size_t size);       /* true only if e
 
 /* -------------------------------------------------------------- controllers */
 /* Optional: PS5 / Xbox / other pads (USB or Bluetooth). A game that wants controller play reads the state below.
- * Touch must still work on its own. There is no on-screen cursor: only when the parent sets $PG_PAD_POINTER=1 does a
+ * Touch must still work on its own unless the maintainer made the game controller-only. Headless tests drive
+ * pads from the touch script (`pad` lines, docs/testing.md). There is no on-screen cursor: only when the parent sets $PG_PAD_POINTER=1 does a
  * controller drive a pointer that acts as one finger (pg_pad_pointer(false) hides it while a game uses the sticks). */
 #define PG_MAX_PADS 4
 enum { PG_PAD_A = 1, PG_PAD_B = 2, PG_PAD_X = 4, PG_PAD_Y = 8, PG_PAD_LB = 16, PG_PAD_RB = 32, PG_PAD_BACK = 64, PG_PAD_START = 128,
@@ -161,6 +171,7 @@ typedef struct PG_Pad {
 } PG_Pad;
 const PG_Pad *pg_pad(int index);   /* 0..PG_MAX_PADS-1; valid inside update()/render() */
 void pg_pad_pointer(bool on);      /* only has an effect with $PG_PAD_POINTER=1 */
+void pg_pad_rumble(int index, float low, float high, int ms);   /* 0..1 motors, <= 2000 ms; silently nothing if unsupported */
 
 /* --------------------------------------------------------- 2D overlay helpers */
 /* Anti-aliased 2D shapes for overlays and effects. For the main scene use pg3d.h:

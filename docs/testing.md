@@ -60,3 +60,17 @@ done
 
 Touch feel and latency, ghost touches from the IR frame, real frame time on the Pi, audio loudness through the
 TV/monitor, heat, KMS mode selection. `docs/pi-setup.md` and `docs/maintainers.md` list the checks.
+
+## Controllers in headless runs
+
+A touch script can also drive controllers. A `pad` line makes slot IDX (0..3) report as connected from then on,
+unless a real controller already sits in that slot.
+
+```
+pad T IDX axis NAME VALUE     # NAME: lx ly rx ry (-1..1, +y is down) or lt rt (0..1); the value holds until changed
+pad T IDX down NAME           # NAME: a b x y lb rb back start up down left right ls rs
+pad T IDX up NAME
+pad T IDX press NAME          # down at T, up 4 ticks later
+```
+
+Example: `pad 30 0 axis rt 1` (full throttle from tick 30), `pad 200 0 axis lx -0.6`, `pad 260 0 press a`.

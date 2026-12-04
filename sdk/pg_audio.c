@@ -24,6 +24,8 @@ typedef struct {
     float    ph1, ph2, ph3;
     float    lp;
     uint32_t rng, serial;
+    int      bus;
+    float    fade, dfade;                /* 1 normally; pg_bus_stop ramps it to 0 */
 } Voice;
 
 /* sample voices: game-made PCM, resampled with linear interpolation, 16.16-style position in a double-free way */
@@ -35,7 +37,9 @@ typedef struct {
     uint64_t pos, step;                  /* 32.32 fixed point, in source frames */
     float    gain, vol, target;          /* gain: attack/release ramp 0..1; vol slides to target */
     float    dgain;                      /* per output frame; negative while releasing */
-    int      handle;
+    int      handle, bus;
+    double   unit;                       /* step at pitch 1 */
+    uint64_t tstep;                      /* pitch target: step glides to it */
 } SVoice;
 static SVoice svoices[MAX_SVOICES];
 static int    shandle_ctr;
@@ -44,6 +48,8 @@ static SDL_AudioDeviceID dev;
 static Voice    voices[MAX_VOICES];
 static float    master = 0.5f;
 static uint32_t serial_ctr;
+static int      cur_bus;
+static float    bus_gain[2] = { 1, 1 }, bus_target[2] = { 1, 1 };
 
 static inline float fast_tanh(float x)
 {
@@ -60,6 +66,7 @@ static void audio_cb(void *ud, Uint8 *stream, int len)
         int n = frames - base < BLOCK ? frames - base : BLOCK;
         float mix[BLOCK];
         memset(mix, 0, sizeof mix);
+        for (int b = 0; b < 2; b++) bus_gain[b] += (bus_target[b] - bus_gain[b]) * 0.02f;
         for (int vi = 0; vi < MAX_VOICES; vi++) {
             Voice *v = &voices[vi];
             if (!v->active) continue;
@@ -80,13 +87,16 @@ static void audio_cb(void *ud, Uint8 *stream, int len)
                 case PG_WAVE_BELL:
                     s = sinf(6.2831853f * v->ph1) + 0.45f * sinf(6.2831853f * v->ph2) * e + 0.2f * sinf(6.2831853f * v->ph3) * e * e;
                     s *= 0.75f; break;
+                case PG_WAVE_SAW:    s = (2.0f * v->ph1 - 1.0f) * 0.6f; break;
+                case PG_WAVE_SQUARE: s = v->ph1 < 0.5f ? 0.5f : -0.5f; break;
                 default: {
                     v->rng ^= v->rng << 13; v->rng ^= v->rng >> 17; v->rng ^= v->rng << 5;
                     float w = (float)(int32_t)v->rng * (1.0f / 2147483648.0f);
                     v->lp += lpa * (w - v->lp);
                     s = v->lp * 2.2f;
                 }}
-                mix[i] += s * e * v->vol;
+                mix[i] += s * e * v->vol * v->fade * bus_gain[v->bus];
+                if (v->dfade > 0) { v->fade -= v->dfade; if (v->fade <= 0) { v->active = false; break; } }
                 v->ph1 += inc; if (v->ph1 >= 1.0f) v->ph1 -= 1.0f;
                 v->ph2 += inc * 2.76f; if (v->ph2 >= 1.0f) v->ph2 -= floorf(v->ph2);
                 v->ph3 += inc * 5.40f; if (v->ph3 >= 1.0f) v->ph3 -= floorf(v->ph3);
@@ -97,6 +107,10 @@ static void audio_cb(void *ud, Uint8 *stream, int len)
         for (int vi = 0; vi < MAX_SVOICES; vi++) {
             SVoice *v = &svoices[vi];
             if (!v->active) continue;
+            if (v->step != v->tstep) {                 /* glide about 90% of the way in 10 ms */
+                int64_t d = (int64_t)(v->tstep - v->step);
+                v->step = (d > -4096 && d < 4096) ? v->tstep : (uint64_t)((int64_t)v->step + d / 4);
+            }
             for (int i = 0; i < n; i++) {
                 uint32_t ip = (uint32_t)(v->pos >> 32);
                 if (v->loop_b) { if (ip >= v->loop_b) { v->pos -= (uint64_t)(v->loop_b - v->loop_a) << 32; ip = (uint32_t)(v->pos >> 32); } }
@@ -106,7 +120,7 @@ static void audio_cb(void *ud, Uint8 *stream, int len)
                 float fr = (float)(uint32_t)(v->pos & 0xFFFFFFFFu) * (1.0f / 4294967296.0f);
                 float a = (float)v->pcm[ip], b = (float)v->pcm[ip1];
                 v->vol += (v->target - v->vol) * 0.002f;
-                mix[i] += (a + (b - a) * fr) * (1.0f / 32768.0f) * v->gain * v->vol;
+                mix[i] += (a + (b - a) * fr) * (1.0f / 32768.0f) * v->gain * v->vol * bus_gain[v->bus];
                 v->gain += v->dgain;
                 if (v->gain >= 1.0f) { v->gain = 1.0f; if (v->dgain > 0) v->dgain = 0; }
                 if (v->gain <= 0.0f && v->dgain < 0) { v->active = false; break; }
@@ -163,7 +177,9 @@ int pg_sample_play(const PG_Sample *s, float pitch, float vol)
     memset(v, 0, sizeof *v);
     v->pcm = s->pcm; v->frames = (uint32_t)s->frames;
     if (s->loop_end > s->loop_start + 1 && s->loop_start >= 0 && s->loop_end < s->frames) { v->loop_a = (uint32_t)s->loop_start; v->loop_b = (uint32_t)s->loop_end; }
-    v->step = (uint64_t)((double)pitch * (double)s->rate / (double)RATE * 4294967296.0);
+    v->unit = (double)s->rate / (double)RATE * 4294967296.0;
+    v->step = (uint64_t)((double)pitch * v->unit);
+    v->tstep = v->step; v->bus = cur_bus;
     v->vol = v->target = vol;
     v->dgain = 1.0f / (0.002f * RATE);                 /* 2 ms attack ramp: no click even if the PCM starts loud */
     if (++shandle_ctr <= 0) shandle_ctr = 1;
@@ -194,6 +210,41 @@ void pg_sample_volume(int handle, float vol)
     SDL_UnlockAudioDevice(dev);
 }
 
+void pg_sample_pitch(int handle, float pitch)
+{
+    if (!dev || handle <= 0) return;
+    pitch = pitch < 0.05f ? 0.05f : pitch > 16.0f ? 16.0f : pitch;
+    SDL_LockAudioDevice(dev);
+    for (int i = 0; i < MAX_SVOICES; i++)
+        if (svoices[i].active && svoices[i].handle == handle) svoices[i].tstep = (uint64_t)((double)pitch * svoices[i].unit);
+    SDL_UnlockAudioDevice(dev);
+}
+
+void pg_audio_bus(int bus) { cur_bus = bus == PG_BUS_MUSIC ? PG_BUS_MUSIC : PG_BUS_SFX; }
+void pg_bus_volume(int bus, float vol)
+{
+    if (bus < 0 || bus > 1) return;
+    vol = vol < 0 ? 0 : vol > 1 ? 1 : vol;
+    if (dev) SDL_LockAudioDevice(dev);
+    bus_target[bus] = vol;
+    if (dev) SDL_UnlockAudioDevice(dev);
+}
+void pg_bus_stop(int bus, float release_ms)
+{
+    if (!dev || bus < 0 || bus > 1) return;
+    release_ms = release_ms < 3 ? 3 : release_ms > 3000 ? 3000 : release_ms;
+    SDL_LockAudioDevice(dev);
+    for (int i = 0; i < MAX_SVOICES; i++)
+        if (svoices[i].active && svoices[i].bus == bus) svoices[i].dgain = -1.0f / (release_ms * 0.001f * RATE);
+    for (int i = 0; i < MAX_VOICES; i++)
+        if (voices[i].active && voices[i].bus == bus) {          /* shorten the tone so it ends within the release */
+            Voice *v = &voices[i];
+            if (v->delay > 0) { v->active = false; continue; }
+            v->dfade = 1.0f / (release_ms * 0.001f * RATE);
+        }
+    SDL_UnlockAudioDevice(dev);
+}
+
 static void voice_start(PG_Wave w, float f0, float f1, float ms, float vol, float attack_ms, float delay_ms)
 {
     if (!dev) return;
@@ -213,6 +264,7 @@ static void voice_start(PG_Wave w, float f0, float f1, float ms, float vol, floa
     v->attack = attack_ms / 1000.0f; if (v->attack > v->dur * 0.5f) v->attack = v->dur * 0.5f;
     if (v->attack < 0.002f) v->attack = 0.002f;
     v->delay = delay_ms / 1000.0f;
+    v->bus = cur_bus; v->fade = 1.0f;
     v->vol = vol; v->rng = 0x1234567u + (++serial_ctr) * 2654435761u; v->serial = serial_ctr;
     SDL_UnlockAudioDevice(dev);
 }
