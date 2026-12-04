@@ -322,6 +322,10 @@ static TV tv_lerp(const TV *p, const TV *q, float t)
     o.x = p->x + (q->x - p->x) * t; o.y = p->y + (q->y - p->y) * t; o.d = p->d + (q->d - p->d) * t;
     o.r = p->r + (q->r - p->r) * t; o.g = p->g + (q->g - p->g) * t; o.b = p->b + (q->b - p->b) * t; o.a = p->a + (q->a - p->a) * t;
     o.u = p->u + (q->u - p->u) * t; o.v = p->v + (q->v - p->v) * t;
+    /* The new vertex lies on the near plane by construction. Rounding can leave d a hair below it, and
+       finish_tv() would then skip the projection and leave the vertex at canvas (0,0): a spike to the
+       top-left corner. Pin it to the plane so it is always projected. */
+    o.d = S.near;
     finish_tv(&o);
     return o;
 }
