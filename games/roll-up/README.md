@@ -22,6 +22,10 @@ as a little ringed planet and a new run starts with a new layout.
 - **World:** 5 zones (table, carpet, backyard, street, town), about 8,000 objects from 61 types (6 of them animals) built from boxes,
   spheres, cylinders, cones and tori. Objects are generated each run; a spatial grid keeps only what is near drawn,
   with a box LOD for far/small things, alpha haze instead of fog, and a feedback-controlled triangle budget.
+- **Detail (maintainer decision):** Roll Up uses the raised 20,000-triangle peak budget. It aims for about 16,000
+  triangles a frame (headless tests peak at about 18,100), with rounder spheres, cylinders, rings and hills, full
+  models further out, and more than twice the triangle allowance for things on the clump. If the device's frame time
+  climbs above 11 ms it lowers that aim step by step (down to 6,000) and raises it again once frames are fast.
 - **Camera:** low and close behind the ball, it pulls back gradually as the ball grows and a little more at each
   goal; things between the camera and the ball fade so the ball is never hidden.
 - **Sound:** a short rising chirp per pickup (high for small things, low for big ones, all in C major pentatonic),

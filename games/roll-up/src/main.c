@@ -43,7 +43,10 @@ static Part parts[MAXPART];
 static Cam  C;
 static int  goal, state, run_no;
 static float fin_t, fade, cam_u, cam_boost, cam_yaw, cam_fx, cam_fz, idle_t, goal_pop;
-static float tri_t0 = 8.0f, tri_t1 = 2.4f, tri_cap = 9000.0f;
+/* level of detail: full mesh from tri_t0 px, a box from tri_t1 px; tri_cap (mesh triangles before back-face culling) is
+ * steered so the frame lands near tri_goal real triangles, and tri_goal itself backs off if the device runs slow */
+#define TRI_GOAL 16000.0f
+static float tri_t0 = 6.0f, tri_t1 = 1.8f, tri_cap = 18000.0f, tri_goal = TRI_GOAL;
 static bool ign[PG_MAX_TOUCH];
 static int  pad_quiet, bump_cd, pick_cd, snd_cls;
 static int  chime_n; static struct { int t, step; float vol; } chimes[12];
@@ -840,7 +843,7 @@ static float occ_alpha(float x, float y, float z, float s)
     return perp >= lim ? 1.0f : 0.3f + 0.7f * clampf((perp - lim * 0.7f) / (lim * 0.3f), 0, 1);
 }
 
-#define MAXCAND 6000
+#define MAXCAND 9000
 typedef struct { int idx; float px; } Cand;
 static Cand cands[MAXCAND];
 
@@ -974,7 +977,7 @@ static void draw_ball(float U)
     if (state == ST_PLAY || B.lift < 1) pg3d_blob_shadow(B.x, 0.02f, B.z, B.R * 1.35f, 0.55f);
 
     /* stuck things: recent ones first so they always get triangles; buried ones are skipped */
-    int budget = 3200, used = 0;
+    int budget = 7000, used = 0;
     float t = pg_time();
     PG_V3 tcam = pg_v3_norm(pg_v3_sub(C.eye, pos));
     for (int pass = 0; pass < 2; pass++)
@@ -995,7 +998,7 @@ static void draw_ball(float U)
         PG_V3 d = pg_v3_sub(wp, C.eye);
         float dist = sqrtf(pg_v3_dot(d, d)), px = a->s * C.focal / (dist > a->s ? dist : a->s);
         if (px < 2.5f) continue;
-        int lod = px >= fmaxf(tri_t0 * 0.8f, 12.0f) ? 0 : 1;
+        int lod = px >= fmaxf(tri_t0 * 0.8f, 8.0f) ? 0 : 1;
         int tr = lod == 0 ? ti->tris[a->var] : 12;
         if (used + tr > budget) { if (lod == 0 && used + 12 <= budget) { lod = 1; tr = 12; } else continue; }
         used += tr;
@@ -1152,8 +1155,11 @@ static void render(SDL_Renderer *r)
     pg3d_end(r);
     /* adapt level of detail to the triangle budget (feedback from last frame's real count) */
     int tr = pg3d_last_tris();
-    if (tr > 8400) tri_cap *= 0.8f; else if (tr > 7400) tri_cap *= 0.97f; else if (tr < 6400) tri_cap *= 1.02f;
-    tri_cap = clampf(tri_cap, 3000.0f, 24000.0f);
+    float fm = pg_frame_ms();                                  /* the game's own CPU per frame (headless: without the software rasteriser) */
+    if (fm > 11.0f) tri_goal *= 0.99f; else if (fm < 9.0f) tri_goal *= 1.003f;
+    tri_goal = clampf(tri_goal, 6000.0f, TRI_GOAL);
+    if (tr > tri_goal * 1.1f) tri_cap *= 0.8f; else if (tr > tri_goal) tri_cap *= 0.97f; else if (tr < tri_goal * 0.88f) tri_cap *= 1.02f;
+    tri_cap = clampf(tri_cap, 3000.0f, 40000.0f);
     last_cpu_budget = (float)used;
     draw_hud(r);
 }

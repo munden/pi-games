@@ -645,20 +645,23 @@ static void b_tbox(float cx, float cy, float cz, float hx, float hy, float hz, i
     lodnote(8 * hx * hy * hz, tside, tint);
 }
 
-/* tapered tiled cylinder (axis y): bottom radius r0, top radius r1, tile repeated every `unit` going up and once per segment around */
+/* tapered tiled cylinder (axis y): bottom radius r0, top radius r1, tile repeated every `unit` going up and once per segment
+ * around. Each tile column is split into TCYL_SUB facets, so the shape is rounder while the texture layout stays the same. */
+#define TCYL_SUB 2
 static void b_tcyl(float cx, float cy, float cz, float r0, float r1, float hh, int segs, int tile, float unit, PG_Color tint, int capped)
 {
     int nv = reps(2 * hh, unit);
     float slope = (r0 - r1) / (2 * hh);
-    for (int i = 0; i < segs; i++) {
-        float a0 = PG_TAU * (float)i / (float)segs, a1 = PG_TAU * (float)(i + 1) / (float)segs;
+    for (int i = 0; i < segs * TCYL_SUB; i++) {
+        float a0 = PG_TAU * (float)i / (float)(segs * TCYL_SUB), a1 = PG_TAU * (float)(i + 1) / (float)(segs * TCYL_SUB);
+        float u0 = (float)(i % TCYL_SUB) / (float)TCYL_SUB, u1 = (float)(i % TCYL_SUB + 1) / (float)TCYL_SUB;
         for (int j = 0; j < nv; j++) {
             float t0 = (float)j / (float)nv, t1 = (float)(j + 1) / (float)nv;
             float ra = r0 + (r1 - r0) * t0, rb = r0 + (r1 - r0) * t1, ya = cy - hh + 2 * hh * t0, yb = cy - hh + 2 * hh * t1;
             need(4, 6);
             PG_V3 pp[4] = { pg_v3(cx + ra * cosf(a0), ya, cz + ra * sinf(a0)), pg_v3(cx + ra * cosf(a1), ya, cz + ra * sinf(a1)),
                             pg_v3(cx + rb * cosf(a1), yb, cz + rb * sinf(a1)), pg_v3(cx + rb * cosf(a0), yb, cz + rb * sinf(a0)) };
-            float aa[4] = { a0, a1, a1, a0 }, uu[4] = { 0, 1, 1, 0 }, vv[4] = { 1, 1, 0, 0 };
+            float aa[4] = { a0, a1, a1, a0 }, uu[4] = { u0, u1, u1, u0 }, vv[4] = { 1, 1, 0, 0 };
             int base = bnv;
             for (int k = 0; k < 4; k++) {
                 PG_Vertex *o = &bvs[bnv++];
@@ -1129,20 +1132,20 @@ void art_init(SDL_Renderer *r)
     g_tex_ball = paint_ball(); g_tex_junk = paint_junk(); g_tex_arrow = paint_arrow(); g_tex_ring = paint_ring();
     icon_paint(r);
 
-    P_SPH_MINI = pg_mesh_sphere(1, 7, 5); P_SPH_LO = pg_mesh_sphere(1, 9, 6); P_SPH_HI = pg_mesh_sphere(1, 13, 9);
-    P_CYL8 = pg_mesh_cylinder(1, 1, 8); P_CYL12 = pg_mesh_cylinder(1, 1, 12);
-    P_CONE8 = pg_mesh_cone(1, 1, 8); P_CONE12 = pg_mesh_cone(1, 1, 12);
-    P_TORUS = pg_mesh_torus(1, .2f, 14, 6); P_BEVEL = pg_mesh_bevel_box(1, 1, 1, .2f); P_BOX = pg_mesh_box(1, 1, 1);
+    P_SPH_MINI = pg_mesh_sphere(1, 10, 7); P_SPH_LO = pg_mesh_sphere(1, 14, 10); P_SPH_HI = pg_mesh_sphere(1, 20, 14);
+    P_CYL8 = pg_mesh_cylinder(1, 1, 10); P_CYL12 = pg_mesh_cylinder(1, 1, 18);
+    P_CONE8 = pg_mesh_cone(1, 1, 10); P_CONE12 = pg_mesh_cone(1, 1, 18);
+    P_TORUS = pg_mesh_torus(1, .2f, 20, 8); P_BEVEL = pg_mesh_bevel_box(1, 1, 1, .2f); P_BOX = pg_mesh_box(1, 1, 1);
 
     g_ntypes = NDEFS;
     if (g_ntypes > MAX_TYPES) pg_fatal("too many types");
     for (int t = 0; t < g_ntypes; t++) build_type(t);
 
-    g_mesh_ball = pg_mesh_sphere(1, 22, 15);
+    g_mesh_ball = pg_mesh_sphere(1, 34, 24);
     g_mesh_cell = pg_mesh_floor(0.5f, 0.5f, 1, 1);
-    g_mesh_hill = pg_mesh_sphere(1, 9, 5);
+    g_mesh_hill = pg_mesh_sphere(1, 18, 9);
     for (int i = 0; i < g_mesh_hill->nv; i++) tuv(10, g_mesh_hill->v[i].u, g_mesh_hill->v[i].v, &g_mesh_hill->v[i].u, &g_mesh_hill->v[i].v);
-    g_mesh_torus_ring = pg_mesh_torus(1.0f, 0.09f, 36, 4);
+    g_mesh_torus_ring = pg_mesh_torus(1.0f, 0.09f, 56, 6);
 }
 
 void art_shutdown(void)
