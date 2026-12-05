@@ -457,11 +457,43 @@ int br_track_fork_ahead(float s, float max_dist, BR_Branch *out)
     return 1;
 }
 
-static int g_prefer[TS_MAX];
-void br_track_route_prefer(int k, int take) { if (k > 0 && k < TS_MAX) g_prefer[k] = take != 0; }
+/* Which branches a lookahead follows is part of the QUERY, not of the world: a BR_RoutePref mask (bit k = take the branch of strand k) travels with
+ * br_track_at_pref / br_track_norm_pref.  The old br_track_route_prefer() only edits the default mask that plain queries use (the BR_TAKEFORK
+ * dev switch); nothing in the race code depends on it, so two planners can look down different sides of the same fork in one tick. */
+static BR_RoutePref g_default_pref, g_query_pref;
+static int g_query_on;
+void br_track_route_prefer(int k, int take) { if (k > 0 && k < TS_MAX) g_default_pref = take ? (g_default_pref | (1u << k)) : (g_default_pref & ~(1u << k)); }
 int  br_track_route_taken(int k) { return trk_route_prefer(k); }
-int  trk_route_prefer(int k) { return k > 0 && k < NST && g_prefer[k] && ST[k].kind == TK_BRANCH && !branch_wrong_way(&ST[k]); }
-void trk_route_prefer_clear(void) { memset(g_prefer, 0, sizeof g_prefer); }
+int  trk_route_prefer(int k)
+{
+    BR_RoutePref m = g_query_on ? g_query_pref : g_default_pref;
+    return k > 0 && k < NST && ((m >> k) & 1u) && ST[k].kind == TK_BRANCH && !branch_wrong_way(&ST[k]);
+}
+void trk_route_prefer_clear(void) { g_default_pref = 0; g_query_on = 0; }
+/* run one query under a preference mask (no threads: a scoped override of the default) */
+static BR_RoutePref pref_push(BR_RoutePref m, int *was) { BR_RoutePref old = g_query_pref; *was = g_query_on; g_query_pref = m; g_query_on = 1; return old; }
+static void pref_pop(BR_RoutePref old, int was) { g_query_pref = old; g_query_on = was; }
+void br_track_at_pref(float s, BR_RoutePref m, BR_TrackPoint *out)
+{
+    int was; BR_RoutePref old = pref_push(m, &was);
+    br_track_at(s, out);
+    pref_pop(old, was);
+}
+float br_track_norm_pref(float s, BR_RoutePref m)
+{
+    int was; BR_RoutePref old = pref_push(m, &was);
+    float r = trk_norm(s);
+    pref_pop(old, was);
+    return r;
+}
+BR_RoutePref br_track_route_mask(void) { return g_default_pref; }
+/* may a race car be on this strand: the spine, or a branch that is open to the race and not a wrong-way one (never a cross street) */
+int trk_strand_race_ok(int k)
+{
+    if (k < 0 || k >= NST) return 0;
+    if (ST[k].kind == TK_MAIN) return 1;
+    return ST[k].kind == TK_BRANCH && !ST[k].closed_race && !branch_wrong_way(&ST[k]);
+}
 
 /* ---------------------------------------------------------------- over / under painter order */
 static struct { int over, under; } XP[64];

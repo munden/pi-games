@@ -195,6 +195,7 @@ void br_cars_draw_init(BR_CarDraw *cd, const BR_Car *c, const PG_M4 *m)
     cd->lod = -1;
     cd->tint = pg_rgb(255, 255, 255);
     cd->matrix = m;
+    cd->signal = br_traffic_signal(c->index);                /* a traffic car about to change lane shows its indicator (traffic.c owns the state) */
 }
 
 void br_cars_draw_ex(const BR_CarDraw *cd)
@@ -250,6 +251,13 @@ void br_cars_draw_ex(const BR_CarDraw *cd)
             if (cd->reverse > 0.5f) {
                 PG_V3 rv = pg_m4_apply(M, pg_v3(s * d->tl.x * 0.55f, d->tl.y - 0.02f, d->tl.z));
                 br_fx_light(rv, lsz * 0.6f, pg_rgb(255, 255, 240), 0.95f * tv);
+            }
+            if (cd->signal == s && fmodf(pg_time() * 2.0f, 1.0f) < 0.5f) {                     /* the indicator: an amber lamp on the side it turns to, flashing at 2 Hz */
+                PG_V3 ia = pg_m4_apply(M, pg_v3(s * (d->tl.x + 0.08f), d->tl.y + 0.1f, d->tl.z)), ih = pg_m4_apply(M, pg_v3(s * (d->hl.x + 0.05f), d->hl.y + 0.02f, d->hl.z));
+                float iv = clamp01(-pg_v3_dot(pg_v3_norm(pg_v3_sub(v->eye, ia)), fwd3) * 2.4f - 0.35f);
+                float fv = clamp01(pg_v3_dot(pg_v3_norm(pg_v3_sub(v->eye, ih)), fwd3) * 2.4f - 0.35f);
+                br_fx_light(ia, lsz * 1.1f, pg_rgb(255, 150, 20), 0.95f * iv);
+                br_fx_light(ih, lsz * 1.0f, pg_rgb(255, 150, 20), 0.9f * fv);
             }
             PG_V3 h = pg_m4_apply(M, pg_v3(s * d->hl.x, d->hl.y, d->hl.z));
             float hv = clamp01(pg_v3_dot(pg_v3_norm(pg_v3_sub(v->eye, h)), fwd3) * 2.4f - 0.35f);        /* 1 seen from the front */

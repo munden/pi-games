@@ -57,6 +57,16 @@ static int ground_profile0(int side, float ye, GPt out[5]);
 static int ground_profile(int side, float ye, GPt out[GP_MAX])
 {
     int n = ground_profile0(side, ye, out);
+    if (n >= 2 && n < GP_MAX && T && !T->inland && side != BR_SIDE_WATER && side != BR_SIDE_CLIFF && side != BR_SIDE_DAMFACE && out[n - 1].y > BR_SEA_Y + 1.5f) {
+        /* a seaside location: a hill, a rock cut or a forest edge ends in the air at the end of its profile, and seen edge-on from the road that
+         * free edge is a thin tilted sheet over the horizon.  Close it with one long, far shelf that comes down to the water. */
+        GPt last = out[n - 1];
+        if (last.mat == 0) last.mat = out[n - 2].mat;
+        out[n - 1].mat = last.mat;
+        out[n] = last; out[n].o = last.o + 140.0f; out[n].y = BR_SEA_Y + 0.4f; out[n].far = 1;
+        out[n].tint = pg_rgb((uint8_t)(last.tint.r * 0.8f), (uint8_t)(last.tint.g * 0.8f), (uint8_t)(last.tint.b * 0.85f));
+        return n + 1;
+    }
     if (n < 2 || !T || !T->inland || side == BR_SIDE_WATER || side == BR_SIDE_CLIFF || side == BR_SIDE_DAMFACE) return n;
     GPt last = out[n - 1];
     if (last.mat == 0) last.mat = out[n - 2].mat;
@@ -204,17 +214,28 @@ static void ground_strip(BR_MB **mb, const PG_V3 p[4], const PG_Color c[4], int 
     int n = lod == 0 ? (int)ceilf(width / 8.0f) : lod == 1 ? (int)ceilf(width / 16.0f) : 1;
     if (n < 1 || far) n = 1;
     if (n > 5) n = 5;
+    /* a mid-distance cell is 24 m long: one tile over 24 m x 8-16 m stretched a banded rock texture into long streaks down a steep slope.  Cut the cell
+     * lengthwise too, so a tile never covers more than about 12 m of slope (lod 1) or 18 m (lod 2); the road side strips of lod 0 are 6 m cells already. */
+    float slen = 0.5f * (pg_v3_len(pg_v3_sub(p[3], p[0])) + pg_v3_len(pg_v3_sub(p[2], p[1])));
+    int ns = far || lod == 0 ? 1 : (int)ceilf(slen / (lod == 1 ? 12.0f : 18.0f));
+    if (ns < 1) ns = 1;
+    if (ns > 3) ns = 3;
     BR_UV uv0 = w2_uv(mat);
     int sh = w2_sheet(mat);
-    for (int k = 0; k < n; k++) {
-        float t0 = (float)k / (float)n, t1 = (float)(k + 1) / (float)n;
-        PG_V3 q[4] = { pg_v3_lerp(p[0], p[1], t0), pg_v3_lerp(p[0], p[1], t1), pg_v3_lerp(p[3], p[2], t1), pg_v3_lerp(p[3], p[2], t0) };
-        PG_Color qc[4] = { lerpc(c[0], c[1], t0), lerpc(c[0], c[1], t1), lerpc(c[3], c[2], t1), lerpc(c[3], c[2], t0) };
-        BR_UV uv = uv0;
-        int h = (int)(w_hsh((uint32_t)(phase * 31 + k * 7 + mat)) & 3u);
-        if (h & 1) { uv.u0 = uv0.u1; uv.u1 = uv0.u0; }
-        if (h & 2) { uv.v0 = uv0.v1; uv.v1 = uv0.v0; }
-        br_mb_quad_uv(mb[sh], q, uv, qc, &up, 0);
+    for (int j = 0; j < ns; j++) {
+        float u0_ = (float)j / (float)ns, u1_ = (float)(j + 1) / (float)ns;
+        PG_V3 P0 = pg_v3_lerp(p[0], p[3], u0_), P3 = pg_v3_lerp(p[0], p[3], u1_), P1 = pg_v3_lerp(p[1], p[2], u0_), P2 = pg_v3_lerp(p[1], p[2], u1_);
+        PG_Color C0 = lerpc(c[0], c[3], u0_), C3 = lerpc(c[0], c[3], u1_), C1 = lerpc(c[1], c[2], u0_), C2 = lerpc(c[1], c[2], u1_);
+        for (int k = 0; k < n; k++) {
+            float t0 = (float)k / (float)n, t1 = (float)(k + 1) / (float)n;
+            PG_V3 q[4] = { pg_v3_lerp(P0, P1, t0), pg_v3_lerp(P0, P1, t1), pg_v3_lerp(P3, P2, t1), pg_v3_lerp(P3, P2, t0) };
+            PG_Color qc[4] = { lerpc(C0, C1, t0), lerpc(C0, C1, t1), lerpc(C3, C2, t1), lerpc(C3, C2, t0) };
+            BR_UV uv = uv0;
+            int h = (int)(w_hsh((uint32_t)(phase * 31 + k * 7 + j * 13 + mat)) & 3u);
+            if (h & 1) { uv.u0 = uv0.u1; uv.u1 = uv0.u0; }
+            if (h & 2) { uv.v0 = uv0.v1; uv.v1 = uv0.v0; }
+            br_mb_quad_uv(mb[sh], q, uv, qc, &up, 0);
+        }
     }
 }
 

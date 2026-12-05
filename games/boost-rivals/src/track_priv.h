@@ -121,6 +121,7 @@ void  trk_overhead_cell(BR_MB *mb, float s_a, float cell);
 float trk_overhead_clearance(int i);
 float trk_overhead_min(void);
 int   trk_route_prefer(int k);
+int   trk_strand_race_ok(int k);                                   /* spine, or an open right-way branch; never a cross street */
 void  trk_route_prefer_clear(void);
 float trk_route_off(void);
 const WTrackDef *trk_def_of(int index);

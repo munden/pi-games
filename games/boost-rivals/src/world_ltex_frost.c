@@ -136,7 +136,12 @@ static PG_Image *t_puff(uint32_t seed, uint32_t col, float dens)
             float dx = ((float)x - 32.0f) / 32.0f, dy = ((float)y - 34.0f) / 30.0f, d = sqrtf(dx * dx + dy * dy * 1.2f);
             float n = nz(seed, x, y, 64, 64, 5), n2 = nz(seed + 1u, x * 2, y * 2, 64, 64, 3);
             float v = (1.0f - d) + 0.55f * (n - 0.5f) + 0.2f * (n2 - 0.5f);
-            if (v > 1.0f - dens) put(im, x, y, sh(mx(col, 0xFFFFFFFFu, n2 * 0.5f), 0.7f + 0.4f * n));
+            /* a soft puff: the rim dissolves through an ordered dither (the texture is alpha-tested, so a hard threshold read as a white cardboard cut-out) and
+             * the colour darkens toward the rim, so the puff has a core and a volume */
+            static const float B4[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+            float a = (v - (1.0f - dens)) / 0.5f;
+            a = a < 0 ? 0 : a > 1 ? 1 : a;
+            if (a > (B4[(y & 3) * 4 + (x & 3)] + 0.5f) / 16.0f) put(im, x, y, sh(mx(col, 0xFFFFFFFFu, n2 * 0.5f * a), 0.62f + 0.3f * a + 0.2f * n));
         }
     return im;
 }
@@ -368,10 +373,10 @@ static void lf_ground(uint32_t seed, const LFGround *g)
     speckle64(grass, seed + 11u, sh(g->grass[0], 0.6f), g->speck);
     PG_Image *forest = t_tile(64, 64, seed + 2u, g->forest[0], g->forest[1], 0.34f, 8);
     speckle64(forest, seed + 12u, sh(g->forest[0], 0.55f), g->speck * 1.4f);
-    PG_Image *rock = g->clean ? t_bands(64, 64, seed + 3u, g->rock, 4, 8, g->vein, 0.5f) : t_strata(64, 64, seed + 3u, g->rock, 4, 9, 0.30f, 1.0f, g->rock[0], 0.0f);
-    PG_Image *cut = g->clean == 2 ? t_flute(64, 64, seed + 4u, g->cut) : g->clean ? t_bands(64, 64, seed + 4u, g->cut, 4, 8, g->vein, 0.5f) : t_strata(64, 64, seed + 4u, g->cut, 4, 7, 0.36f, 1.0f, g->cut[0], 0.0f);
+    PG_Image *rock = g->clean ? t_bands(64, 64, seed + 3u, g->rock, 4, 8, g->vein, 0.16f) : t_strata(64, 64, seed + 3u, g->rock, 4, 9, 0.30f, 1.0f, g->rock[0], 0.0f);
+    PG_Image *cut = g->clean == 2 ? t_flute(64, 64, seed + 4u, g->cut) : g->clean ? t_bands(64, 64, seed + 4u, g->cut, 4, 8, g->vein, 0.16f) : t_strata(64, 64, seed + 4u, g->cut, 4, 7, 0.36f, 1.0f, g->cut[0], 0.0f);
     ground_sheet(0, grass, forest, rock, cut);
-    PG_Image *cliff = g->clean == 2 ? t_flute(64, 64, seed + 5u, g->cliff) : g->clean ? t_bands(64, 64, seed + 5u, g->cliff, 4, 8, g->vein, 0.5f) : t_strata(64, 64, seed + 5u, g->cliff, 4, 8, 0.34f, 1.0f, g->cliff[0], 0.0f);
+    PG_Image *cliff = g->clean == 2 ? t_flute(64, 64, seed + 5u, g->cliff) : g->clean ? t_bands(64, 64, seed + 5u, g->cliff, 4, 8, g->vein, 0.16f) : t_strata(64, 64, seed + 5u, g->cliff, 4, 8, 0.34f, 1.0f, g->cliff[0], 0.0f);
     PG_Image *hill = t_tile(64, 64, seed + 6u, g->hill[0], g->hill[1], 0.32f, 8);
     speckle64(hill, seed + 16u, sh(g->hill[0], 0.6f), g->speck);
     PG_Image *sand = t_tile(64, 64, seed + 7u, g->sand[0], g->sand[1], 0.22f, 8);

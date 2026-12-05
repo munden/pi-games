@@ -733,6 +733,7 @@ typedef struct BR_CarDraw {
     PG_Color tint;             /* multiplies the paint (white = none)                                              */
     const PG_M4 *matrix;       /* model matrix: origin on the road under the car, -z forward, y up.  Squash and tumble go here;
                                   every mesh is closed and shares vertices, so a non-uniform scale never opens a crack. */
+    int      signal;           /* indicator: -1 left, +1 right, 0 off (br_cars_draw_init fills it from br_traffic_signal) */
 } BR_CarDraw;
 void  br_cars_draw_init(BR_CarDraw *cd, const BR_Car *c, const PG_M4 *m);   /* fill from a car (flags, damage table, night)  */
 void  br_cars_draw_ex(const BR_CarDraw *cd);                        /* call inside BR_PH_OBJECTS                              */
@@ -1059,6 +1060,17 @@ int         br_loc_link_count(void);                               /* 10 */
 int         br_loc_link_layout(int k);                             /* layout index of link route k */
 int         br_loc_link_ends(int k, int *from_loc, int *to_loc);   /* the two locations it joins; returns 1 when both are built (the route exists) */
 int         br_track_loc(void);                                    /* registry index of the loaded location, -1 when none (legacy / dev / link) */
+
+/* ---- engine API requests (world engine fixes) ---- */
+/* the nearest point on a strand a RACE car can be on: the spine or an open branch, never a junction cross street or a closed ramp.  Same arguments and
+ * result as br_track_nearest (a hint that lies on a cross street starts a global search of the race strands). */
+float br_track_nearest_race(float x, float z, float hint_s, float *d);
+/* which fork branches a lookahead follows is a property of the QUERY: bit k of a BR_RoutePref = take the branch of strand k (BR_Branch.strand).  The
+ * _pref queries answer under that mask whatever br_track_route_prefer() last set (that call only edits the default mask of plain queries). */
+typedef unsigned BR_RoutePref;
+void         br_track_at_pref(float s, BR_RoutePref prefer, BR_TrackPoint *out);
+float        br_track_norm_pref(float s, BR_RoutePref prefer);            /* br_track_norm under the mask: the s a lookahead lands on */
+BR_RoutePref br_track_route_mask(void);                                   /* the default mask (what br_track_route_prefer built) */
 
 /* end of world pipeline additions */
 

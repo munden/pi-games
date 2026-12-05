@@ -73,23 +73,29 @@ void kf_peak(KCtx *c)
  * var: 0 strata + top, 1 second face + top, 2 ice + snow, 3 rock + top.  p0 = height.  Both ends have the same profile, so neighbours join. */
 static void qrows(KCtx *c, int role, PG_V3 a0, PG_V3 b0, PG_V3 a1, PG_V3 b1, float mul, PG_V3 hint)
 {
-    float hh = fmaxf(a1.y - a0.y, b1.y - b0.y);
-    int rows = (int)ceilf(hh / 11.0f);
+    /* texel density: about one tile (32 texels) per 4.5 m of height and one per 8 m across.  A near face (lod 0) gets as many rows as that needs; the far
+     * lods keep the old coarse rows (they are seen small).  The old 11 m rows capped at three made a 40 m face magnify the strata 2.5x, which read as
+     * giant blurred bricks beside the road. */
+    float hh = fmaxf(a1.y - a0.y, b1.y - b0.y), wid = sqrtf((b0.x - a0.x) * (b0.x - a0.x) + (b0.z - a0.z) * (b0.z - a0.z));
+    float row_h = c->lod == 0 ? (role == KRF_ROCK ? 2.4f : 4.5f) : 11.0f;       /* the rock tile has half the texels of the strata tile */
+    int rows = (int)ceilf(hh / row_h);
     if (rows < 1) rows = 1;
-    if (rows > 3) rows = 3;
+    if (rows > (c->lod == 0 ? 8 : 3)) rows = c->lod == 0 ? 8 : 3;
+    float fu = c->lod == 0 ? fminf(1.0f, fmaxf(0.5f, wid / 8.0f)) : 0.5f;
     for (int r = 0; r < rows; r++) {
         float f0 = (float)r / (float)rows, f1 = (float)(r + 1) / (float)rows;
         PG_V3 l0 = pg_v3(a0.x + (a1.x - a0.x) * f0, a0.y + (a1.y - a0.y) * f0, a0.z + (a1.z - a0.z) * f0);
         PG_V3 l1 = pg_v3(a0.x + (a1.x - a0.x) * f1, a0.y + (a1.y - a0.y) * f1, a0.z + (a1.z - a0.z) * f1);
         PG_V3 r0 = pg_v3(b0.x + (b1.x - b0.x) * f0, b0.y + (b1.y - b0.y) * f0, b0.z + (b1.z - b0.z) * f0);
         PG_V3 r1 = pg_v3(b0.x + (b1.x - b0.x) * f1, b0.y + (b1.y - b0.y) * f1, b0.z + (b1.z - b0.z) * f1);
-        kquad_crop(c, role, l0, r0, r1, l1, 0.5f, 1.0f, mul, hint, 0);     /* half the tile across: texels about as tall as wide */
+        kquad_crop(c, role, l0, r0, r1, l1, fu, 1.0f, mul, hint, 0);
     }
 }
 void kf_mass(KCtx *c)
 {
     int var = c->var;
-    int fa = var == 8 ? KR_ICE : var == 3 ? KRF_ROCK : KRF_STRATA, fb = var == 8 ? KR_ICE : var == 1 ? KRF_STRATA2 : var == 3 ? KRF_ROCK : KRF_STRATA2;
+    /* var 3 is a rock BAND between two strata tiers (it used to be rock on every tier: one grey face of 32 texels over 40 m, which read as a blurred grey block) */
+    int fa = var == 8 ? KR_ICE : var == 3 ? KRF_STRATA2 : KRF_STRATA, fb = var == 8 ? KR_ICE : (var == 1 || var == 3) ? KRF_STRATA2 : KRF_STRATA2;
     int top = var == 8 ? KR_SNOW : KRF_TOP;
     float H = SZ(c, 26.0f), L = 44.0f;
     int tiers = c->lod == 0 ? 3 : c->lod == 1 ? 2 : 1, nseg = c->lod == 0 ? 6 : c->lod == 1 ? 3 : 2;
@@ -101,7 +107,7 @@ void kf_mass(KCtx *c)
         zs[i] = -L * 0.5f + L * (float)i / (float)nseg;
         ys[0][i] = ybot;
         for (int t = 0; t < tiers; t++) {
-            float ft = (float)(t + 1) / (float)tiers, hv = end ? 0.88f : 0.8f + 0.16f * kr(c, 20 + i * 3 + t);
+            float ft = (float)(t + 1) / (float)tiers, hv = 0.84f + 0.12f * kr(c, 20 + t);          /* one height per tier: a ledge is level along its length (per-vertex heights tilted the tops into thin wedges seen edge-on) */
             float top_y = H * ft * hv + 1.5f * (float)t;
             if (t > 0 && top_y < ys[t][i] + 2.0f) top_y = ys[t][i] + 2.0f;
             ys[t + 1][i] = top_y;
@@ -113,7 +119,7 @@ void kf_mass(KCtx *c)
         for (int i = 0; i < nseg; i++) {
             PG_V3 a0 = kp(c, xs[t][i], ys[t][i], zs[i]), b0 = kp(c, xs[t][i + 1], ys[t][i + 1], zs[i + 1]);
             PG_V3 a1 = kp(c, xs[t][i], ys[t + 1][i], zs[i]), b1 = kp(c, xs[t][i + 1], ys[t + 1][i + 1], zs[i + 1]);
-            qrows(c, (t & 1) ? fb : fa, a0, b0, a1, b1, 0.86f + 0.12f * (float)t, toward);
+            qrows(c, (var == 3 && t == 1) ? KRF_ROCK : (t & 1) ? fb : fa, a0, b0, a1, b1, 0.86f + 0.12f * (float)t, toward);
             float xn0 = t + 1 < tiers ? xs[t + 1][i] : xs[t][i] + depth * 1.3f, xn1 = t + 1 < tiers ? xs[t + 1][i + 1] : xs[t][i + 1] + depth * 1.3f;
             kquad(c, top, a1, b1, kp(c, xn1, ys[t + 1][i + 1], zs[i + 1]), kp(c, xn0, ys[t + 1][i], zs[i]), 1.05f, up, 0);
         }
