@@ -27,6 +27,7 @@
 #define GATE_TICKS  120           /* hold both corners this long (2 s) to leave the game */
 #define MOUSE_FINGER   ((int64_t)-1)
 #define SCRIPT_FINGER  ((int64_t)1000000)
+#define REMOTE_FINGER  ((int64_t)2000000)
 
 static struct {
     const PG_Game *game;
@@ -483,6 +484,59 @@ static void script_apply(uint64_t tick)
         else if (e->type == EV_MOVE) touch_move(fid, nx, ny, true);
         else touch_up(fid, nx, ny, true);
     }
+}
+
+/* ============================================================== web remote */
+/* Commands from tools/pgweb.c through the pipe of pg_remote.c, in canvas pixels:
+ *   d SLOT X Y | m SLOT X Y | u SLOT      a finger (SLOT 0..9)
+ *   p IDX LX LY RX RY LT RT HELD          controller IDX (0..3) state; HELD is the PG_PAD_* bit mask in decimal
+ *   P IDX                                 that controller is gone
+ *   q                                     leave the program (same as the parent gate)
+ *   s                                     write one preview picture */
+static bool remote_on, remote_shot;
+static SDL_Texture *remote_tex;
+#define REMOTE_W 320
+#define REMOTE_H 180
+static void remote_tick(void)
+{
+    static float last[10][2];                /* a finger lifts where it last was */
+    char ln[128];
+    int guard = 0;
+    while (guard++ < 256 && pg_remote_line(ln, sizeof ln)) {
+        int a = 0; float x = 0, y = 0;
+        if ((ln[0] == 'd' || ln[0] == 'm') && sscanf(ln + 1, "%d %f %f", &a, &x, &y) == 3 && a >= 0 && a < 10) {
+            float nx = (G.dest.x + x * G.dest.w / (float)PG_W) / (float)G.out_w;
+            float ny = (G.dest.y + y * G.dest.h / (float)PG_H) / (float)G.out_h;
+            last[a][0] = nx; last[a][1] = ny;
+            if (ln[0] == 'd') touch_down(REMOTE_FINGER + a, nx, ny, false); else touch_move(REMOTE_FINGER + a, nx, ny, false);
+        } else if (ln[0] == 'u' && sscanf(ln + 1, "%d", &a) == 1 && a >= 0 && a < 10) {
+            touch_up(REMOTE_FINGER + a, last[a][0], last[a][1], false);
+        } else if (ln[0] == 'p') {
+            float v[6]; unsigned held = 0;
+            if (sscanf(ln + 1, "%d %f %f %f %f %f %f %u", &a, &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &held) == 8 && a >= 0 && a < 4) {
+                spad[a].on = true; spad[a].held = held & 0x3FFFu;
+                for (int k = 0; k < 6; k++) spad[a].ax[k] = v[k] < -1 ? -1 : v[k] > 1 ? 1 : v[k];
+            }
+        } else if (ln[0] == 'P' && sscanf(ln + 1, "%d", &a) == 1 && a >= 0 && a < 4) {
+            memset(&spad[a], 0, sizeof spad[a]);
+        } else if (ln[0] == 'q') {
+            pg_log("web remote: leaving"); G.quit = true;
+        } else if (ln[0] == 's') remote_shot = true;
+    }
+}
+
+static void remote_picture(void)
+{
+    static uint32_t px[REMOTE_W * REMOTE_H];
+    remote_shot = false;
+    if (!remote_tex) {
+        remote_tex = SDL_CreateTexture(G.ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, REMOTE_W, REMOTE_H);
+        if (!remote_tex) return;
+    }
+    SDL_SetRenderTarget(G.ren, remote_tex);
+    SDL_RenderCopy(G.ren, G.canvas, NULL, NULL);
+    if (SDL_RenderReadPixels(G.ren, NULL, SDL_PIXELFORMAT_ARGB8888, px, REMOTE_W * 4) == 0) pg_remote_frame(px, REMOTE_W, REMOTE_H);
+    SDL_SetRenderTarget(G.ren, G.canvas);
 }
 
 /* ========================================================= events and window */
@@ -1146,6 +1200,7 @@ static bool init_video(const char *title)
 static void tick_once(const PG_Game *g)
 {
     script_apply(G.tick);
+    if (remote_on) remote_tick();
     touch_tick_begin();
     pads_tick();
     gate_update();
@@ -1179,6 +1234,7 @@ static void render_frame(const PG_Game *g)
     G.frame_ms = G.frame_ms == 0 ? (float)fm : G.frame_ms * 0.9f + (float)fm * 0.1f;
     G.stat_sum += work; if (work > G.stat_max) G.stat_max = work; G.stat_n++;
 
+    if (remote_shot) remote_picture();
     if (!G.headless) {
         SDL_SetRenderTarget(G.ren, NULL);
         SDL_SetRenderDrawColor(G.ren, 0, 0, 0, 255);
@@ -1242,6 +1298,7 @@ int pg_run(const PG_Game *game, int argc, char **argv)
         G.evdev = true;
     }
     if (G.script_path) script_load(G.script_path);
+    { const char *rm = getenv("PG_REMOTE"); if (rm && atoi(rm) != 0) { remote_on = pg_remote_start(g->id); if (remote_on) pg_log("web remote channel on"); } }
 
     int rc = 0;
     SDL_SetRenderTarget(G.ren, G.canvas);
@@ -1259,6 +1316,7 @@ int pg_run(const PG_Game *game, int argc, char **argv)
     }
 
     if (G.evdev) pg_evdev_stop(NULL);
+    if (remote_on) { pg_remote_stop(); if (remote_tex) SDL_DestroyTexture(remote_tex); remote_tex = NULL; remote_on = false; }
     pg_audio_shutdown();
     pg3d_shutdown();
     pg_gfx_shutdown();

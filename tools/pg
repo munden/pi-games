@@ -12,6 +12,7 @@
 #   pg autostart on|off           start the menu automatically at boot (systemd)
 #   pg update                     pull the latest games from the repository and rebuild (also in the menu: hold UPDATE)
 #   pg gamepad                    pair a Bluetooth PS5 / Xbox controller (also in the menu's hidden buttons)
+#   pg remote on|off|status       web remote: see and touch the screen from a browser at http://<pi address>:8080
 #   pg wifi                       on-screen Wi-Fi setup (network list + keyboard); also in the menu: hold WI-FI
 #   pg menu                       on-screen touch menu: tap a game to play, parent exit returns to the menu
 #   pg run ID [game options]      run an installed game (cwd = its install directory)
@@ -303,13 +304,47 @@ game_exe() {
     elif [ -x "$a" ]; then echo "$a"; fi
 }
 
+# Web remote (tools/pgweb.c): a small web server so a browser on the same network can see and touch the screen.
+# It runs while the menu runs. On by default; "pg remote off" keeps it off. There is no login, so only use it on a
+# network you trust.
+REMOTE_PORT=${PG_REMOTE_PORT:-8080}
+remote_ip() { hostname -I 2>/dev/null | awk '{ print $1 }'; }
+remote_stop() {
+    if [ -f "$PG_HOME/pgweb.pid" ]; then kill "$(cat "$PG_HOME/pgweb.pid")" 2>/dev/null || true; rm -f "$PG_HOME/pgweb.pid"; fi
+}
+remote_start() {
+    remote_stop
+    [ -f "$PG_HOME/remote-off" ] && return 0
+    make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} tools >/dev/null 2>&1 || return 0
+    [ -x "$BUILD/tools/pgweb" ] || return 0
+    mkdir -p "$PG_HOME"
+    "$BUILD/tools/pgweb" --port "$REMOTE_PORT" >/dev/null 2>&1 &
+    echo $! > "$PG_HOME/pgweb.pid"
+    PG_REMOTE=1; export PG_REMOTE
+    ip=$(remote_ip)
+    if [ -n "$ip" ]; then PG_REMOTE_URL="http://$ip:$REMOTE_PORT"; export PG_REMOTE_URL; fi
+}
+cmd_remote() {
+    mkdir -p "$PG_HOME"
+    case ${1:-status} in
+    on)  rm -f "$PG_HOME/remote-off"; echo "web remote on: it starts with the menu (restart the menu, or reboot). Address: http://$(remote_ip):$REMOTE_PORT";;
+    off) : > "$PG_HOME/remote-off"; remote_stop; echo "web remote off";;
+    status)
+        if [ -f "$PG_HOME/remote-off" ]; then echo "web remote: off"
+        elif [ -f "$PG_HOME/pgweb.pid" ] && kill -0 "$(cat "$PG_HOME/pgweb.pid")" 2>/dev/null; then echo "web remote: running at http://$(remote_ip):$REMOTE_PORT"
+        else echo "web remote: on, not running (it runs while the menu runs). Address: http://$(remote_ip):$REMOTE_PORT"; fi;;
+    *) die "usage: pg remote on|off|status";;
+    esac
+}
+
 cmd_menu() {
     make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} apps >/dev/null || die "could not build the menu"
     menu=$BUILD/apps/menu/menu
+    remote_start
     { printf '\033[?25l' > /dev/tty; } 2>/dev/null || true      # no blinking text cursor behind or between games
     if command -v nmcli >/dev/null 2>&1 && ! have_saved_wifi; then cmd_wifi; fi      # first boot: no Wi-Fi saved yet
     list=$(mktemp)
-    trap 'rm -f "$list"' EXIT INT TERM
+    trap 'rm -f "$list"; remote_stop' EXIT INT TERM
     while :; do
         mode=installed
         if [ -s "$INSTALLED/index.tsv" ]; then
@@ -329,7 +364,7 @@ cmd_menu() {
             @wifi)  cmd_wifi; continue;;
             @setup) "$menu" --setup || true; continue;;
             @pad)   cmd_pad; continue;;
-            @update) cmd_update; rm -f "$list"; exec "$self" menu;;       # restart with the new script and menu
+            @update) cmd_update; rm -f "$list"; remote_stop; exec "$self" menu;;       # restart with the new script and menu
         esac
         if [ "$mode" = installed ]; then ( cd "$INSTALLED/$id" && "./$id" ) || true
         else exe=$(game_exe "$id"); [ -n "$exe" ] && { "$exe" || true; }; fi
@@ -349,6 +384,7 @@ case $cmd in
     run)           cmd_run "$@";;
     menu)          cmd_menu;;
     wifi)          cmd_wifi;;
+    remote)        cmd_remote "$@";;
     gamepad)       make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} apps >/dev/null; cmd_pad;;
     update)        make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} apps >/dev/null; cmd_update;;
     autostart)     cmd_autostart "$@";;
@@ -356,6 +392,6 @@ case $cmd in
     catalog)       cat_ catalog;;
     validate)      cat_ validate "$@";;
     env)           echo "repo:      $ROOT"; echo "home:      $PG_HOME"; echo "installed: $INSTALLED"; echo "build:     $BUILD";;
-    help|-h|--help) sed -n '2,23p' "$self" | sed 's/^# \{0,1\}//';;
+    help|-h|--help) sed -n '2,24p' "$self" | sed 's/^# \{0,1\}//';;
     *)             die "unknown command '$cmd' (try: pg help)";;
 esac

@@ -356,6 +356,12 @@ static void render(SDL_Renderer *r)
     if (reveal > 0) {
         const float tx[4] = { TAG_WIFI_X, TAG_SETUP_X, TAG_UPDATE_X, TAG_PAD_X };
         const char *tl[4] = { "WI-FI", "SCREEN", "UPDATE", "GAMEPAD" };
+        const char *url = getenv("PG_REMOTE_URL");            /* set by tools/pg while the web remote runs */
+        if (url && *url && strlen(url) < 60) {
+            float w = (float)pg_text_width_px(url, 3) + 150;
+            pg_rect(r, PG_W * 0.5f, TAG_Y - 62, w, 40, 0, pg_rgba(30, 36, 70, 235));
+            pg_text(r, PG_W * 0.5f - w * 0.5f + 12, TAG_Y - 72, 3, pg_rgb(150, 200, 255), "REMOTE %s", url);
+        }
         for (int k = 0; k < 4; k++) {
             pg_rect(r, tx[k], TAG_Y - 4, 150, 44, 0, pg_rgba(30, 36, 70, 235));
             pg_text(r, tx[k] - (float)pg_text_width_px(tl[k], 3) * 0.5f, TAG_Y - 14, 3, pg_rgb(235, 240, 255), "%s", tl[k]);

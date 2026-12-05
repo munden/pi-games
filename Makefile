@@ -68,7 +68,10 @@ $(BUILD)/sdk/%.o: sdk/%.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
 # ---------------------------------------------------------------- tools and tests
-tools: $(BUILD)/tools/pgcat
+tools: $(BUILD)/tools/pgcat $(BUILD)/tools/pgweb
+$(BUILD)/tools/pgweb: tools/pgweb.c
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 $(OPT) $(WARN) $(SANFLAGS) $< -o $@ $(LDFLAGS)
 $(BUILD)/tools/pgcat: tools/pgcat.c
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu11 $(OPT) $(WARN) $(SANFLAGS) -MMD -MP -Isdk $< -o $@ $(LDFLAGS)

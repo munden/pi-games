@@ -18,5 +18,10 @@ void pg_evdev_start(void);
 void pg_evdev_poll(PG_InjectFn inject);
 void pg_evdev_stop(PG_InjectFn inject);
 int  pg_evdev_count(void);
+/* web remote channel (pg_remote.c), only with $PG_REMOTE=1 */
+bool pg_remote_start(const char *id);
+bool pg_remote_line(char *out, size_t cap);
+void pg_remote_frame(const uint32_t *argb, int w, int h);
+void pg_remote_stop(void);
 const uint8_t *pg_font5x7_unused_(void);          /* 5 column bytes, bit0 = top row; NULL if unprintable */
 #endif
