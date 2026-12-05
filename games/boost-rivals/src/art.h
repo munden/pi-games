@@ -18,14 +18,17 @@ typedef struct {
     int w, h;                         /* sheet size in pixels */
     ARect side[2];                    /* left, right flank (viewed from outside, nose at the left on the left flank) */
     ARect top, front, rear;           /* planform (nose at the top), front view, rear view                          */
-    ARect rim, tread, dark, floor;    /* 1:1 tiles: wheel face, tyre tread, dark interior, underbody                 */
+    ARect rim, tread, dark, floor;    /* 1:1 tiles: wheel face, tyre tread, dark interior (exposed structure), underbody */
     ARect swatch;                     /* a flat patch of the body colour (spoilers, mirrors, trim)                   */
+    ARect chrome;                     /* a silver / dark-chrome gradient (exhaust tips, bars, hoops)                 */
 } ALayout;
-extern const ALayout ART_LAY_CAR;     /* 128x64 */
-extern const ALayout ART_LAY_SMALL;   /* 96x48  */
+extern const ALayout ART_LAY_CAR;     /* 126x88: race cars (rear 64x36 is the most important island)  */
+extern const ALayout ART_LAY_SMALL;   /* 96x64: small traffic (cars, vans, pickup)                    */
+extern const ALayout ART_LAY_BIG;     /* 128x64: coach and trucks (long flanks); damage uses the SMALL overlay */
 
 /* ---------------------------------------------------------------- vehicle description */
-#define ART_MAXSEC 10
+#define ART_MAXSEC 12
+#define ART_NR 9                      /* ring points: sill L, flank L, belt L, roof edge L, roof centre, roof edge R, belt R, flank R, sill R */
 #define ART_MAXAXLE 5
 typedef struct { float z, ws, ys, wf, yf, wb, yb, wr, yr; int hard; } ASec;   /* z, then (half width, height) of sill, flank, belt, roof edge */
 
@@ -68,6 +71,20 @@ typedef struct {
     int   crisp;                       /* 1 = hard edges at the roof edge (boxy vehicles) */
     int   mirrors;                     /* 1 = door mirrors */
     float glass_end;                   /* z where the side glass ends (0 = default: just behind the roof) */
+    /* ---- v2 additions (zero = default) */
+    int   tl_style;                    /* tail lamp design: 0 bars, 1 round pair, 2 full-width strip, 3 wrap L, 4 vertical slabs, 5 triple rounds */
+    int   hl_style;                    /* head lamp design: 0 wedge, 1 round pair, 2 slim strip, 3 quad */
+    float crown;                       /* roof / bonnet / boot crown in metres (0 = 0.035) */
+    float plate_y;                     /* number plate centre height (0 = default) */
+    int   exh_style;                   /* 0 round pair, 1 oval pair, 2 fat round pair */
+    float exh_r;                       /* exhaust tip radius (0 = 0.045) */
+    int   grille;                      /* front grille: 0 mesh, 1 slats, 2 big mouth, 3 slim bar */
+    int   rear_glass;                  /* 0 = painted (cars); 1 = none (vans, trucks: painted rear doors) */
+    float tail_dark;                   /* height of the dark rear valance above the bottom edge (0 = default) */
+    int   hoops;                       /* 1 = roll hoops and a dark cockpit instead of a roof (roadster) */
+    int   fenders;                     /* 1 = wide shoulder flares */
+    int   wing_sec;                    /* section the spoiler / wing stands on (0 = the tail section) */
+    int   hmsl;                        /* 1 = high-mounted brake lamp at the top of the rear glass */
 } VDef;
 
 typedef struct {
@@ -79,13 +96,20 @@ typedef struct {
     PG_Mesh *wheel[2];                 /* left, right (outer face first)                   */
     PG_Mesh *lod1;                     /* cheap body                                       */
     PG_Mesh *wheel1[2];                /* cheap wheels                                      */
+    struct ATexel *bake[5];            /* surface point behind every texel of every island (painters; freed with the mesh) */
     int      tris_full, tris_wheel, tris_lod1, tris_wheel1, tris_total, tris_total1;
     float    zmin, zmax, hs, wm, hf;   /* projection ranges used for UVs (also by the painter) */
 } VMesh;
 
+typedef struct ATexel { float x, y, z; int8_t strip, quad; uint8_t ok, pad; } ATexel;
+
 /* art_veh.c */
 void  art_veh_build(const VDef *d, VMesh *out);
 void  art_veh_free(VMesh *m);
+void  art_veh_bake(const VDef *d, VMesh *m);          /* fills m->bake[] (art_bake.c) */
+ARect art_rect(const ALayout *L, int kind);            /* kind: 0 side L, 1 side R, 2 top, 3 front, 4 rear */
+int   art_ring_pt(const ASec *s, int i, float crown, float *x, float *y);
+float art_crown(const VDef *d, const ASec *s);
 ASec art_prof(const VDef *d, float z);
 PG_Image *art_veh_paint(const VDef *d, const VMesh *m, int variant);
 PG_Image *art_veh_damage_overlay(const ALayout *lay);
