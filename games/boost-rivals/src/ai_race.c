@@ -81,13 +81,13 @@ int ai_race_pick_character(int slot)
 float ai_race_slot(int ch)
 {
     const AiCharacter *k = ai_character(ch);
-    return 0.9f + 4.4f * (1.0f - k->pace) + 0.6f * (1.0f - k->cons);
+    return 0.25f + 0.9f * (1.0f - k->pace) + 0.25f * (1.0f - k->cons);
 }
 
 /* ---------------------------------------------------------------- pace of the pack */
-#define EASE_FROM   1.2f      /* s ahead of the player at which a rival starts to ease                          */
-#define EASE_SPAN   3.0f      /* s over which the full easing is reached                                        */
-#define RB_DOWN     0.30f     /* share of its pace a rival far ahead gives up (GUESS, the reference only gives the result) */
+#define EASE_FROM   0.55f      /* s ahead of the player at which a rival starts to ease                          */
+#define EASE_SPAN   1.6f      /* s over which the full easing is reached                                        */
+#define RB_DOWN     0.40f     /* share of its pace a rival far ahead gives up (GUESS, the reference only gives the result) */
 #define RB_UP       0.15f     /* share of extra pace for a rival far behind: the catch-up factor limit          */
 #define RB_HARD     6.5f      /* s ahead: held under the player's speed x 0.88                                  */
 
@@ -104,20 +104,24 @@ float ai_race_pace_mul(const BR_Car *c, AiDriver *d, float *vcap_out, int *catch
     float ease_from = EASE_FROM + 0.8f * dd, down = RB_DOWN * (1.0f - 0.25f * dd);
     float slot = d->slot;
     if (g_mode == BR_AIMODE_DUEL) { ease_from = 1.0f; slot = 0.9f; down = 0.22f; }
-    else if (g_mode == BR_AIMODE_RAMPAGE) { ease_from = 1.2f; slot = 0.6f + 0.35f * (float)(c->index % 4); down = 0.22f; }
+    else if (g_mode == BR_AIMODE_RAMPAGE) { ease_from = 0.5f; slot = 0.15f + 0.2f * (float)(c->index % 4); down = 0.22f; }
     if (br_race_count() <= 1) { *catching = 0; *vcap_out = vcap; return 1.0f; }
 
+    d->far_behind = 0;
+    if (g_mode == BR_AIMODE_DUEL) pm *= 1.055f;          /* the duel rival is a match for an average player */
     if (lead > 0.0f) {
         float e = ai_clampf((lead - ease_from) / EASE_SPAN, 0.0f, 1.0f);
-        if (p_down) e = fmaxf(e, ai_clampf((lead - 0.6f) / 3.0f, 0.0f, 1.0f) * 0.8f);
+        if (p_down) e = fmaxf(e, ai_clampf((lead - 0.25f) / 1.0f, 0.0f, 1.0f));
         pm *= 1.0f - down * e;
-        if (lead > (g_mode == BR_AIMODE_RAMPAGE ? 0.9f : RB_HARD)) vcap = fminf(vcap, fmaxf(10.0f, fabsf(P->speed) * 0.88f));
+        if (lead > 3.0f) vcap = fminf(vcap, fmaxf(10.0f, fabsf(P->speed) * 0.6f));          /* far ahead: wait for the player */
+        if (lead > (g_mode == BR_AIMODE_RAMPAGE ? 0.8f : g_mode == BR_AIMODE_DUEL ? 2.0f : 1.0f)) vcap = fminf(vcap, fmaxf(10.0f, fabsf(P->speed) * (p_down ? 0.40f : 0.92f)));
     } else if (!p_down) {
         float over = -lead - slot;
-        float span = g_mode == BR_AIMODE_DUEL ? 2.0f : 3.5f;
+        float span = g_mode == BR_AIMODE_DUEL ? 2.0f : 1.2f;
         float up = ai_clampf(over / span, 0.0f, 1.0f);
         float up_max = RB_UP * (g_mode == BR_AIMODE_DUEL ? 1.3f : 1.0f);
         pm *= 1.0f + up_max * up;
+        d->far_behind = g_mode != BR_AIMODE_HOTLAP && d->is_rival && -lead > slot + 1.0f;
         catch_up = up > 0.15f;
     }
     /* elimination: the one in last place near the lap line fights for its life */
@@ -143,15 +147,18 @@ float ai_race_pace_mul(const BR_Car *c, AiDriver *d, float *vcap_out, int *catch
 
 int ai_race_rampage_respawn(BR_Car *c, float *s, float *d, float *speed)
 {
-    if (g_mode != BR_AIMODE_RAMPAGE || c->role != BR_ROLE_RIVAL) return 0;
+    if (g_mode == BR_AIMODE_HOTLAP || c->role != BR_ROLE_RIVAL) return 0;
     const BR_Car *P = br_player();
-    float ahead = pg_rand_range(45.0f, 80.0f);
+    float ahead;
+    float vp = fmaxf(fabsf(P->speed), 30.0f);
+    if (g_mode == BR_AIMODE_RAMPAGE) ahead = pg_rand_range(45.0f, 80.0f);
+    else ahead = -pg_rand_range(1.0f, 2.3f) * vp;                    /* a wrecked rival rejoins 1 to 2.3 s behind the player, out of its view, ghosted, at pack speed */
     AiRoad rd; *s = br_track_wrap(P->s + ahead); ai_road_at(*s, &rd);
     int lane = -1; int pick = pg_rand_int(0, 7);
     for (int k = 0; k < rd.n; k++) { int i = (pick + k) % rd.n; if (rd.dir[i] > 0) { lane = i; break; } }
     if (lane < 0) return 0;
     *d = rd.d[lane];
-    *speed = fmaxf(20.0f, 0.55f * fabsf(P->speed));
+    *speed = g_mode == BR_AIMODE_RAMPAGE ? fmaxf(20.0f, 0.55f * fabsf(P->speed)) : fmaxf(20.0f, 0.95f * fabsf(P->speed));
     return 1;
 }
 
@@ -182,7 +189,7 @@ void ai_race_intents(BR_Car *c, AiDriver *d, const AiObj *ob, int n, float dt)
     AiExtent x; ai_extent(c->s + 12.0f, c->half_wid, &x);
     d->intent_t -= dt;
     d->defend_cool -= dt; d->shove_cool -= dt; d->follow_cool -= dt;
-    if (d->intent_t <= 0 && d->intent != AI_I_DRIVE && d->intent != AI_I_RECOVER) end_intent(d);
+    if (d->intent_t <= 0 && d->intent != AI_I_DRIVE && d->intent != AI_I_RECOVER) { if (!d->is_rival && d->intent == AI_I_SHOVE && getenv("BR_AIS_SHOVES")) pg_log("AISEND timeout"); end_intent(d); }
 
     /* ---- the start: a rolling grid.  Hold the lane for the first 2.5 s (the player is on the grid too) */
     if (d->is_rival && clock < 2.5f) { end_intent(d); d->has_d_want = 1; d->d_want = d->d_start; return; }
@@ -197,7 +204,7 @@ void ai_race_intents(BR_Car *c, AiDriver *d, const AiObj *ob, int n, float dt)
 
     /* ---- an intent in progress: keep it up to date, or end it */
     if (d->intent == AI_I_SHOVE || d->intent == AI_I_REVENGE) {
-        if (!tg || !is_racer_obj(tg) || tg->s > 75.0f || tg->s < -12.0f || fabsf(tg->d - c->d) > 9.0f) { end_intent(d); d->shove_cool = 2.0f; }
+        if (!tg || !is_racer_obj(tg) || tg->s > 100.0f || tg->s < -12.0f || fabsf(tg->d - c->d) > 9.0f) { if (!d->is_rival && getenv("BR_AIS_SHOVES")) pg_log("AISEND lost tg=%d s=%.0f dlat=%.1f t_left=%.1f", tg ? tg->idx : -1, tg ? tg->s : 0.0f, tg ? fabsf(tg->d - c->d) : 0.0f, d->intent_t); end_intent(d); d->shove_cool = 2.0f; }
         else {
             float hw = c->half_wid + tg->hw;
             { int nd; squeeze(tg, ob, n, &x, &nd); if (nd != d->push_dir && tg->s > 2.0f) d->push_dir = nd; }
@@ -238,14 +245,14 @@ void ai_race_intents(BR_Car *c, AiDriver *d, const AiObj *ob, int n, float dt)
             float g = o->idx < BR_MAX_RACERS ? d->grudge[o->idx] : 0.0f;
             /* revenge */
             if (g > 0.45f && d->shove_cool <= 0 && o->s > -8.0f && o->s < 38.0f && dlat < 7.0f) {
-                float w = d->grudge_k * g * 1.4f * dt * 4.0f;
+                float w = d->grudge_k * g * 1.4f * dt * (o->kind == AI_K_PLAYER ? 4.0f : 1.2f);
                 if (w > best_w && pg_randf() < w) { int dir; squeeze(o, ob, n, &x, &dir); best_w = w; best_k = k; best_kind = 2; best_dir = dir; }
             }
             /* opportunistic shove */
             if (d->shove_cool <= 0 && ag > 0.03f && o->s > -6.0f && o->s < 30.0f && dlat < 6.5f) {
                 int dir; float sc = squeeze(o, ob, n, &x, &dir);
                 float rate = ag * (0.035f + 0.55f * sc);
-                if (o->kind == AI_K_PLAYER) rate *= 1.3f;
+                if (o->kind == AI_K_PLAYER) rate *= 0.8f + 0.6f * g_diff; else rate *= 0.3f;     /* rivals mostly leave each other alone: the player is the target */
                 if (g_mode == BR_AIMODE_RAMPAGE) rate *= o->kind == AI_K_PLAYER ? 2.2f : 1.4f;
                 if (d->urgency > 0.3f && o->s > 2.0f) rate *= 1.0f + 3.0f * d->urgency;
                 float w = rate * dt;
@@ -258,7 +265,7 @@ void ai_race_intents(BR_Car *c, AiDriver *d, const AiObj *ob, int n, float dt)
             }
         } else {
             /* the autopilot: hunt a rival ahead or alongside (not at the start) */
-            if (clock > 8.0f && d->shove_cool <= 0 && o->s > -5.0f && o->s < 70.0f && dlat < 9.0f) {
+            if (clock > 8.0f && d->shove_cool <= 0 && o->s > -5.0f && o->s < 55.0f && dlat < 9.0f) {
                 int dir; float sc = squeeze(o, ob, n, &x, &dir);
                 float rate = d->skill_aggr * (1.5f + 2.0f * sc);
                 if (hunting) rate = d->skill_aggr * (3.0f + 2.0f * sc);
@@ -278,8 +285,9 @@ void ai_race_intents(BR_Car *c, AiDriver *d, const AiObj *ob, int n, float dt)
     switch (best_kind) {
     case 1: case 2:
         if (!d->is_rival && getenv("BR_AIS_SHOVES")) pg_log("AISSHOVE t=%.0f tgt=%d s=%.1f d=%.1f me_d=%.1f dir=%d", br_race_clock(), o->idx, o->s, o->d, c->d, best_dir);
-        d->intent = best_kind == 2 ? AI_I_REVENGE : AI_I_SHOVE; d->intent_t = pg_rand_range(3.6f, 5.0f); d->push_dir = best_dir;
-        d->shove_cool = d->is_rival ? 6.0f : 1.2f; if (best_kind == 2) d->grudge[o->idx] *= 0.5f;
+        d->intent = best_kind == 2 ? AI_I_REVENGE : AI_I_SHOVE; d->intent_t = d->is_rival ? pg_rand_range(3.6f, 5.0f) : pg_rand_range(5.5f, 7.5f); d->push_dir = best_dir;
+        br_ai_funnel_attempt(0);
+        d->shove_cool = d->is_rival ? 6.0f : ai_clampf(5.0f - 4.5f * d->skill_aggr, 0.4f, 5.0f); if (best_kind == 2) d->grudge[o->idx] *= 0.5f;
         break;
     case 3: d->intent = AI_I_DEFEND; d->intent_t = pg_rand_range(1.4f, 2.2f); d->defend_cool = 3.5f; break;
     case 4: d->intent = AI_I_FOLLOW; d->intent_t = pg_rand_range(4.0f, 7.0f); d->follow_cool = 4.0f; break;

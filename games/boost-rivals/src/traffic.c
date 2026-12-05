@@ -34,7 +34,7 @@
 #define LC_SIGNAL      1.0f
 #define LC_MOVE        2.2f
 #define LC_COOL        10.0f
-#define PARK_JAM_T     30.0f      /* s a parked wreck may block a standing player before it is cleared (deadlock breaker) */
+#define PARK_JAM_T     8.0f       /* s a parked wreck may block a standing player before it is cleared (deadlock breaker) */
 #define PARK_MAX       6          /* parked wrecks kept: beyond this the oldest one far ahead goes first */
 #define WRECK_HOLD     40.0f      /* a wreck nobody retired */
 
@@ -94,6 +94,14 @@ int br_traffic_unfair_count(void) { return unfair_n; }
 float br_traffic_unfair(void) { return (float)unfair_n; }
 int br_traffic_in_view_events(void) { return inview_n; }
 int br_traffic_pileups(void) { return pileups; }
+/* a racer is stuck against a parked wreck: remove the parked wrecks within r metres of it (never a stall) */
+int br_traffic_free_parked_near(const BR_Car *c, float r)
+{
+    int n = 0;
+    BR_Car *cs = br_cars();
+    for (int i = 8; i < BR_MAX_CARS; i++) if (parked[i] && cs[i].role == BR_ROLE_TRAFFIC && fabsf(br_track_delta(c->s, cs[i].s)) < r) { parked[i] = 0; cs[i].flags &= ~(uint32_t)BR_CF_WRECKED; br_car_free(i); n++; }
+    return n;
+}
 int br_traffic_signal(int car)
 {
     if (car < 0 || car >= BR_MAX_CARS) return 0;

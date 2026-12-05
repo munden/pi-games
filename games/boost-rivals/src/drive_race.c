@@ -143,12 +143,16 @@ static int spot_free(const BR_Car *self, float s, float d)
     return 1;
 }
 
+static float respawn_advance;                                                  /* a stuck racer is put back this many metres further on */
+void br_drive_respawn(BR_Car *c, float speed);
+void br_drive_respawn_ahead(BR_Car *c, float speed, float ahead) { respawn_advance = ahead; br_drive_respawn(c, speed); respawn_advance = 0.0f; }
 void br_drive_respawn(BR_Car *c, float speed)
 {
     int i = c->index;
     float d;
     float s = br_track_nearest(c->pos.x, c->pos.z, -1.0f, &d);
     if (fabsf(d) > br_track_wall(s) + 0.5f) s += 40.0f;                         /* left the road: come back a little further on */
+    s += respawn_advance;
     float old_total = c->s_total, old_s = c->s;
     float use_d = 0, use_s = s;
     int found = 0;

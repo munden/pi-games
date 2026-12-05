@@ -149,7 +149,7 @@ static void ap_setup(const BR_Car *c)
     static const float NOT[3]  = { 95.0f, 150.0f, 230.0f };       /* how far it notices things (m) */
     static const float LAP[3]  = { 0.050f, 0.015f, 0.004f };      /* inattention per s */
     static const float MIS[3]  = { 0.030f, 0.009f, 0.002f };      /* mistakes per s */
-    static const float AGG[3]  = { 0.15f, 0.70f, 1.00f };         /* appetite for takedowns */
+    static const float AGG[3]  = { 0.05f, 0.70f, 1.00f };         /* appetite for takedowns */
     static const float BST[3]  = { 0.10f, 0.55f, 0.90f };
     static const float DRF[3]  = { 0.0f, 0.55f, 0.90f };
     static const float RSK[3]  = { 0.20f, 0.45f, 0.65f };

@@ -167,7 +167,9 @@ void ai_drive(BR_Car *c, AiDriver *d, BR_Controls *o, float dt)
     o->steer = br_line_steer(c, d->d_cmd, NULL);
     {   /* shoved sideways: the car slides on, the driver has lost the steering for a moment */
         float st = br_contact_side_push_t(c->index);
-        if (st < 1.0f && fabsf(c->speed) > 15.0f) o->steer *= st * st;
+        if (st < 0.5f && fabsf(c->speed) > 15.0f) o->steer *= (st / 0.5f) * (st / 0.5f);
+        float oc = br_contact_ooc(c->index);                         /* out of control: no steering, regained over the last part of the state */
+        if (oc > 0.0f) { float auth = oc > 0.4f ? 0.0f : 1.0f - oc / 0.4f; o->steer *= auth * auth; o->throttle *= 0.7f; }
     }
 
     /* ---- speed */
@@ -202,7 +204,8 @@ void ai_drive(BR_Car *c, AiDriver *d, BR_Controls *o, float dt)
         int want = 0;
         if (!(c->flags & (BR_CF_AIRBORNE | BR_CF_DRIFTING)) && !d->no_boost) {
             float thr = 0.62f - 0.36f * d->boost_k;
-            if (d->force_boost && c->boost > 0.02f && gentle) want = 1;
+            if (d->far_behind && free_road && !limited) { want = 1; if (c->boost < 0.3f) c->boost = 0.3f; }     /* a rival well behind the pack boosts as long as it needs (never past the class cap) */
+            else if (d->force_boost && c->boost > 0.02f && gentle) want = 1;
             else if (boosting) want = c->boost > 0.01f && free_road && (straight || (gentle && (d->catching || attack)));
             else if (free_road && straight && frac > thr) want = 1;
             else if (free_road && gentle && frac > 0.97f) want = 1;

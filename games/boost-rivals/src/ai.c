@@ -13,7 +13,7 @@
 
 int br_drive_standin(int car);
 
-#define STUCK_S        3.0f
+#define STUCK_S        2.2f
 
 static AiDriver drv[BR_MAX_RACERS];
 static float g_aggr = 0.6f, g_skill = 1.0f;
@@ -163,8 +163,20 @@ static void think_one(BR_Car *c, AiDriver *d, float dt)
     c->ctl = o;
 
     /* never stuck */
-    if (fabsf(c->speed) < 4.0f && clock > 5.0f) { d->stuck_t += dt; if (d->stuck_t > STUCK_S) { d->stuck_t = 0; br_drive_respawn(c, 15.0f); } }
+    if (fabsf(c->speed) < 4.0f && clock > 5.0f) { d->stuck_t += dt; if (d->stuck_t > 1.2f && d->stuck_t < 1.2f + dt * 1.5f) br_traffic_free_parked_near(c, 14.0f); if (d->stuck_t > STUCK_S) { d->stuck_t = 0; br_drive_respawn_ahead(c, 22.0f, 30.0f); } }
     else d->stuck_t = 0;
+
+    /* a straggler: more than 5.5 s behind the player for a few seconds (far out of its view) rejoins 1 to 2.3 s behind it, ghosted, at pack speed */
+    {
+        static float strag_t[BR_MAX_CARS];
+        int i = c->index;
+        float lead = br_ai_gap_to_player(i);
+        if (clock > 15.0f && lead < (mode == BR_AIMODE_RAMPAGE ? -2.5f : -4.0f) && !(br_player()->flags & BR_CF_WRECKED) && !(c->flags & (BR_CF_WRECKED | BR_CF_GHOST))) {
+            strag_t[i] += dt;
+            if (strag_t[i] > 2.0f) { strag_t[i] = -10.0f; br_drive_respawn(c, 0.95f * fabsf(br_player()->speed)); }
+        } else if (strag_t[i] < 0.0f) strag_t[i] = fminf(0.0f, strag_t[i] + dt);
+        else strag_t[i] = 0.0f;
+    }
 }
 
 static Uint64 prof_ticks; static long prof_n;

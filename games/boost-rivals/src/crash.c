@@ -624,6 +624,7 @@ static void wreck_sync(Wreck *w, BR_Car *c)
     c->pos = origin; c->yaw = y; c->pitch = p; c->roll = r; c->heading = y;
     PG_V3 f = pg_v3(sinf(y), 0, -cosf(y));
     c->speed = b->v.x * f.x + b->v.z * f.z; c->vy = b->v.y;
+    if (c->hd) { float cap = c->hd->top_speed * c->hd->boost_speed; if (c->speed > cap) c->speed = cap; else if (c->speed < -cap) c->speed = -cap; }
     c->s = b->s; c->d = b->d; c->yaw_rate = -b->w.y;
     c->susp = 3.0f * (0.45f * w->crush[4] + 0.20f * w->level);               /* vertical squash through br_car_matrix until cars.c asks br_crash_matrix */
     c->air_time = (b->air_t > 0.05f) ? b->air_t : 0.0f;

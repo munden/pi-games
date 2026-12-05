@@ -547,7 +547,8 @@ typedef struct {
 int  br_wreck_last(BR_WreckInfo *out);                     /* the latest wreck registered, 0 before the first                        */
 void br_drive_wreck(int victim, int culprit, int reason, float rel_speed);   /* register a wreck (idempotent per victim until respawn)  */
 void br_drive_wreck_steered(int wreck_car, int rival);     /* T4: a wreck (the player's) touched a rival: wrecks the rival for it and cancels its crash penalty */
-void br_drive_respawn(BR_Car *c, float speed);             /* put a wrecked car back on the road near where it is, rolling at `speed` m/s, with 2 s of ghost */
+void br_drive_respawn_ahead(BR_Car *c, float speed, float ahead);   /* the same, `ahead` metres further along the road (a stuck racer) */
+void br_drive_respawn(BR_Car *c, float speed);            /* put a wrecked car back on the road near where it is, rolling at `speed` m/s, with 2 s of ghost */
 int  br_drive_is_down(int car);                            /* 1 while the car is wrecked (flag or T3 stand-in)                        */
 int  br_wreck_value(int n);                                /* escalating value of the n-th wreck (1-based): 150, 250, 350 ... max 1500 */
 
@@ -994,12 +995,19 @@ const char *br_ai_character_name(int idx);       /* the eight characters, idx 0.
 enum { BR_AIINT_DRIVE, BR_AIINT_FOLLOW, BR_AIINT_PASS, BR_AIINT_DEFEND, BR_AIINT_SHOVE, BR_AIINT_REVENGE, BR_AIINT_RECOVER, BR_AIINT_WRONG, BR_AIINT_COUNT };
 int   br_ai_intent(int car);                     /* what a rival is doing now (BR_AIINT_*): the HUD may tag SHOVE / REVENGE, audio may react */
 int   br_traffic_signal(int car);                /* a traffic car about to change lane: -1 left, +1 right, 0 none (cars.c: indicator) */
+int   br_traffic_free_parked_near(const BR_Car *c, float r);   /* frees parked wrecks near a stuck racer */
 int   br_traffic_pileups(void);                  /* traffic cars wrecked by a wreck in their lane so far (stats) */
 /* the dev autopilot's skill: 0 novice, 1 average, 2 expert (BR_AUTO_SKILL, default 1) */
 void  br_auto_set_skill(int level);
 int   br_auto_skill(void);
 void  br_ai_stats_run(void);                     /* BR_AISTATS=1: the headless measurement batch (auto.c init calls it) */
-float br_contact_side_push_t(int car);           /* seconds since the car was shoved sideways by another racer (9 = long ago) */
+/* the takedown funnel (dev stats): how far attacks get */
+typedef struct { int attempts, alongside, hard, rear, ooc, ooc_wreck, pins, pin_wreck, spun; } BR_ContactFunnel;
+float br_contact_ooc(int car);                   /* 0 in control; else the share of the out-of-control time still to run (the AI steers by 1 - this) */
+const BR_ContactFunnel *br_contact_funnel(void);
+void  br_contact_funnel_reset(void);
+void  br_ai_funnel_attempt(int alongside);       /* ai_race.c: a shove intent began / its target was reached alongside */
+float br_contact_side_push_t(int car);          /* seconds since the car was shoved sideways by another racer (9 = long ago) */
 /* end of AI additions */
 
 #endif /* BR_H */
