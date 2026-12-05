@@ -96,6 +96,62 @@ cutaway), `crash_body.c` (small rigid-body engine for tumbling wrecks), `debris.
   `traffic` and `oncoming` spawn the dummy at `BR_CRASH_AT` and the impact follows 40 to 90 ticks later.
 - Not verified: anything on a real controller or on the Pi (frame time, rumble feel, audio levels).
 
+## Integration
+
+How the modules are wired together (the integration pass).  Everything below is in `games/boost-rivals/src/`.
+
+**One wreck path.**  T3 decides and books, T4 only shows it, T3 hands the car back.
+`drive_contact.c` (wall, traffic, car, wreck contacts) and landings (`crash.c`, `consider_landing`) call `br_drive_wreck(victim, culprit, reason, speed)`.
+That one call applies the crash penalty (or, for a steered wreck, cancels it first and then pays the reward), pays points, raises `EV_TAKEDOWN`
+and raises `EV_WRECK` exactly once per victim (idempotent until the respawn, ghosts are refused).  `crash.c` consumes `EV_WRECK`
+(`consume_wreck_event`), sets `BR_CF_WRECKED`, builds the tumbling body (player: 5.0 s sequence with slow motion, cameras and steer-the-wreck;
+rival: 2.4 s cutaway when the player is credited; otherwise it just tumbles for at most 10 s) and finally calls `br_drive_respawn()` (T3: ghost,
+AI reset, lap bookkeeping) after T2's `br_track_respawn()` picked the spot (hook `respawn_pose`).  Respawn is a rolling 24 m/s (about 86 km/h).
+`crash.c` never touches the boost bar.  Traffic wrecks are T4-only (no `EV_WRECK`, no stats).  `br_crash_report_contact()` is called by T3 for
+every contact; `br_drive_wreck_steered()` is used when the player's tumbling wreck touches a rival.  A wrecked car keeps its speed on the
+frame it wrecks (the contact response is skipped for it) and is skipped by contact and AI code.  The cutaway drives the player through
+`br_crash_autopilot()` called from `br_car_update()` (the snapshot replay is gone) and stops the race clock (`br_crash_clock_paused()`: race
+time, `R.clock`, the player's lap time).
+
+**Safety.**  `br_car_finite()` / `br_car_recover()` (`car.c`): a car with a non-finite state is re-placed on the road at its last good place
+(logged once) before it can reach a track query; controls are sanitised; `br_track_nearest/wrap/delta` accept NaN.  Root cause of the NaN seen
+earlier: `br_line_steer` divided by `drift_dir == 0` when the DRIFTING flag was set without a direction.
+
+**Art.**  `cars.c` draws a wreck with `br_crash_matrix()`, hides panels with `br_crash_part_mask()`, darkens with `br_crash_damage()`
+(set every tick through `br_cars_set_damage`), draws the respawn ghost with `br_crash_ghost_alpha()` (rivals: a steady 0.55) and puts the
+blob shadow of a tumbling wreck on `br_crash_ground_y()`.  `debris.c` flies the real panels of the car (`br_cars_panel(model, paint, part)`),
+sized from their meshes.  `fx.c` takes `br_camera_edge_blur/streaks/whip` into its blur target; crash impacts use `br_fx_impact`, `br_fx_scrape`,
+`br_fx_smoke_dark`.
+
+**World.**  `main.c: br_race_start()` runs at start (T7's flow should call it again after `br_track_load()`): traffic density and the rolling
+start speed from `br_track_rules`, laps = about 225 s / `lap_estimate` (2 on today's tracks, a race of 3.5 to 4 minutes), night level per track
+(`br_cars_set_night`: coast-b and city-a are night, the others dusk), `br_race_setup()` using `br_track_grid` (player in slot 3, the 4th of 6,
+80 km/h), all rivals in the player's class, `br_audio_set_class` for every racer, the region's music, `br_camera_snap`.  Traffic spawns only
+where `br_track_traffic_ok`; wrecked traffic is left to `crash.c` and freed after 12 s.  Lights: cars draw their own head and tail lamps from the
+night level; `br_world_lights` has no consumer in fx (the scenery already draws its lamp sprites), so nothing reads it yet.
+
+**Audio.**  `br_audio_crashcam(1/0)` and `br_audio_slowmo` from the player sequence, `br_audio_rivalcam(1/0)` from the cutaway,
+`br_audio_impact` for the tumbling body's later impacts (the first one is part of the wreck sample, started by `EV_WRECK`), `br_audio_debris` when a
+later hit sheds parts.  The respawn sting comes from `audio.c` when the WRECKED flag drops (never called twice).  The automatic rival ducking now
+only happens for a wreck the player caused.  `BR_AUDIOLOG=1` logs every audio marker (one line per call), `BR_EVLOG=1` the wreck events with the bar.
+
+**HUD and main.**  `hud.c` draws the painted four-cell boost bar (cells above the current capacity shaded), the position plate, lap and lap time,
+and draws nothing while `br_crash_hud_hidden()`.  The crash overlay is drawn last (`main.c`).  `br_sim_tick()` is one whole tick of every module but
+flow/auto, so `BR_SIMX=n` now also runs camera, fx, audio, music and HUD (long headless races under the sanitizers).
+New dev switches: `BR_PMODEL=0..7` / `BR_PPAINT` (player's car), `BR_REPRO=1` (with `BR_CRASH=land`: the old NaN repro), `BR_EVLOG`, `BR_AUDIOLOG`.
+Dev dummies (`crash_dev.c`) carry `ai_i[7] = BR_DEV_DUMMY` so that drivers, the AI and the traffic code ignore them.
+
+**Changed numbers.**  A clean landing is not a wreck any more (`land_impact_any` 13 -> 22 m/s: the jumps land at about 15 m/s, every racer wrecked there);
+a sloppy landing from 6 m/s still is.
+
+**Open for T7 (flow, HUD, save).**  Menus, event modes, results, the final HUD (this one is the minimum), the finish sequence (the autopilot
+player keeps driving after the finish), calling `br_race_start()` after a track change, per-event laps / rivals / class / start place, saving.
+`br_world_lights` is available for headlight and lens effects.
+
+**Open for T8 (balance).**  Rivals wreck on traffic a lot (7 to 22 traffic wrecks per 2-lap race, city layouts worst; `TRAFFIC_WRECK_V` 9 m/s and the
+AI's gap keeping), the autopilot player crashes 1 to 11 times per race, shove-wrecks pay the 1000-point steered value often, the respawn speed
+(24 m/s) and ghost time, the boost reward after a cutaway, the lap estimate used for the lap count.
+
 ## Verification status
 
 Desktop only (`tested = desktop`). Not verified on the Pi or the touch frame: frame time, controller feel and rumble strength, audio levels.
