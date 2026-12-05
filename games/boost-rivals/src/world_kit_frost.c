@@ -99,6 +99,18 @@ void kf_mass(KCtx *c)
     int top = var == 8 ? KR_SNOW : KRF_TOP;
     float H = SZ(c, 26.0f), L = 44.0f;
     int tiers = c->lod == 0 ? 3 : c->lod == 1 ? 2 : 1, nseg = c->lod == 0 ? 6 : c->lod == 1 ? 3 : 2;
+    {   /* a straight mass beside a bend: the road swings toward its front plane along its length; push the piece out by the worst approach */
+        BR_TrackPoint t0;
+        br_track_at(c->s, &t0);
+        float m = 0.0f;
+        for (int k = -4; k <= 4; k++) {
+            BR_TrackPoint tk;
+            br_track_at(c->s + (float)k * (L * 0.5f + 4.0f) / 4.0f, &tk);
+            float lat = (tk.pos.x - t0.pos.x) * c->U.x + (tk.pos.z - t0.pos.z) * c->U.z;
+            if (lat > m) m = lat;
+        }
+        if (m > 0.0f) c->o = pg_v3_add(c->o, pg_v3_scale(c->U, m * 1.15f + 1.0f));
+    }
     float depth = 4.5f + 0.1f * H;
     float ybot = fmaxf(fminf(c->ylo - c->o.y - 2.0f, -2.0f - 0.3f * H), -3.5f);   /* never far below the foot: a face drawn deeper than the ground paints over the near road and kerb (BG ground is drawn first) */
     float xs[3][8], ys[4][8], zs[8];
