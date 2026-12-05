@@ -1263,3 +1263,25 @@ Five large locations (layouts 20 to 24) with their own prop kit and painters.
 ### Not verified (Frost and Wild)
 
 Nothing ran on the Pi. Frame time, texture sharpness and weather density are measured on a dev machine only. Known soft spots: the Rainforest gorge reads weakly from the deck, the Cinder lava rocks read as orange squares, there are no mud tyre tracks, and the Glacier tunnels have no gantries.
+
+## Sunward Coast
+
+Four built locations and a reworked Marina Mile (files `loc_gull_head.c`, `loc_terracotta_hills.c`, `loc_quarry_run.c`, `loc_old_canal_town.c`,
+`world_ltex_sunward.c`, `kit_sunward.h`).  Layouts are `BR_TRACKFORCE=10` Gull Head, `11` Terracotta Hills, `12` Marina Mile, `13` Quarry Run, `14` Old Canal Town.
+The stock prop kit is used as is; each location gets its own look through a `.paint` hook (`sw_paint_*`) that repaints a few kit texture roles
+(whitewash, ochre strata, limestone benches, cement panels, old brick, vineyard rows, roller doors) after the stock painters.
+
+| Location | Length | Lap | Shape and set pieces | Routes | tris (world, sweep 50 m) |
+|---|---|---|---|---|---|
+| Gull Head | 7,824 m | ~145 s | figure eight with a bridge over the road (s 1,500 to 1,625 over s 4,257), lighthouse landmark, jump, 500 m tunnel, two hairpins, junction at 4,720 | village short, headland loop | max 4.7k, avg 3.2k |
+| Terracotta Hills | 8,512 m | ~158 s | figure eight with a stone viaduct (s 1,020 to 1,150 over s 4,028), hairpin switchbacks, hill village with junction (3,150), tunnel, water tower landmark | hill loop, valley loop | max 4.8k, avg 3.4k |
+| Quarry Run | 6,921 m | ~135 s | teardrop with a three-hairpin spiral into the pit, crusher tunnel, bench jump, conveyor overheads, junction (1,000) | none | max 5.8k, avg 4.1k |
+| Old Canal Town | 6,548 m | ~135 s | stair-step polygon, three humpbacks, two gate tunnels, arcade street, market square junction (2,700), blue hour with lamps on | none | max 6.4k, avg 4.7k |
+
+Paths were found with a small search (arc radii and angles at random, two straights solved exactly so that the loop closes, crossings on straights).
+Marina Mile: the dockside (s 3,255 to 5,449) has a second row of sheds, hoardings, tank farm, chimney, flags, petrol stop and a ribbon-window shed
+texture; the short-route connector now carries parked cars, a gantry, a footbridge and a canopy (profile and overhead entries at s 7,960 to 8,120).
+
+Known limits: the prop kit has no extension hook, so there are no new prop shapes; the Marina connector cannot take roadside props (rules do not map
+onto connectors); forks were left out because the gore between the roads showed water with these ground types (junctions are used instead);
+`FLAT` ground ends 28 m from the road, so far fields show the sea plane.  Nothing here was run on the Pi or the touch frame.
