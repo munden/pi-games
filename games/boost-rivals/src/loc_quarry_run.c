@@ -84,19 +84,18 @@ static const WRule rules[] = {
     RULE(8, 654, KP_PIPERACK, RS_BOTH, 90, 6.0f, 4, 0.5f, 0.0f, 30, 30, 0, 0),
     RULE(8, 654, KP_CHIMNEY, RS_RIGHT, 260, 40.0f, 10, 3.0f, 0.0f, 0, 0, 0, 0),
     RULE(8, 654, KP_LIGHTTOWER, RS_BOTH, 110, 6.0f, 6, 0.5f, 0.0f, 20, 26, 0, 0),
-    RULE(8, 654, KP_FENCE, RS_BOTH, 16, 1.2f, 0, 0, 0.05f, 16, 16, 0, 0),
     RULE(8, 654, KP_CONTAINERS, RS_BOTH, 60, 18.0f, 4, 3.0f, 0.1f, 0, 0, 0, 0),
     RULE(8, 654, KP_HOARDING, RS_LEFT, 90, 1.6f, 4, 0, 0.2f, 3.0f, 3.4f, -1, 0),
     RULE(8, 654, KP_CONES, RS_BOTH, 40, 0.6f, 2, 0.2f, 0.3f, 0, 0, 0, 0),
     RULE(8, 654, KP_FLAGS, RS_BOTH, 40, 0.5f, 2, 0, 0.3f, 6, 7, -1, 0),
     RULE(8, 654, KP_PETROL, RS_RIGHT, 700, 12.0f, 0, 0, 0.0f, 0, 0, -1, 0),
-    RULE(300, 654, KP_ROCK, RS_BOTH, 22, 8.0f, 4, 2.0f, 0.3f, 1.0f, 2.2f, 0, 0),
+    RULE(300, 654, KP_ROCK, RS_BOTH, 30, 8.0f, 4, 2.0f, 0.3f, 1.0f, 2.2f, 0, 0),
 
     /* ---- Upper Haul Road 654..1580 */
     RULE(654, 1580, KP_ROCKFACE, RS_LEFT, 20, 1.6f, 4, 0.4f, 0.05f, 1.2f, 1.8f, 0, 0),
     RULE(654, 1580, KP_ROCKFACE, RS_LEFT, 34, 9.0f, 4, 2.0f, 0.1f, 1.4f, 2.0f, 0, 0),
-    RULE(654, 1580, KP_SCREE, RS_BOTH, 22, 3.4f, 4, 1.0f, 0.2f, 1.0f, 1.6f, 0, 0),
-    RULE(654, 1580, KP_ROCK, RS_BOTH, 14, 3.0f, 3, 1.5f, 0.2f, 1.0f, 2.2f, 0, 0),
+    RULE(654, 1580, KP_SCREE, RS_BOTH, 30, 3.4f, 4, 1.0f, 0.2f, 1.0f, 1.6f, 0, 0),
+    RULE(654, 1580, KP_ROCK, RS_BOTH, 26, 3.0f, 3, 1.5f, 0.2f, 1.0f, 2.2f, 0, 0),
     RULE(654, 1580, KP_CONES, RS_BOTH, 36, 0.6f, 2, 0.2f, 0.3f, 0, 0, 0, 0),
     RULE(654, 1580, KP_FENCE, RS_RIGHT, 16, 0.4f, 0, 0, 0.0f, 16, 16, 0, 0),
     RULE(654, 1580, KP_LIGHTTOWER, RS_RIGHT, 150, 4.0f, 6, 0.5f, 0.0f, 20, 26, 0, 0),
@@ -107,8 +106,8 @@ static const WRule rules[] = {
 
     /* ---- Crusher Ramp 1580..2218 */
     RULE(1720, 2218, KP_ROCKFACE, RS_LEFT, 22, 1.6f, 4, 0.4f, 0.05f, 1.2f, 1.8f, 0, 0),
-    RULE(1720, 2218, KP_SCREE, RS_BOTH, 22, 3.4f, 4, 1.0f, 0.2f, 1.0f, 1.6f, 0, 0),
-    RULE(1720, 2218, KP_ROCK, RS_BOTH, 14, 3.0f, 3, 1.5f, 0.2f, 1.0f, 2.2f, 0, 0),
+    RULE(1720, 2218, KP_SCREE, RS_BOTH, 30, 3.4f, 4, 1.0f, 0.2f, 1.0f, 1.6f, 0, 0),
+    RULE(1720, 2218, KP_ROCK, RS_BOTH, 26, 3.0f, 3, 1.5f, 0.2f, 1.0f, 2.2f, 0, 0),
     RULE(1590, 2218, KP_WAREHOUSE, RS_RIGHT, 110, 26.0f, 6, 2.0f, 0.0f, 9, 11, -1, RF_ANYSIDE),
     RULE(1590, 2218, KP_SILO, RS_RIGHT, 120, 34.0f, 6, 2.0f, 0.0f, 0, 0, 0, RF_ANYSIDE),
     RULE(1590, 2218, KP_PIPERACK, RS_RIGHT, 100, 18.0f, 4, 0.5f, 0.0f, 30, 30, 0, RF_ANYSIDE),
@@ -121,17 +120,16 @@ static const WRule rules[] = {
     /* ---- Pit Spiral 2218..3311 */
     RULE(2218, 3311, KP_ROCKFACE, RS_BOTH, 18, 1.6f, 4, 0.4f, 0.05f, 1.3f, 1.9f, 0, 0),
     RULE(2218, 3311, KP_ROCKFACE, RS_BOTH, 30, 8.0f, 4, 2.0f, 0.1f, 1.5f, 2.2f, 0, 0),
-    RULE(2218, 3311, KP_SCREE, RS_BOTH, 18, 3.4f, 4, 1.0f, 0.2f, 1.0f, 1.7f, 0, 0),
-    RULE(2218, 3311, KP_ROCK, RS_BOTH, 12, 3.0f, 3, 1.5f, 0.2f, 1.0f, 2.4f, 0, 0),
+    RULE(2218, 3311, KP_SCREE, RS_BOTH, 26, 3.4f, 4, 1.0f, 0.2f, 1.0f, 1.7f, 0, 0),
+    RULE(2218, 3311, KP_ROCK, RS_BOTH, 26, 3.0f, 3, 1.5f, 0.2f, 1.0f, 2.4f, 0, 0),
     RULE(2218, 3311, KP_CONES, RS_BOTH, 30, 0.6f, 2, 0.2f, 0.3f, 0, 0, 0, 0),
-    RULE(2218, 3311, KP_FENCE, RS_BOTH, 16, 0.4f, 0, 0, 0.1f, 16, 16, 0, 0),
     RULE(2218, 3311, KP_LIGHTTOWER, RS_BOTH, 120, 4.0f, 6, 0.5f, 0.0f, 20, 26, 0, 0),
     RULE(2400, 3300, KP_HOARDING, RS_ALT, 150, 1.8f, 6, 0, 0.2f, 3.0f, 3.4f, -1, 0),
 
     /* ---- Pit Floor 3311..4000 and the climb out 4000..4763 */
     RULE(3311, 4763, KP_ROCKFACE, RS_RIGHT, 22, 1.8f, 4, 0.5f, 0.1f, 1.3f, 1.9f, 0, 0),
-    RULE(3311, 4763, KP_SCREE, RS_BOTH, 18, 3.4f, 4, 1.0f, 0.2f, 1.0f, 1.8f, 0, 0),
-    RULE(3311, 4763, KP_ROCK, RS_BOTH, 12, 3.0f, 3, 1.5f, 0.2f, 1.0f, 2.4f, 0, 0),
+    RULE(3311, 4763, KP_SCREE, RS_BOTH, 26, 3.4f, 4, 1.0f, 0.2f, 1.0f, 1.8f, 0, 0),
+    RULE(3311, 4763, KP_ROCK, RS_BOTH, 26, 3.0f, 3, 1.5f, 0.2f, 1.0f, 2.4f, 0, 0),
     RULE(3311, 4763, KP_REEDS, RS_LEFT, 14, 2.6f, 3, 1.0f, 0.2f, 1.0f, 1.5f, 0, 0),
     RULE(3311, 4763, KP_CONES, RS_BOTH, 32, 0.6f, 2, 0.2f, 0.3f, 0, 0, 0, 0),
     RULE(3311, 4763, KP_FENCE, RS_LEFT, 16, 0.4f, 0, 0, 0.1f, 16, 16, 0, 0),
@@ -147,8 +145,8 @@ static const WRule rules[] = {
 
     /* ---- Bench Climb 4763..5509 and the jump */
     RULE(4763, 5509, KP_ROCKFACE, RS_LEFT, 22, 1.8f, 4, 0.5f, 0.1f, 1.3f, 1.9f, 0, 0),
-    RULE(4763, 5509, KP_SCREE, RS_BOTH, 18, 3.4f, 4, 1.0f, 0.2f, 1.0f, 1.8f, 0, 0),
-    RULE(4763, 5509, KP_ROCK, RS_BOTH, 12, 3.0f, 3, 1.5f, 0.2f, 1.0f, 2.4f, 0, 0),
+    RULE(4763, 5509, KP_SCREE, RS_BOTH, 26, 3.4f, 4, 1.0f, 0.2f, 1.0f, 1.8f, 0, 0),
+    RULE(4763, 5509, KP_ROCK, RS_BOTH, 26, 3.0f, 3, 1.5f, 0.2f, 1.0f, 2.4f, 0, 0),
     RULE(4763, 5509, KP_CONES, RS_BOTH, 30, 0.6f, 2, 0.2f, 0.3f, 0, 0, 0, 0),
     RULE(4763, 5509, KP_FENCE, RS_RIGHT, 16, 0.4f, 0, 0, 0.1f, 16, 16, 0, 0),
     RULE(4763, 5509, KP_LIGHTTOWER, RS_RIGHT, 100, 4.0f, 6, 0.5f, 0.0f, 20, 26, 0, 0),
@@ -156,7 +154,7 @@ static const WRule rules[] = {
 
     /* ---- Spoil Heaps 5509..5849 */
     RULE(5509, 5849, KP_SCREE, RS_BOTH, 14, 3.4f, 4, 1.0f, 0.1f, 1.4f, 2.2f, 0, 0),
-    RULE(5509, 5849, KP_ROCK, RS_BOTH, 10, 3.0f, 3, 1.5f, 0.1f, 1.0f, 2.6f, 0, 0),
+    RULE(5509, 5849, KP_ROCK, RS_BOTH, 18, 3.0f, 3, 1.5f, 0.1f, 1.0f, 2.6f, 0, 0),
     RULE(5509, 5849, KP_ROCKFACE, RS_BOTH, 26, 6.0f, 4, 1.0f, 0.1f, 1.4f, 2.0f, 0, 0),
     RULE(5509, 5849, KP_CONES, RS_BOTH, 30, 0.6f, 2, 0.2f, 0.3f, 0, 0, 0, 0),
     RULE(5509, 5849, KP_PARKED, RS_RIGHT, 40, 8.0f, 4, 2.0f, 0.2f, 0, 0, -1, 0),
@@ -171,7 +169,6 @@ static const WRule rules[] = {
     RULE(5849, 6921, KP_TANK, RS_RIGHT, 140, 40.0f, 6, 3.0f, 0.0f, 0, 0, 0, 0),
     RULE(5849, 6921, KP_PIPERACK, RS_BOTH, 120, 10.0f, 4, 0.5f, 0.0f, 30, 30, 0, 0),
     RULE(5849, 6921, KP_LIGHTTOWER, RS_BOTH, 100, 6.0f, 6, 0.5f, 0.0f, 20, 26, 0, 0),
-    RULE(5849, 6921, KP_FENCE, RS_BOTH, 16, 1.2f, 0, 0, 0.05f, 16, 16, 0, 0),
     RULE(5849, 6921, KP_HOARDING, RS_RIGHT, 70, 1.6f, 4, 0, 0.2f, 3.0f, 3.4f, -1, 0),
     RULE(5849, 6921, KP_TOLL, RS_MEDIAN, 20, 0, 0, 0, 0, 0, 0, 0, 0),
     RULE(5849, 6921, KP_FLAGS, RS_BOTH, 36, 0.5f, 2, 0, 0.3f, 6, 7, -1, 0),
@@ -198,7 +195,7 @@ const WLoc LOC_quarry_run = {
     },
     .theme = {
         .sky_zen = { 0x2A, 0x6E, 0xC8, 255 }, .sky_mid = { 0x8A, 0xB8, 0xE0, 255 }, .sky_hor = { 0xEE, 0xEA, 0xD8, 255 },
-        .fog = { 0xE4, 0xDC, 0xC8, 255 }, .fog0 = 180, .fog1 = 700,
+        .fog = { 0xE4, 0xDC, 0xC8, 255 }, .fog0 = 150, .fog1 = 540,
         .key_dir = { 0.25f, 0.85f, 0.35f }, .key = { 0xFF, 0xF4, 0xDC, 255 }, .amb_up = { 0xB8, 0xCC, 0xE8, 255 }, .amb_dn = { 0x9A, 0x8C, 0x78, 255 },
         .tun_key = { 0x4A, 0x44, 0x38, 255 }, .tun_up = { 0x9A, 0x8A, 0x70, 255 }, .tun_dn = { 0x6E, 0x62, 0x4C, 255 }, .tun_fog = { 0x2A, 0x24, 0x1A, 255 },
         .base = 1.0f, .base_tint = { 0xFF, 0xF8, 0xEC, 255 }, .lamp_col = { 0xFF, 0xE0, 0xA0, 255 }, .lamp_mode = 0, .lamp_sp = 44,

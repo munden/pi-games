@@ -85,7 +85,7 @@ static const WRule rules[] = {
     RULE(0, 6548, KP_LAMP_GLOBE, RS_BOTH, 40, 0.9f, 0, 0, 0, 9.0f, 9.0f, 0, 0),
 
     /* ---- Station Square 0..626 */
-    RULE(8, 626, KP_TERRACE, RS_BOTH, 28, 3.4f, 0, 0.3f, 0.05f, 3, 5, -1, 0),
+    RULE(8, 626, KP_TERRACE, RS_BOTH, 34, 3.4f, 0, 0.3f, 0.05f, 3, 5, -1, 0),
     RULE(120, 280, KP_HOTEL, RS_RIGHT, 70, 16.0f, 0, 0, 0.0f, 6, 7, -1, 0),
     RULE(8, 626, KP_SHOPROW, RS_LEFT, 44, 3.2f, 0, 0.3f, 0.1f, 3, 4, -1, 0),
     RULE(8, 626, KP_BROAD, RS_BOTH, 24, -1.2f, 2, 0.4f, 0.2f, 0.9f, 1.2f, -1, 0),
@@ -98,8 +98,7 @@ static const WRule rules[] = {
     RULE(8, 626, KP_CHIMNEY, RS_RIGHT, 300, 38.0f, 8, 2.0f, 0.0f, 0, 0, 0, 0),
 
     /* ---- Canal Street 626..1260 */
-    RULE(626, 1260, KP_TERRACE, RS_RIGHT, 28, 3.4f, 0, 0.3f, 0.04f, 3, 5, -1, 0),
-    RULE(626, 1260, KP_HOUSE, RS_RIGHT, 12, 3.2f, 1, 0.4f, 0.4f, 1, 3, -1, 0),
+    RULE(626, 1260, KP_TERRACE, RS_RIGHT, 32, 3.4f, 0, 0.3f, 0.04f, 3, 5, -1, 0),
     RULE(626, 1260, KP_BOAT, RS_LEFT, 24, 11.0f, 5, 3.0f, 0.15f, 0.9f, 1.5f, -1, RF_WATER),
     RULE(626, 1260, KP_BOLLARDS, RS_LEFT, 18, -0.5f, 1, 0, 0.1f, 0, 0, 0, 0),
     RULE(626, 1260, KP_BENCH, RS_LEFT, 50, -1.8f, 3, 0.3f, 0.2f, 0, 0, 0, 0),
@@ -114,8 +113,7 @@ static const WRule rules[] = {
     RULE(977, 978, KP_PORTAL_BRICK, RS_MEDIAN, 20, 0, 0, 0, 0, 0, 0, 0, RF_ROAD | RF_INTUNNEL | RF_ANYSIDE | RF_FLIP),
 
     /* ---- Humpback Walk 1260..1950 */
-    RULE(1260, 1950, KP_TERRACE, RS_RIGHT, 26, 3.6f, 0, 0.3f, 0.06f, 3, 5, -1, 0),
-    RULE(1260, 1950, KP_HOUSE, RS_RIGHT, 12, 3.2f, 1, 0.4f, 0.4f, 1, 3, -1, 0),
+    RULE(1260, 1950, KP_TERRACE, RS_RIGHT, 32, 3.6f, 0, 0.3f, 0.06f, 3, 5, -1, 0),
     RULE(1260, 1950, KP_BOAT, RS_LEFT, 22, 11.0f, 5, 3.0f, 0.15f, 0.9f, 1.5f, -1, RF_WATER),
     RULE(1260, 1950, KP_BROAD, RS_LEFT, 18, -2.6f, 2, 0.4f, 0.1f, 1.1f, 1.5f, -1, 0),
     RULE(1260, 1950, KP_REEDS, RS_LEFT, 14, 2.4f, 3, 1.0f, 0.3f, 1.0f, 1.5f, 0, RF_WATER),
@@ -130,20 +128,20 @@ static const WRule rules[] = {
     RULE(1700, 1765, KP_FLAGS, RS_BOTH, 22, 0, 0, 0, 0.1f, 6, 6, -1, RF_DECK),
 
     /* ---- Arcade Street 1950..2551 */
-    RULE(1950, 2551, KP_SHOPROW, RS_BOTH, 28, 1.2f, 0, 0.2f, 0.03f, 3, 5, -1, 0),
+    RULE(1950, 2551, KP_SHOPROW, RS_BOTH, 36, 1.2f, 0, 0.2f, 0.03f, 3, 5, -1, 0),
     RULE(1950, 2551, KP_HOARDING, RS_ALT, 54, -0.2f, 3, 0, 0.3f, 3.6f, 3.6f, -1, 0),
-    RULE(1950, 2551, KP_UMBRELLAS, RS_BOTH, 40, -1.0f, 3, 0.3f, 0.3f, 0, 0, -1, 0),
+    RULE(1950, 2551, KP_UMBRELLAS, RS_BOTH, 70, -1.0f, 3, 0.3f, 0.3f, 0, 0, -1, 0),
     RULE(1950, 2551, KP_FLAGS, RS_BOTH, 14, 0.5f, 1, 0, 0.0f, 6, 8, -1, 0),
     RULE(1950, 2551, KP_PLANTER, RS_BOTH, 22, -0.4f, 2, 0.1f, 0.3f, 0, 0, 0, 0),
     RULE(1950, 2551, KP_BIN, RS_BOTH, 60, -1.0f, 4, 0, 0.3f, 0, 0, 0, 0),
     RULE(1950, 2551, KP_KIOSK, RS_RIGHT, 160, -1.8f, 8, 0, 0.0f, 0, 0, -1, 0),
-    RULE(1950, 2551, KP_TOWER, RS_BOTH, 80, 14.0f, 6, 2.0f, 0.1f, 8, 12, -1, 0),
+    RULE(1950, 2551, KP_TOWER, RS_BOTH, 130, 14.0f, 6, 2.0f, 0.1f, 8, 12, -1, 0),
 
     /* ---- Market Square 2551..2891 */
-    RULE(2551, 2891, KP_UMBRELLAS, RS_BOTH, 20, -1.0f, 2, 0.4f, 0.1f, 0, 0, -1, 0),
+    RULE(2551, 2891, KP_UMBRELLAS, RS_BOTH, 40, -1.0f, 2, 0.4f, 0.1f, 0, 0, -1, 0),
     RULE(2551, 2891, KP_KIOSK, RS_BOTH, 60, -1.8f, 4, 0, 0.0f, 0, 0, -1, 0),
-    RULE(2551, 2891, KP_SHOPROW, RS_BOTH, 30, 3.6f, 0, 0.3f, 0.06f, 2, 4, -1, 0),
-    RULE(2551, 2891, KP_TERRACE, RS_BOTH, 28, 14.0f, 0, 0.3f, 0.06f, 4, 6, -1, 0),
+    RULE(2551, 2891, KP_SHOPROW, RS_BOTH, 38, 3.6f, 0, 0.3f, 0.06f, 2, 4, -1, 0),
+    RULE(2551, 2891, KP_TERRACE, RS_BOTH, 34, 14.0f, 0, 0.3f, 0.06f, 4, 6, -1, 0),
     RULE(2551, 2891, KP_BROAD, RS_BOTH, 22, -1.4f, 2, 0.4f, 0.15f, 1.1f, 1.5f, -1, 0),
     RULE(2551, 2891, KP_PLANTER, RS_BOTH, 16, -0.4f, 2, 0.1f, 0.3f, 0, 0, 0, 0),
     RULE(2551, 2891, KP_BENCH, RS_BOTH, 40, -1.8f, 3, 0.3f, 0.3f, 0, 0, 0, 0),
@@ -152,7 +150,7 @@ static const WRule rules[] = {
     RULE(2551, 2891, KP_BUSSTOP, RS_RIGHT, 200, -1.5f, 0, 0, 0.0f, 0, 0, 1, 0),
 
     /* ---- Weavers' Quay 2891..3926 */
-    RULE(2891, 3926, KP_TERRACE, RS_RIGHT, 28, 3.4f, 0, 0.3f, 0.05f, 3, 5, -1, 0),
+    RULE(2891, 3926, KP_TERRACE, RS_RIGHT, 32, 3.4f, 0, 0.3f, 0.05f, 3, 5, -1, 0),
     RULE(2891, 3926, KP_HOUSE, RS_RIGHT, 14, 3.2f, 1, 0.4f, 0.4f, 1, 3, -1, 0),
     RULE(2891, 3926, KP_WAREHOUSE, RS_RIGHT, 150, 6.0f, 4, 1.0f, 0.0f, 8, 10, -1, 0),
     RULE(2891, 3926, KP_BOAT, RS_LEFT, 24, 11.0f, 5, 3.0f, 0.15f, 0.9f, 1.5f, -1, RF_WATER),
@@ -168,18 +166,17 @@ static const WRule rules[] = {
     RULE(3050, 3500, KP_HEDGE, RS_RIGHT, 12, 2.4f, 1, 0.2f, 0.3f, 8, 10, 0, RF_ANYSIDE),
     RULE(3050, 3500, KP_BENCH, RS_RIGHT, 50, 3.2f, 3, 0.3f, 0.3f, 0, 0, 0, RF_ANYSIDE),
     RULE(3050, 3500, KP_KIOSK, RS_RIGHT, 150, 8.0f, 4, 0, 0.0f, 0, 0, -1, RF_ANYSIDE),
-    RULE(3040, 3510, KP_TERRACE, RS_RIGHT, 28, 50.0f, 0, 0.5f, 0.08f, 3, 5, -1, 0),
+    RULE(3040, 3510, KP_TERRACE, RS_RIGHT, 32, 50.0f, 0, 0.5f, 0.08f, 3, 5, -1, 0),
 
     /* ---- Boatyard and Lock 3926..4938 */
     RULE(3926, 4938, KP_BOAT, RS_LEFT, 20, 10.0f, 4, 3.0f, 0.1f, 1.0f, 2.0f, -1, RF_WATER),
     RULE(3926, 4938, KP_PIER, RS_LEFT, 70, 4.6f, 8, 0, 0.1f, 18, 26, 0, RF_WATER),
     RULE(3926, 4938, KP_HANGAR, RS_RIGHT, 110, 12.0f, 6, 2.0f, 0.0f, 0, 0, 0, 0),
     RULE(3926, 4938, KP_WAREHOUSE, RS_RIGHT, 100, 4.0f, 4, 1.0f, 0.0f, 7, 9, -1, 0),
-    RULE(3926, 4938, KP_TERRACE, RS_RIGHT, 28, 3.6f, 0, 0.3f, 0.2f, 3, 4, -1, 0),
+    RULE(3926, 4938, KP_TERRACE, RS_RIGHT, 32, 3.6f, 0, 0.3f, 0.2f, 3, 4, -1, 0),
     RULE(3926, 4938, KP_CRANE, RS_LEFT, 240, 8.0f, 16, 2.0f, 0.0f, 14, 18, 0, RF_WATER | RF_ANYSIDE),
     RULE(3926, 4938, KP_BOLLARDS, RS_LEFT, 16, -0.5f, 1, 0, 0.1f, 0, 0, 0, 0),
     RULE(3926, 4938, KP_REEDS, RS_LEFT, 12, 2.4f, 3, 1.0f, 0.3f, 1.0f, 1.5f, 0, RF_WATER),
-    RULE(3926, 4938, KP_FENCE, RS_RIGHT, 16, 1.2f, 0, 0, 0.2f, 16, 16, 0, 0),
     RULE(3926, 4938, KP_BROAD, RS_BOTH, 26, -1.8f, 3, 0.4f, 0.2f, 1.0f, 1.4f, -1, 0),
     RULE(3926, 4938, KP_FLAGS, RS_BOTH, 22, 0.5f, 2, 0, 0.1f, 6, 7, -1, 0),
     RULE(3926, 4938, KP_CONTAINERS, RS_RIGHT, 60, 20.0f, 4, 2.0f, 0.1f, 0, 0, 0, 0),
@@ -188,19 +185,17 @@ static const WRule rules[] = {
     RULE(3926, 4938, KP_SHIP, RS_LEFT, 400, 34.0f, 20, 0, 0.0f, 55, 70, 0, RF_WATER),
 
     /* ---- Old Wall 4938..5514 and the gate */
-    RULE(4938, 5514, KP_TERRACE, RS_BOTH, 28, 3.4f, 0, 0.3f, 0.04f, 3, 5, -1, 0),
-    RULE(4938, 5514, KP_HOUSE, RS_BOTH, 14, 3.2f, 1, 0.4f, 0.4f, 1, 3, -1, 0),
+    RULE(4938, 5514, KP_TERRACE, RS_BOTH, 36, 3.4f, 0, 0.3f, 0.04f, 3, 5, -1, 0),
     RULE(4938, 5514, KP_HEDGE, RS_BOTH, 14, 1.4f, 1, 0.2f, 0.4f, 8, 10, 0, 0),
     RULE(4938, 5514, KP_BROAD, RS_BOTH, 24, -1.4f, 2, 0.4f, 0.2f, 1.0f, 1.4f, -1, 0),
     RULE(4938, 5514, KP_FLAGS, RS_BOTH, 22, 0.5f, 2, 0, 0.1f, 6, 7, -1, 0),
     RULE(4938, 5514, KP_PLANTER, RS_BOTH, 22, -0.4f, 2, 0.1f, 0.4f, 0, 0, 0, 0),
     RULE(4938, 5514, KP_TOWER, RS_RIGHT, 160, 16.0f, 6, 2.0f, 0.0f, 8, 12, -1, 0),
-    RULE(4938, 5514, KP_FENCE, RS_BOTH, 16, 0.6f, 0, 0, 0.2f, 16, 16, 0, 0),
     RULE(4938, 5514, KP_BENCH, RS_BOTH, 70, -1.8f, 3, 0.3f, 0.3f, 0, 0, 0, 0),
 
     /* ---- Station Avenue 5514..6548 (gate tunnel 5700..5790) */
     RULE(5514, 6548, KP_BROAD, RS_BOTH, 18, -1.6f, 2, 0.4f, 0.1f, 1.1f, 1.5f, -1, 0),
-    RULE(5514, 6548, KP_TERRACE, RS_BOTH, 28, 4.0f, 0, 0.3f, 0.05f, 3, 5, -1, 0),
+    RULE(5514, 6548, KP_TERRACE, RS_BOTH, 38, 4.0f, 0, 0.3f, 0.05f, 3, 5, -1, 0),
     RULE(5514, 6548, KP_HOTEL, RS_RIGHT, 90, 16.0f, 6, 2.0f, 0.2f, 6, 7, -1, 0),
     RULE(5514, 6548, KP_SHOPROW, RS_LEFT, 50, 3.4f, 0, 0.3f, 0.2f, 3, 4, -1, 0),
     RULE(5514, 6548, KP_FLAGS, RS_BOTH, 22, 0.6f, 2, 0, 0.1f, 6, 7, -1, 0),
