@@ -11,6 +11,7 @@
  * Objects repeat at fixed spacings on both sides (that repetition is what sells speed).  Everything is deterministic: placement
  * depends only on the track and the seed, so the meshes and the light lists always agree. */
 #include "world.h"
+#include "loc.h"
 
 typedef struct {
     PG_Mesh *m[SC_N][3][2];                    /* [category][lod][ascending / descending] */
@@ -220,6 +221,7 @@ static void add_light(SegScn *sc, PG_V3 pos, PG_Color col, float size, int kind,
 }
 
 /* ---------------------------------------------------------------- object emitters (scenery sheet) */
+static BR_MB *sc_mbs[SC_N];
 static void emit_lamp(BR_MB *mb, float s, int side, int deck, int lod)
 {
     BR_TrackPoint t; br_track_at(s, &t);
@@ -430,7 +432,8 @@ static void emit_window(BR_MB *mb, BR_MB *mbg, BR_MB *mbp, float s_lo, float s_h
     float sp = br_track_length() / (float)w_lamp_count();
     for (int k = (int)ceilf(s_lo / sp - 0.5f); k < w_lamp_count() && w_lamp_s(k) < s_hi; k++) {
         if (k < 0 || w_lamp_s(k) < s_lo || !w_lamp_on(k)) continue;
-        for (int side = -1; side <= 1; side += 2) emit_lamp(mb, w_lamp_s(k), side, deck, lod);
+        for (int side = -1; side <= 1; side += 2)
+            if (!w_kit_lamp(sc_mbs, w_lamp_s(k), side, deck, lod)) emit_lamp(mb, w_lamp_s(k), side, deck, lod);
     }
     for (int i = 0; i < nsigns; i++)
         if (signs[i].s >= s_lo && signs[i].s < s_hi) emit_sign(mb, mbg, &signs[i]);
@@ -448,6 +451,7 @@ static void emit_window(BR_MB *mb, BR_MB *mbg, BR_MB *mbp, float s_lo, float s_h
             if (p.flags & BR_TF_UNDERPASS) continue;
             if (fabsf(p.curv) > 1.0f / 300.0f && ((int)(s / 12.0f) & 1) == 0) emit_chevron(mb, s, p.curv > 0 ? -1 : 1);
         }
+    if (w_kit_active()) return;                                /* a location's kit places every roadside prop itself (world_kit.c) */
     if (region == BR_REGION_CITY) return;                      /* the city is made of walls and facades, see world_walls.c */
     for (int side = -1; side <= 1; side += 2) {
         int type = side < 0 ? t.side_l : t.side_r;
@@ -500,6 +504,7 @@ static void gen_lights(int seg, SegScn *sc)
             add_light(sc, hd, th->lamp_col, 2.0f, BR_LIGHT_LAMP, w_lamp_s(k));
         }
     }
+    { PG_V3 kl[4]; int nk = w_kit_lights(seg, kl, 4); for (int i = 0; i < nk; i++) add_light(sc, kl[i], th->lamp_col, 2.0f, BR_LIGHT_LAMP, s0); }
     for (float s = ceilf(s0 / 12.0f) * 12.0f; s < s1; s += 12.0f) {
         BR_TrackPoint p; br_track_at(s, &p);
         if (p.flags & BR_TF_TUNNEL) {
@@ -578,7 +583,6 @@ static void emit_pools(BR_MB *mb, float s0, float s1)
 }
 
 /* ---------------------------------------------------------------- build / free (segments are built lazily by track.c) */
-static BR_MB *sc_mbs[SC_N];
 
 void br_scenery_free_seg(int i)
 {
@@ -614,6 +618,7 @@ void br_scenery_build_seg(int i)
             br_mb_block(mbs[SC_OBJ]); br_mb_block(mbs[SC_SGN]); br_mb_block(mbs[SC_PROP]);
         }
         w_walls_segment(mbs, i, lod);
+        w_kit_segment(mbs, i, lod);
         emit_pools(mbs[SC_POOL], s0, s0 + BR_SEG_LEN);
         for (int c = 0; c < SC_N; c++)
             if (br_mb_tris(mbs[c]) > 0) SC[i].m[c][lod][0] = br_mb_finish_pair(mbs[c], SC[i].origin, &SC[i].m[c][lod][1]);
@@ -685,6 +690,7 @@ static PG_Tex cat_tex(int c)
     case SC_OBJ: return br_tex()->scenery;
     case SC_PROP: return wp_tex();
     case SC_POOL: return pg3d_builtin(PG3D_TEX_GLOW);
+    case SC_KA0: case SC_KA1: case SC_KB0: case SC_KB1: case SC_KC0: case SC_KC1: return lt_tex(c);
     default: return w_tex()->sgn;
     }
 }
@@ -702,7 +708,7 @@ void br_scenery_segment(int seg, int lod, int against)
         for (int c = 0; c < SC_N; c++) {
             const PG_Mesh *mesh = sc->m[c][lod][against ? 0 : 1];
             if (!mesh) continue;
-            unsigned fl = c == SC_POOL ? PG3D_BG | PG3D_UNLIT | PG3D_TWOSIDED | PG3D_NOFOG : PG3D_BG | (c == SC_OBJ ? PG3D_TWOSIDED : c == SC_TREE || c == SC_LOW || c == SC_PROP ? PG3D_UNLIT | PG3D_TWOSIDED : PG3D_UNLIT);
+            unsigned fl = c == SC_POOL ? PG3D_BG | PG3D_UNLIT | PG3D_TWOSIDED | PG3D_NOFOG : c <= SC_KC1 ? PG3D_BG | PG3D_UNLIT | (c >= SC_KB0 ? PG3D_TWOSIDED : 0u) : PG3D_BG | (c == SC_OBJ ? PG3D_TWOSIDED : c == SC_TREE || c == SC_LOW || c == SC_PROP ? PG3D_UNLIT | PG3D_TWOSIDED : PG3D_UNLIT);
             pg3d_mesh(mesh, cat_tex(c), &m, white, fl);
         }
     }
@@ -755,6 +761,7 @@ void br_scenery_render(SDL_Renderer *r, int phase)
 {
     (void)r;
     if (phase != BR_PH_BACKDROP) return;
+    lt_service();                                               /* paint a pending location texture set (first frame / after a load) */
     const WTheme *th = w_theme();
     const BR_View *v = br_view();
     float tun = br_track_tunnel(br_player()->s);
@@ -776,6 +783,7 @@ void br_scenery_render(SDL_Renderer *r, int phase)
     pg3d_mesh(m_floor, w2_tex(floor_mat), &ms, th->backdrop == 0 ? mixc(th->base_tint, pg_rgb(255, 255, 255), 0.3f) : pg_rgb(255, 255, 255), ffl);
     for (int r = 0; r < 3; r++)
         if (m_ridge[r]) pg3d_mesh(m_ridge[r], wk_tex(ring_tex_id(r)), &ms, pg_rgb(255, 255, 255), PG3D_BG | PG3D_UNLIT | PG3D_NOFOG | PG3D_TWOSIDED);
+    w_kit_backdrop();                                           /* the location's landmarks */
 }
 
 void br_scenery_shutdown(void)

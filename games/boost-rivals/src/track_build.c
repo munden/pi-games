@@ -601,10 +601,10 @@ static void build_rules(const WTrackDef *T)
 {
     memset(&rules, 0, sizeof rules);
     rules.traffic_class = T->traffic_class;
-    rules.traffic_per_10s = T->traffic_class ? 4.0f : 2.0f;
+    rules.traffic_per_10s = T->traffic_per_10s > 0.0f ? T->traffic_per_10s : T->traffic_class ? 4.0f : 2.0f;
     rules.start_speed = 80.0f / BR_KMH;
     rules.length = (float)ST[0].n;
-    rules.lap_estimate = (float)ST[0].n / 54.7f;
+    rules.lap_estimate = T->lap_estimate > 0.0f ? T->lap_estimate : (float)ST[0].n / 54.7f;
     rules.region = T->region;
     int lmin = 99, lmax = 0;
     for (int k = 0; k < ST[0].n; k += 4) {

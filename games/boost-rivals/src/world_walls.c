@@ -6,6 +6,7 @@
  * the theme tint of w_shade), several layers deep so there is parallax.  The placement depends only on the track and a hash, so
  * the meshes and the light lists always agree and nothing pops: the same objects exist at every level of detail. */
 #include "world.h"
+#include "loc.h"
 
 static float rnd(uint32_t a, uint32_t b, uint32_t c) { return (float)(w_hsh(a * 73856093u ^ b * 19349663u ^ c * 83492791u) & 0xFFFFu) / 65535.0f; }
 static PG_V3 hdir(const BR_TrackPoint *t) { return pg_v3_norm(pg_v3(-t->tan.z, 0, t->tan.x)); }
@@ -299,7 +300,7 @@ static int seg_open(int seg, int side)
 void w_walls_segment(BR_MB *mbs[SC_N], int seg, int lod)
 {
     float s0 = br_track_seg_s0(seg), s1 = s0 + BR_SEG_LEN;
-    for (int side = -1; side <= 1; side += 2) {
+    for (int side = -1; side <= 1 && !w_kit_active(); side += 2) {      /* a location's kit places the roadside itself */
         BR_TrackPoint t; br_track_at(s0 + 0.5f * BR_SEG_LEN, &t);
         int type = side < 0 ? t.side_l : t.side_r;
         if (seg_open(seg, side)) continue;

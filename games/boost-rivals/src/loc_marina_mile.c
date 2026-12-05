@@ -1,0 +1,260 @@
+/* loc_marina_mile.c - MARINA MILE, Sunward Coast.  The first complete location of the world pipeline and the worked example for the
+ * other fourteen.  Dusk over a resort harbour: stucco hotels and palms, trams on a boulevard, a neon arcade, a causeway between
+ * boat pontoons, a swing bridge, a lighthouse headland, an old-town tunnel, back streets with a shortcut, and a dockside viaduct that
+ * flies over the road you will drive a minute later.
+ *
+ * SHAPE: a figure eight, 7,548 m.  Lobe A (clockwise, north east): promenade, plaza bend, boulevard, arcade, causeway, swing bridge,
+ * lighthouse corner.  The crossing: the dockside VIADUCT (s = 4,453, 10.5 m up) passes over the back streets (s = 7,110).  Lobe B
+ * (counter-clockwise, south west): dockside, cliff road, tunnel, back streets with a fork.  Route 1 "Cliff loop" is lobe B alone.
+ * The turtle path below was solved numerically so that it closes (see the README: "closing a loop").
+ *
+ *   s       set piece                                                          cross-section
+ *   0       start line, Sol Promenade, 3 + 3 with a tram median, quay on the left     0
+ *   60      lane gantry;  250 hotel with porte-cochere;  380 footbridge;  520 tram level crossing (junction, signals)
+ *   720     Fountain Circle: a 90 degree plaza bend with planters and palms            1
+ *   877     boulevard (3 + 3, tree median), towers
+ *   1163    Terrace Lane, a gentle S-bend between terraced houses and cypresses        2
+ *   1461    Neon Arcade: narrow 2 + 2 street, shop rows, awnings, neon, parked cars    3
+ *   1828    Hotel Corner: towers and a petrol canopy                                   1
+ *   2032    Marina Causeway: water both sides, pontoons, boats, a crane far off        4
+ *   2870    Swing Bridge: truss over a raised deck (viaduct piers)                     5 (4 either side)
+ *   3087    Lighthouse Point: sea left, rocks and beach grass right; the lighthouse stands on its islet 230 m off
+ *   3322    Dockside: containers, warehouses, cranes; harbour on the left               11
+ *   4290    Dockside Viaduct: elevated 3 + 3, flies over the back streets at s = 4,453 9
+ *   4990    Cliff Road: sea on the right (cliff), hillside villas on the left, cypresses 6
+ *   5920    Old Town Tunnel, 340 m with an amber lamp rhythm                           7
+ *   6494    Back Streets: terraces, a fork (6,600 to 7,000) as a one-way shortcut      2 (branch: 8)
+ *   7110    the road under the viaduct, then the promenade again to the start line     0
+ *
+ * KIT CHANGES per lap (the rule table swaps props section by section): promenade, plaza, boulevard towers, terraces, arcade, hotel
+ * corner, causeway marina, headland, dockside, cliff, old town: eleven different roadsides.  Textures: one set for the lap. */
+#include "loc.h"
+
+static const TCmd path[] = {
+    T_STRAIGHT(720.0f),
+    T_ARC(100.0f, 90.0f),
+    T_STRAIGHT(286.3f),
+    T_ARC(250.0f, -25.0f), T_STRAIGHT(80.0f), T_ARC(250.0f, 25.0f),
+    T_STRAIGHT(366.3f),
+    T_ARC(130.0f, 90.0f),
+    T_STRAIGHT(405.7f),
+    T_ARC(300.0f, -28.0f), T_STRAIGHT(90.0f), T_ARC(300.0f, 28.0f),
+    T_STRAIGHT(265.7f),
+    T_ARC(150.0f, 90.0f),
+    T_STRAIGHT(723.7f),
+    T_ARC(450.0f, -14.0f), T_ARC(450.0f, 14.0f),
+    T_STRAIGHT(723.7f),
+    T_ARC(140.0f, -90.0f),
+    T_STRAIGHT(465.7f),
+    T_ARC(130.0f, -90.0f),
+    T_STRAIGHT(426.3f),
+    T_ARC(120.0f, -90.0f),
+    T_STRAIGHT(1054.3f),
+    T_END
+};
+
+static const WKnot m_kn[] = {
+    { 0, 4.0f, 0 }, { 1900, 4.0f, 0 }, { 2032, 3.4f, 0 }, { 2437, 2.8f, 0 }, { 2790, 3.0f, 0 }, { 2860, 5.5f, 0 }, { 2920, 7.4f, 0 },
+    { 2975, 7.4f, 0 }, { 3035, 5.5f, 0 }, { 3100, 3.2f, 0 }, { 3322, 3.4f, 0 }, { 4140, 3.4f, 0 }, { 4280, 6.0f, 0 }, { 4380, 9.8f, 0 },
+    { 4453, 10.5f, 0 }, { 4540, 9.8f, 0 }, { 4650, 6.0f, 0 }, { 4800, 3.6f, 0 }, { 4990, 3.6f, 0 }, { 5209, 4.0f, 0 }, { 5500, 14.0f, 0 },
+    { 5675, 19.0f, 0 }, { 5880, 22.0f, 0 }, { 6100, 22.0f, 0 }, { 6306, 19.0f, 0 }, { 6494, 11.0f, 0 }, { 6700, 6.0f, 0 }, { 6950, 4.0f, 0 },
+    { 7110, 3.0f, 0 }, { 7300, 3.2f, 0 },
+};
+static const WFeat ft[] = {
+    { BR_TF_BRIDGE, 2870, 3030 }, { BR_TF_VIADUCT, 2870, 3030 },
+    { BR_TF_BRIDGE, 4330, 4580 }, { BR_TF_VIADUCT, 4330, 4580 },
+    { BR_TF_TUNNEL, 5920, 6260 },
+};
+static const WSide sd[] = {
+    { 0, 877, BR_SIDE_WATER, BR_SIDE_CITY },             /* the promenade: quay and harbour on the left */
+    { 2032, 3087, BR_SIDE_WATER, BR_SIDE_WATER },        /* the causeway: water both sides */
+    { 3087, 3380, BR_SIDE_WATER, BR_SIDE_FLAT },         /* lighthouse point: sea left, beach grass right */
+    { 3380, 4290, BR_SIDE_WATER, BR_SIDE_CITY },         /* dockside: harbour left, yards right */
+    { 4640, 4990, BR_SIDE_WATER, BR_SIDE_CITY },
+    { 4990, 5920, BR_SIDE_HILL, BR_SIDE_CLIFF },         /* cliff road: hillside left, sea on the right */
+    { 6260, 6560, BR_SIDE_HILL, BR_SIDE_CITY },
+};
+static const WProfile prof[] = {
+    /* 0 promenade boulevard: 3 + 3, kerbed tram median (rails in the inner right lane, bus lane outside), 7 m promenade to the quay */
+    { 3, 3, 3.4f, 6.0f, MED_KERB, EDGE_WATER, EDGE_KERB, 7.0f, 3.0f, 0, 0, PF_TRAM | PF_BUS },
+    /* 1 boulevard with a tree median */
+    { 3, 3, 3.4f, 5.0f, MED_TREES, EDGE_KERB, EDGE_KERB, 3.0f, 3.0f, 0, 0, 0 },
+    /* 2 terrace street */
+    { 2, 2, 3.4f, 0, MED_DOUBLE, EDGE_KERB, EDGE_KERB, 3.0f, 3.0f, 0, 0, 0 },
+    /* 3 neon arcade: parked cars both sides */
+    { 2, 2, 3.3f, 0, MED_DOUBLE, EDGE_KERB, EDGE_KERB, 3.2f, 3.2f, 2.4f, 2.4f, PF_PARKED },
+    /* 4 causeway */
+    { 2, 2, 3.6f, 0, MED_DOUBLE, EDGE_WATER, EDGE_WATER, 2.6f, 2.6f, 0, 0, 0 },
+    /* 5 swing bridge deck */
+    { 2, 2, 3.6f, 0, MED_DOUBLE, EDGE_JERSEY, EDGE_JERSEY, 0, 0, 0, 0, 0 },
+    /* 6 cliff road */
+    { 2, 2, 3.6f, 0, MED_DASH, EDGE_BEAM, EDGE_BEAM, 0, 0, 0, 0, 0 },
+    /* 7 tunnel */
+    { 2, 2, 3.6f, 0, MED_DOUBLE, EDGE_WALL, EDGE_WALL, 0, 0, 0, 0, 0 },
+    /* 8 the fork's one-way road */
+    { 0, 2, 3.4f, 0, MED_NONE, EDGE_KERB, EDGE_KERB, 2.6f, 2.6f, 0, 0, PF_NOARROWS },
+    /* 9 the elevated dual carriageway */
+    { 3, 3, 3.6f, 3.0f, MED_BARRIER, EDGE_JERSEY, EDGE_JERSEY, 0, 0, 0, 0, 0 },
+    /* 10 the tram cross street */
+    { 2, 2, 3.2f, 0, MED_DOUBLE, EDGE_KERB, EDGE_KERB, 3.0f, 3.0f, 0, 0, PF_TRAM | PF_NOARROWS },
+    /* 11 dockside road */
+    { 2, 2, 3.6f, 0, MED_DOUBLE, EDGE_WATER, EDGE_KERB, 3.0f, 3.0f, 0, 0, 0 },
+};
+static const WPSec ps[] = {
+    { 0, 0, 0 }, { 720, 1, 70 }, { 1163, 2, 60 }, { 1461, 3, 60 }, { 1828, 1, 60 }, { 2060, 4, 70 }, { 2850, 5, 40 }, { 3050, 4, 40 },
+    { 3322, 11, 70 }, { 4290, 9, 60 }, { 4640, 11, 60 }, { 4990, 6, 70 }, { 5880, 7, 60 }, { 6310, 6, 60 }, { 6494, 2, 70 }, { 7300, 0, 70 },
+};
+static const WKnotF fk_offs[] = { { 0.12f, 10.0f }, { 0.5f, 36.0f }, { 0.88f, 10.0f } };
+static const WBranch br[] = { { 6600, 7000, 8, fk_offs, 3, NULL, 0, BR_SIDE_CITY, BR_SIDE_CITY, 0, 1, 0 } };
+static const WJunc m_jn[] = { { 520, 90.0f, 10, 220.0f, 22.0f, 7.0f } };
+static const WXing xg[] = { { 4453, 7110 } };
+static const WKitSec kit[] = {
+    { 877, 1163, KIT_BOULEVARD }, { 1163, 1828, KIT_TOWN }, { 1828, 2032, KIT_BOULEVARD }, { 5210, 5920, KIT_COAST }, { 6494, 7300, KIT_TOWN },
+};
+static const WOver ov[] = {
+    { 60, 64, OV_GANTRY }, { 380, 384, OV_FOOTBRIDGE }, { 1700, 1704, OV_FOOTBRIDGE }, { 1940, 1972, OV_CANOPY }, { 2885, 3015, OV_TRUSS },
+    { 3700, 3704, OV_GANTRY }, { 5400, 5404, OV_GANTRY }, { 6800, 6814, OV_RAIL },
+};
+static const WRoute routes[] = { { "cliff loop", ROUTE_RANGE_LOOP, 4703, 6860, 150.0f } };
+
+/* ---------------------------------------------------------------- the roadside: which prop where.  RULE(s0, s1, prop, side, spacing,
+ * setback, jit_s, jit_o, skip, p0, p1, var, flags).  Side: RS_LEFT / RS_RIGHT / RS_BOTH / RS_ALT / RS_MEDIAN (SOURCE frame: the route
+ * may run reversed, the kit mirrors them).  Setback is metres beyond the barrier line; negative = on the pavement inside it. */
+#define RULE(s0, s1, prop, side, spc, setb, js, jo, skip, p0, p1, var, fl) { s0, s1, prop, side, spc, setb, js, jo, skip, p0, p1, var, fl }
+static const WRule rules[] = {
+    /* the lamps: style only (positions come from the theme's lamp table) */
+    RULE(0, 7548, KP_LAMP_COBRA, RS_BOTH, 40, 0.9f, 0, 0, 0, 9.0f, 9.0f, 0, 0),
+
+    /* ---- Sol Promenade 0..720: quay left, hotels and shop rows right, tram median */
+    RULE(10, 240, KP_TOWER, RS_RIGHT, 40, 9.0f, 3, 1.0f, 0.15f, 9, 14, -1, 0),
+    RULE(246, 296, KP_HOTEL, RS_RIGHT, 52, 17.0f, 0, 0, 0, 7, 7, 1, 0),
+    RULE(300, 720, KP_SHOPROW, RS_RIGHT, 29, 3.5f, 0, 0.4f, 0.08f, 3, 5, -1, 0),
+    RULE(10, 720, KP_PALM, RS_LEFT, 17, -3.2f, 2, 0.6f, 0.12f, 1.0f, 1.3f, -1, 0),
+    RULE(10, 720, KP_PALM, RS_RIGHT, 24, -1.3f, 3, 0.4f, 0.3f, 0.9f, 1.15f, -1, 0),
+    RULE(20, 720, KP_BOLLARDS, RS_LEFT, 22, -0.4f, 2, 0, 0.1f, 0, 0, 0, 0),
+    RULE(40, 720, KP_BENCH, RS_LEFT, 36, -1.6f, 3, 0.3f, 0.2f, 0, 0, 0, 0),
+    RULE(60, 720, KP_BIN, RS_LEFT, 54, -1.2f, 4, 0, 0.1f, 0, 0, 0, 0),
+    RULE(30, 720, KP_BOAT, RS_LEFT, 36, 13.0f, 4, 5.0f, 0.25f, 0.9f, 1.4f, -1, RF_WATER),
+    RULE(100, 720, KP_PIER, RS_LEFT, 120, 3.9f, 0, 0, 0.15f, 22, 28, 0, RF_WATER),
+    RULE(30, 720, KP_CATENARY, RS_MEDIAN, 36, 0, 0, 0, 0, 0, 0, 0, 0),
+    RULE(455, 475, KP_TRAMSTOP, RS_MEDIAN, 20, 0, 0, 0, 0, 0, 0, 0, 0),
+    RULE(610, 630, KP_TRAMSTOP, RS_MEDIAN, 20, 0, 0, 0, 0, 0, 0, 0, 0),
+    RULE(70, 300, KP_HOARDING, RS_RIGHT, 80, 1.2f, 4, 0, 0.3f, 2.5f, 2.5f, -1, 0),
+    RULE(680, 880, KP_FLAGS, RS_BOTH, 16, 0.6f, 1, 0, 0.1f, 7, 8, -1, 0),
+    RULE(0, 720, KP_PLANTER, RS_RIGHT, 21, -1.3f, 2, 0.1f, 0.5f, 0, 0, 0, 0),
+
+    /* ---- Fountain Circle 720..877 and the boulevard 877..1163: planters, palms, towers */
+    RULE(722, 880, KP_PALM, RS_LEFT, 12, -2.8f, 2, 0.5f, 0.1f, 1.1f, 1.4f, -1, 0),
+    RULE(722, 880, KP_PLANTER, RS_RIGHT, 13, -1.4f, 1, 0, 0.1f, 0, 0, 0, 0),
+    RULE(722, 880, KP_UMBRELLAS, RS_RIGHT, 28, 5.0f, 2, 0.5f, 0.1f, 0, 0, -1, 0),
+    RULE(722, 880, KP_KIOSK, RS_RIGHT, 70, 4.5f, 2, 0, 0.1f, 0, 0, -1, 0),
+    RULE(740, 1163, KP_TOWER, RS_RIGHT, 38, 8.0f, 3, 1.2f, 0.1f, 12, 20, -1, 0),
+    RULE(900, 1163, KP_TERRACE, RS_LEFT, 25, 4.0f, 0, 0.4f, 0.1f, 3, 4, -1, 0),
+    RULE(880, 1163, KP_BROAD, RS_BOTH, 18, -1.0f, 2, 0.4f, 0.25f, 0.9f, 1.2f, -1, 0),
+    RULE(880, 1163, KP_BUSSTOP, RS_RIGHT, 120, -1.5f, 0, 0, 0, 0, 0, 1, 0),
+
+    /* ---- Terrace Lane 1163..1461: terraced houses, cypresses, hedges */
+    RULE(1163, 1461, KP_TERRACE, RS_BOTH, 25, 4.5f, 0, 0.5f, 0.08f, 2, 4, -1, 0),
+    RULE(1163, 1461, KP_CYPRESS, RS_BOTH, 14, 1.8f, 2, 0.6f, 0.3f, 0.9f, 1.3f, -1, 0),
+    RULE(1163, 1461, KP_HEDGE, RS_ALT, 10, 2.6f, 1, 0.2f, 0.4f, 8, 10, 0, 0),
+    RULE(1163, 1461, KP_PARKED, RS_ALT, 36, -1.0f, 3, 0.2f, 0.3f, 0, 0, 0, 0),
+
+    /* ---- Neon Arcade 1461..1828: shop rows tight to the street, hoardings, awnings, kiosks */
+    RULE(1461, 1828, KP_SHOPROW, RS_BOTH, 29, 1.2f, 0, 0.2f, 0.04f, 3, 5, -1, 0),
+    RULE(1470, 1820, KP_HOARDING, RS_ALT, 60, -0.2f, 3, 0, 0.3f, 3.6f, 3.6f, -1, 0),
+    RULE(1470, 1820, KP_BIN, RS_BOTH, 50, -1.0f, 4, 0, 0.2f, 0, 0, 0, 0),
+
+    /* ---- Hotel Corner 1828..2032: towers and a petrol canopy beyond */
+    RULE(1830, 2032, KP_TOWER, RS_RIGHT, 40, 10.0f, 2, 1.0f, 0.0f, 16, 22, -1, 0),
+    RULE(1830, 2032, KP_TERRACE, RS_LEFT, 25, 4.0f, 0, 0.4f, 0.1f, 4, 6, -1, 0),
+    RULE(1830, 2032, KP_FLAGS, RS_LEFT, 14, 0.5f, 1, 0, 0.1f, 7, 9, -1, 0),
+    RULE(1830, 2032, KP_BROAD, RS_RIGHT, 20, -0.8f, 2, 0.4f, 0.3f, 1.0f, 1.2f, -1, 0),
+
+    /* ---- Marina Causeway 2032..3087: boats and pontoons both sides, reeds, a crane across the basin */
+    RULE(2040, 3087, KP_BOAT, RS_BOTH, 26, 12.0f, 6, 8.0f, 0.2f, 0.8f, 1.7f, -1, RF_WATER),
+    RULE(2040, 3087, KP_PIER, RS_BOTH, 90, 3.9f, 8, 0, 0.1f, 22, 30, 0, RF_WATER),
+    RULE(2040, 3087, KP_BUOY, RS_BOTH, 30, 38.0f, 6, 12.0f, 0.3f, 1.0f, 1.5f, 0, RF_WATER),
+    RULE(2040, 3087, KP_PALM, RS_ALT, 40, -1.2f, 4, 0.2f, 0.2f, 1.0f, 1.3f, -1, RF_ANYSIDE),
+    RULE(2200, 3087, KP_CRANE, RS_RIGHT, 220, 46.0f, 12, 6.0f, 0.0f, 24, 30, 0, RF_WATER | RF_ANYSIDE),
+    RULE(2040, 3087, KP_BOLLARDS, RS_BOTH, 28, -0.4f, 2, 0, 0.2f, 0, 0, 0, 0),
+
+    /* ---- Swing Bridge 2870..3030: lamps and flags on the deck */
+    RULE(2872, 3030, KP_FLAGS, RS_BOTH, 26, 0, 0, 0, 0.2f, 6, 6, -1, RF_DECK),
+
+    /* ---- Lighthouse Point 3087..3380: rocks, beach grass, a few cypresses */
+    RULE(3090, 3380, KP_ROCK, RS_BOTH, 14, 3.0f, 3, 1.5f, 0.2f, 0.8f, 1.8f, 0, 0),
+    RULE(3090, 3380, KP_BUSH, RS_RIGHT, 9, 4.5f, 2, 2.0f, 0.3f, 0.8f, 1.2f, 0, 0),
+    RULE(3090, 3380, KP_CYPRESS, RS_RIGHT, 24, 9.0f, 3, 2.0f, 0.3f, 1.0f, 1.4f, -1, 0),
+    RULE(3090, 3380, KP_REEDS, RS_RIGHT, 12, 2.2f, 3, 0.6f, 0.2f, 1.0f, 1.5f, 0, 0),
+
+    /* ---- Dockside 3380..4290 and 4640..4990: containers, warehouses, cranes, harbour on the left */
+    RULE(3390, 4290, KP_WAREHOUSE, RS_RIGHT, 56, 8.0f, 4, 1.5f, 0.1f, 8, 11, -1, 0),
+    RULE(3390, 4290, KP_CONTAINERS, RS_RIGHT, 24, 40.0f, 3, 4.0f, 0.3f, 0, 0, 0, 0),
+    RULE(3390, 4290, KP_CRANE, RS_LEFT, 180, 14.0f, 10, 3.0f, 0.0f, 24, 30, 0, RF_WATER | RF_ANYSIDE),
+    RULE(3390, 4290, KP_BOAT, RS_LEFT, 44, 16.0f, 5, 5.0f, 0.4f, 1.6f, 2.4f, -1, RF_WATER),
+    RULE(3390, 4290, KP_FENCE, RS_RIGHT, 10, 1.0f, 0, 0, 0.0f, 8, 8, 0, 0),
+    RULE(4640, 4990, KP_WAREHOUSE, RS_RIGHT, 56, 8.0f, 4, 1.5f, 0.1f, 8, 11, -1, 0),
+    RULE(4640, 4990, KP_CONTAINERS, RS_RIGHT, 26, 38.0f, 3, 4.0f, 0.3f, 0, 0, 0, 0),
+    RULE(4640, 4990, KP_BOAT, RS_LEFT, 44, 16.0f, 5, 5.0f, 0.4f, 1.6f, 2.4f, -1, RF_WATER),
+
+    /* ---- Dockside Viaduct 4330..4580: yards below, silos beyond (ANYSIDE: no ground under a viaduct) */
+    RULE(4300, 4620, KP_CONTAINERS, RS_BOTH, 30, 3.0f, 3, 2.0f, 0.2f, 0, 0, 0, RF_ANYSIDE),
+    RULE(4300, 4620, KP_WAREHOUSE, RS_RIGHT, 60, 16.0f, 4, 1.0f, 0.2f, 8, 10, -1, RF_ANYSIDE),
+
+    /* ---- Cliff Road 4990..5920: sea on the right, hillside villas on the left, cypresses, rocks */
+    RULE(4994, 5920, KP_VILLA, RS_LEFT, 44, 9.0f, 8, 3.0f, 0.2f, 0, 0, -1, 0),
+    RULE(4994, 5920, KP_CYPRESS, RS_LEFT, 16, 4.0f, 3, 2.5f, 0.2f, 1.0f, 1.5f, -1, 0),
+    RULE(4994, 5920, KP_BROAD, RS_LEFT, 28, 11.0f, 5, 3.0f, 0.3f, 1.0f, 1.3f, -1, 0),
+    RULE(4994, 5920, KP_ROCK, RS_RIGHT, 20, 2.0f, 4, 1.0f, 0.3f, 1.0f, 1.8f, 0, 0),
+    RULE(4994, 5920, KP_BUSH, RS_RIGHT, 14, 3.5f, 3, 1.0f, 0.4f, 0.8f, 1.2f, 0, 0),
+    RULE(4994, 5400, KP_ROCKFACE, RS_LEFT, 40, 1.8f, 5, 0.5f, 0.3f, 1.0f, 1.4f, 0, 0),
+
+    /* ---- Back Streets 6494..7548 (and a promenade run-in): terraces, cypresses, parked cars, a kiosk */
+    RULE(6500, 7548, KP_TERRACE, RS_BOTH, 25, 4.2f, 0, 0.5f, 0.1f, 2, 4, -1, 0),
+    RULE(6500, 7548, KP_CYPRESS, RS_BOTH, 18, 1.8f, 2, 0.5f, 0.35f, 0.9f, 1.3f, -1, 0),
+    RULE(6500, 7548, KP_HEDGE, RS_ALT, 10, 2.6f, 1, 0.2f, 0.5f, 8, 10, 0, 0),
+    RULE(7140, 7548, KP_TOWER, RS_RIGHT, 40, 10.0f, 3, 1.0f, 0.1f, 8, 12, -1, 0),
+    RULE(7300, 7548, KP_PALM, RS_LEFT, 17, -3.2f, 2, 0.6f, 0.12f, 1.0f, 1.3f, -1, 0),
+    RULE(7330, 7548, KP_SHOPROW, RS_RIGHT, 29, 3.5f, 0, 0.4f, 0.08f, 3, 5, -1, 0),
+};
+
+static const WLandmark landmarks[] = {
+    { KP_LIGHTHOUSE, 3200.0f, -232.0f, 1.25f, 0.0f, 34.0f, -3.1f, 0 },
+};
+
+const WLoc LOC_marina_mile = {
+    .id = "marina-mile", .name = "Marina Mile", .region = BR_REGION_COAST, .built = 1,
+    .track = {
+        .id = "marina-mile", .region = BR_REGION_COAST, .theme = 3, .traffic_class = 1,
+        .nkn = (int)(sizeof m_kn / sizeof m_kn[0]), .kn = m_kn, .nft = (int)(sizeof ft / sizeof ft[0]), .ft = ft,
+        .nsd = (int)(sizeof sd / sizeof sd[0]), .sd = sd, .side_l = BR_SIDE_CITY, .side_r = BR_SIDE_CITY, .start_off = 0, .snow_y = 0,
+        .path = path, .npath = (int)(sizeof path / sizeof path[0]),
+        .prof = prof, .nprof = (int)(sizeof prof / sizeof prof[0]), .ps = ps, .nps = (int)(sizeof ps / sizeof ps[0]),
+        .br = br, .nbr = 1, .jn = m_jn, .njn = 1, .xg = xg, .nxg = 1,
+        .routes = routes, .nroutes = 1, .kit = kit, .nkit = (int)(sizeof kit / sizeof kit[0]),
+        .ov = ov, .nov = (int)(sizeof ov / sizeof ov[0]),
+        .bank_gain = 1.0f, .bank_max = 0.035f, .traffic_per_10s = 3.2f, .lap_estimate = 140.0f,
+    },
+    .theme = {
+        .sky_zen = { 0x1B, 0x2A, 0x6E, 255 }, .sky_mid = { 0x8C, 0x4F, 0x8E, 255 }, .sky_hor = { 0xFF, 0x9C, 0x6E, 255 },
+        .fog = { 0xC2, 0x7B, 0x86, 255 }, .fog0 = 150, .fog1 = 520,
+        .key_dir = { -0.70f, 0.25f, -0.55f }, .key = { 0xFF, 0xA9, 0x7C, 255 }, .amb_up = { 0x7F, 0x72, 0xB0, 255 }, .amb_dn = { 0x5A, 0x44, 0x50, 255 },
+        .tun_key = { 0x46, 0x3E, 0x30, 255 }, .tun_up = { 0x96, 0x7D, 0x5A, 255 }, .tun_dn = { 0x6E, 0x5A, 0x3E, 255 }, .tun_fog = { 0x28, 0x1E, 0x14, 255 },
+        .base = 0.62f, .base_tint = { 0xFF, 0xDC, 0xD0, 255 }, .lamp_col = { 0xFF, 0xC6, 0x86, 255 }, .lamp_mode = 1, .lamp_sp = 34,
+        .stars = 0, .orb_dir = { -0.70f, 0.25f, -0.55f }, .orb_col = { 0xFF, 0xC8, 0x90, 255 }, .orb_glow = { 0xFF, 0x8A, 0x5A, 255 }, .orb_size = 300,
+        .backdrop = 1, .ridge_tint = { 0x8F, 0x5A, 0x84, 255 }, .floor_tint = { 255, 255, 255, 255 }, .ridge_h = 120,
+        .tun_pitch = 9.0f, .tun_amp = 0.55f, .tun_wall = { 255, 200, 140, 255 },
+    },
+    .pal = {
+        .wall = { 0xE9C9A0, 0xF1A98C, 0xB8553A, 0xC9C4BC }, .roof = { 0xC0452F, 0x6F7B86 }, .trim = 0xF4EFE2,
+        .glass = { 0x2C5C8E, 0x1A2D4E }, .lit = { 0xFFD27A, 0xBFE6FF },
+        .neon = { 0xFF3FA8, 0x2FD8FF, 0xFFB020, 0x6CFF7A }, .awning = { 0xD8453A, 0x1FA79A, 0xF2E4C0, 0xF28A1E },
+        .paint = { 0x5E7C94, 0xC0392B, 0xD4372F, 0xF0E6D2 }, .leaf = { 0x1F5A3A, 0x2F8A4A, 0x6FC060 },
+        .bark = 0x6B4A32, .rock = 0x8A7F78, .sand = 0xE8D4A0, .water0 = 0x1F4F86, .water1 = 0x3C8FB8, .accent = 0x1FA79A,
+        .lit_frac = 0.55f, .dusk = 0.5f,
+    },
+    .rules = rules, .nrules = (int)(sizeof rules / sizeof rules[0]),
+    .landmarks = landmarks, .nlandmarks = 1,
+    .link_out = { 6494, 7548 }, .link_in = { 0, 1163 },
+    .landmark_name = "the lighthouse",
+};

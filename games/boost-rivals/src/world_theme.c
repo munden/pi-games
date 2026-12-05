@@ -76,6 +76,16 @@ void w_theme_set(int index)
     th_index = index;
 }
 
+void w_theme_use(const WTheme *t)
+{
+    TH = *t;
+    th_index = -1000;
+    if (TH.tun_key.a == 0 && TH.tun_key.r == 0 && TH.tun_key.g == 0 && TH.tun_key.b == 0) {      /* tunnel light defaults when the location leaves them out */
+        TH.tun_key = hx(0x463E30); TH.tun_up = hx(0x967D5A); TH.tun_dn = hx(0x6E5A3E); TH.tun_fog = hx(0x281E14);
+    }
+    if (TH.floor_tint.r == 0 && TH.floor_tint.g == 0 && TH.floor_tint.b == 0) TH.floor_tint = hx(0xFFFFFF);
+}
+
 /* ---------------------------------------------------------------- lamp table */
 void w_world_prepare(void)
 {

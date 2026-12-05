@@ -980,4 +980,32 @@ void  br_track_dump(void);                                         /* the lap as
 
 /* end of T8 additions */
 
+/* ======================================================================== World pipeline additions (locations; world_loc.c)
+ * Fifteen planned locations in three regions (Sunward Coast, Iron Basin, Frost and Wild) plus ten link routes.  Every location has a
+ * LAYOUT INDEX for br_track_load(); 0..5 are the six legacy tracks (unchanged), 6..9 are dev layouts (engine test, long loop, chain
+ * test, kit showroom), the locations follow from BR_LOC_FIRST in registry order, then the link routes from BR_LINK_FIRST.  A location
+ * that is not built yet loads a legacy layout of its region, so every index is playable.  Routes (forward, reverse, short loop ...) are
+ * the ordinary br_track_route_*() calls on the layout index. */
+#define BR_LOC_FIRST   10
+#define BR_LOC_N       15
+#define BR_LINK_FIRST  25
+#define BR_LINK_N      10
+int         br_loc_count(void);                                    /* 15 */
+const char *br_loc_id(int k);                                      /* "marina-mile" */
+const char *br_loc_name(int k);                                    /* "Marina Mile" */
+const char *br_loc_region_name(int region);                        /* "Sunward Coast" ... */
+int         br_loc_region(int k);                                  /* BR_REGION_* */
+int         br_loc_built(int k);                                   /* 1 = a real location, 0 = still a stand-in */
+int         br_loc_layout(int k);                                  /* layout index for br_track_load */
+const char *br_loc_landmark(int k);                                /* what the landmark is called, "" when none */
+float       br_loc_lap_estimate(int k);                            /* seconds, 0 when not built */
+float       br_loc_length(int k);                                  /* spine length in metres, 0 when not built */
+int         br_loc_map(int k, float *xy, int max_pts);             /* map polyline (x east, y north, metres) of the spine, 0 when not built */
+int         br_loc_link_count(void);                               /* 10 */
+int         br_loc_link_layout(int k);                             /* layout index of link route k */
+int         br_loc_link_ends(int k, int *from_loc, int *to_loc);   /* the two locations it joins; returns 1 when both are built (the route exists) */
+int         br_track_loc(void);                                    /* registry index of the loaded location, -1 when none (legacy / dev / link) */
+
+/* end of world pipeline additions */
+
 #endif /* BR_H */

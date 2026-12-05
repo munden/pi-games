@@ -12,6 +12,7 @@
  * Every segment is painted far to near in PG3D_BG order (no depth buffer); scenery.c paints its own per-segment meshes from inside
  * br_track_render() through br_scenery_segment(). */
 #include "track_priv.h"
+#include "loc.h"
 
 #include <stdio.h>
 
@@ -168,12 +169,14 @@ static PG_Color mulc(PG_Color a, PG_Color t, float m)
     return pg_rgb((uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(b > 255 ? 255 : b));
 }
 
+static float tun_pitch(void) { const WTheme *t = w_theme(); return t->tun_pitch > 2.0f ? t->tun_pitch : 12.0f; }   /* a location may set the lamp rhythm */
+static float tun_amp(void) { const WTheme *t = w_theme(); return t->tun_amp > 0.01f ? t->tun_amp : 0.5f; }
 static float lamp_b(float s, int lod)          /* tunnel lighting pools: 1 under a lamp (every 12 m), 0.5 between; averaged when cells are long */
 {
-    if (lod > 0) return 0.78f;
-    float ph = fmodf(s, 12.0f) / 12.0f;
+    if (lod > 0) return 1.0f - 0.56f * tun_amp();
+    float P = tun_pitch(), ph = fmodf(s, P) / P;
     float t = ph < 0.5f ? ph * 2 : (1 - ph) * 2;
-    return 1.0f - 0.5f * t;
+    return 1.0f - tun_amp() * t;
 }
 
 /* ---- ground beside the road */
@@ -304,12 +307,15 @@ static void tunnel_cell(BR_MB *mb, float s_a, float cell, int lod)
         if (j >= 4) { shade0 = 0.55f + 0.30f * (float)(8 - j) / 4.0f; shade1 = 0.55f + 0.30f * (float)(7 - j) / 4.0f; }
         PG_Color c[4];
         float f[4] = { shade0 * la, shade1 * la, shade1 * lb, shade0 * lb };
-        for (int k = 0; k < 4; k++) { float v = f[k] > 1 ? 1 : f[k]; c[k] = pg_rgb((uint8_t)(255 * v), (uint8_t)(238 * v), (uint8_t)(205 * v)); }
+        const WTheme *tw = w_theme();
+        int own = tw->tun_wall.r | tw->tun_wall.g | tw->tun_wall.b;
+        float wr = own ? (float)tw->tun_wall.r : 255.0f, wg = own ? (float)tw->tun_wall.g : 238.0f, wb = own ? (float)tw->tun_wall.b : 205.0f;
+        for (int k = 0; k < 4; k++) { float v = f[k] > 1 ? 1 : f[k]; c[k] = pg_rgb((uint8_t)(wr * v), (uint8_t)(wg * v), (uint8_t)(wb * v)); }
         float t[8] = { uv.u0, uv.v1, uv.u1, uv.v1, uv.u1, uv.v0, uv.u0, uv.v0 };
         br_mb_quad(mb, p, t, c, &inward, 0);
     }
     /* ceiling lamp strip: lamps every 12 m */
-    for (float sl = ceilf(s_a / 12.0f) * 12.0f; sl < s_a + cell - 0.01f; sl += 12.0f) {
+    for (float sl = ceilf(s_a / tun_pitch()) * tun_pitch(); sl < s_a + cell - 0.01f; sl += tun_pitch()) {
         BR_TrackPoint L0, L1;
         br_track_at(sl - 0.6f, &L0); br_track_at(sl + 0.6f, &L1);
         PG_V3 p[4] = { rowh(&L0, -1.0f, 7.1f), rowh(&L0, 1.0f, 7.1f), rowh(&L1, 1.0f, 7.1f), rowh(&L1, -1.0f, 7.1f) };
@@ -564,6 +570,12 @@ static void free_meshes(void)
     for (int k = 0; k < 4; k++) if (g_gb[k]) { br_mb_free(g_gb[k]); g_gb[k] = NULL; }
 }
 
+/* layout index space: see loc.h (0..5 legacy, 6 test, 7 long, 8 chain, 9 kit showroom, 10.. locations, then link routes) */
+static const WTrackDef *legacy_for(int index, int region)
+{
+    int base = region == BR_REGION_CITY ? 2 : region == BR_REGION_MOUNTAIN ? 4 : 0;
+    return &W_TRACKS[base + (index & 1)];
+}
 const WTrackDef *trk_def_of(int index)
 {
     static WTrackDef lng; static int have_long;
@@ -573,8 +585,19 @@ const WTrackDef *trk_def_of(int index)
         return &lng;
     }
     if (index == W_NTRACKS + 2) return trk_chain_test();         /* 8: a chained link route of two ranges */
-    if (index < 0 || index > W_NTRACKS + 2) index = 0;
-    return &W_TRACKS[index];
+    if (index == BR_LAYOUT_KITSHOW) return LOC_kitshow.built ? &LOC_kitshow.track : &W_TEST_TRACK;
+    if (index >= BR_LAYOUT_LOC0 && index < BR_LAYOUT_LINK0) {
+        const WLoc *l = w_loc(index - BR_LAYOUT_LOC0);
+        if (l->built) return &l->track;
+        return legacy_for(index, l->region);                      /* not built yet: a legacy layout of the same region stands in */
+    }
+    if (index >= BR_LAYOUT_LINK0 && index < BR_LAYOUT_COUNT) {
+        const WTrackDef *d = w_link_def(index - BR_LAYOUT_LINK0);
+        if (d) return d;
+        return legacy_for(index, BR_REGION_COAST);
+    }
+    if (index < 0 || index >= BR_LAYOUT_COUNT) index = 0;
+    return &W_TRACKS[index < W_NTRACKS ? index : 0];
 }
 int br_track_route_count(int track) { const WTrackDef *d = trk_def_of(track); return 1 + (d->routes ? d->nroutes : 0); }
 const char *br_track_route_name(int track, int route)
@@ -587,7 +610,7 @@ int br_track_route_index(void) { return cur_route; }
 
 int br_track_load_route(int index, int route, int reverse)
 {
-    if (index < 0 || index > W_NTRACKS + 2) index = 0;
+    if (index < 0 || index >= BR_LAYOUT_COUNT) index = 0;
     int first = (cur < 0);
     free_meshes();
     trk_route_prefer_clear();
@@ -595,15 +618,19 @@ int br_track_load_route(int index, int route, int reverse)
     if (def->nlegs > 0 && route == 0) route = 1;        /* a composed (chained) definition is only its link route */
     cur = index; cur_route = route; cur_rev = reverse;
     w_tex_init();
+    double t_load0 = (double)SDL_GetTicks();
     trk_build_all(def, reverse, route);
-    w_theme_set(def->theme);
+    const WLoc *loc = w_loc_of_def(def);
+    if (loc) w_theme_use(&loc->theme); else w_theme_set(def->theme);
     w_world_prepare();
+    lt_request(loc);                                         /* the location's textures are painted by the first frame (world_ltex.c) */
+    w_kit_load(loc && def == &loc->track ? loc : NULL);
     SM = calloc((size_t)NSEGS, sizeof *SM);
     if (!SM) pg_fatal("out of memory (track meshes)");
     g_mb = br_mb_new();
     for (int k = 0; k < 4; k++) g_gb[k] = br_mb_new();
     g_fresh = 1; frame_no = 0;
-    pg_log("track %s%s%s: %.0f m, %d strands, %d segments", def->id, route ? " route " : "", route ? br_track_route_name(index, route) : "", (double)ST[0].n, NST, NSEGS);
+    pg_log("track %s%s%s: %.0f m, %d strands, %d segments, loaded in %.0f ms", def->id, route ? " route " : "", route ? br_track_route_name(index, route) : "", (double)ST[0].n, NST, NSEGS, (double)SDL_GetTicks() - t_load0);
     if (!first) br_scenery_rebuild();
     trk_dev_loaded();
     if (getenv("BR_TAKEFORK")) for (int b = 0; b < br_track_branch_count(); b++) { BR_Branch bb; if (br_track_branch(b, &bb)) br_track_route_prefer(bb.strand, 1); }   /* dev: lookahead takes every fork */
@@ -632,7 +659,7 @@ void br_track_render(SDL_Renderer *r, int phase)
     {   /* dev only: BR_TRACKSWAP=n loads the next layout after n frames (exercises the rebuild path under the sanitizers) */
         static int frames = 0, swap_at = -2;
         if (swap_at == -2) { const char *e = getenv("BR_TRACKSWAP"); swap_at = e ? atoi(e) : -1; }
-        if (swap_at > 0 && ++frames == swap_at) { br_track_load((cur + 1) % (W_NTRACKS + 3)); return; }
+        if (swap_at > 0 && ++frames == swap_at) { br_track_load((cur + 1) % BR_LAYOUT_COUNT); return; }
     }
     if (trk_dev_map_active()) return;                    /* the top-down debug map replaces the 3D world */
     const BR_View *v = br_view();
