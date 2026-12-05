@@ -267,7 +267,11 @@ static void gantry(BR_MB *mbs[SC_N], float s)
     BR_UV pier = wp_uv(WP_PIER), truss = wp_uv(WP_TRUSS), board = wp_uv(WP_GANTRY);
     for (int side = -1; side <= 1; side += 2) {
         PG_V3 c = pg_v3_add(t.pos, pg_v3_scale(ax, (float)side * hw)); c.y = t.pos.y + 4.1f;
-        br_mb_box(mbs[SC_PROP], c, ax, pg_v3(0, 1, 0), az, 0.30f, 4.2f, 0.30f, pier, pg_rgb(235, 235, 235), 0);
+        br_mb_box(mbs[SC_PROP], c, ax, pg_v3(0, 1, 0), az, 0.40f, 4.2f, 0.40f, truss, pg_rgb(235, 235, 235), 0);          /* lattice-painted column */
+        PG_V3 pc = c; pc.y = t.pos.y + 0.45f;
+        br_mb_box(mbs[SC_PROP], pc, ax, pg_v3(0, 1, 0), az, 0.62f, 0.45f, 0.62f, pier, pg_rgb(235, 235, 235), 0);          /* concrete plinth */
+        pc.y = t.pos.y + 1.15f;
+        br_mb_box(mbs[SC_PROP], pc, ax, pg_v3(0, 1, 0), az, 0.46f, 0.12f, 0.46f, pier, pg_rgb(190, 175, 60), 0);           /* yellow collar */
     }
     PG_V3 l = pg_v3_add(t.pos, pg_v3_scale(ax, -hw)), r = pg_v3_add(t.pos, pg_v3_scale(ax, hw));
     PG_V3 tp[4] = { pg_v3(l.x, t.pos.y + 7.0f, l.z), pg_v3(r.x, t.pos.y + 7.0f, r.z), pg_v3(r.x, t.pos.y + 8.3f, r.z), pg_v3(l.x, t.pos.y + 8.3f, l.z) };

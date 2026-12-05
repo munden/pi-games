@@ -496,10 +496,11 @@ void lf_paint_fjord(WLTex *lt, const WPal *p)
 {
     (void)p;
     to_role(lt, KRF_NEEDLE, t_needle(301u, C(0x10281C), C(0x1A3F2C), C(0x2A5C3C), C(0xC8D4DC), 0.0f));
-    uint32_t sl[5] = { C(0x6E8092), C(0x92A6B6), C(0x6A5A52), C(0x587A52), C(0xA8B6C2) };
-    to_role(lt, KRF_STRATA, t_bands(64, 32, 311u, sl, 5, 6, 0, 0.0f));
-    uint32_t wet[5] = { C(0x4C5E70), C(0x627888), C(0x56463E), C(0x426444), C(0x7C8E9C) };
-    to_role(lt, KRF_STRATA2, t_bands(64, 32, 321u, wet, 5, 7, 0, 0.0f));
+    /* round 3: grey-blue slate in beds of different heights with vertical joints and dark crevices, and a snow ledge in the pile */
+    uint32_t sl[6] = { C(0x66788C), C(0x8498AC), C(0x4E5E70), C(0x76889A), C(0xE2EAF2), C(0x5A6C80) };
+    to_role(lt, KRF_STRATA, t_strata2(64, 32, 311u, sl, 6));
+    uint32_t wet[6] = { C(0x44566A), C(0x5C7084), C(0x364658), C(0x506478), C(0xC8D6E4), C(0x3E5064) };
+    to_role(lt, KRF_STRATA2, t_strata2(64, 32, 321u, wet, 6));
     to_role(lt, KRF_TOP, t_tile(32, 32, 331u, C(0x3C5A2C), C(0x6C8A4A), 0.35f, 4));
     to_role(lt, KR_SNOW, t_snow(341u, C(0xD8E0E6), C(0x8C9CA8)));
     to_role(lt, KR_ROCK, t_tile(32, 32, 361u, C(0x48545E), C(0x7C8A94), 0.35f, 4));

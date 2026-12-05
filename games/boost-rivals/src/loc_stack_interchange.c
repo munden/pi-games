@@ -193,6 +193,26 @@ static const WRule rules[] = {
     RULE(6720, 7342, KP_HOARDING, RS_BOTH, 90, 3.0f, 4, 0, 0.3f, 3.6f, 3.6f, -1, 0),
     RULE(7060, 7140, KP_TOLL, RS_RIGHT, 80, 7.0f, 0, 0, 0.0f, 0, 0, -1, 0),
     RULE(6720, 7342, KP_PARKDECK, RS_LEFT, 170, 36.0f, 6, 2.0f, 0.0f, 0, 0, 0, 0),
+    /* round 3: the elevated and link stretches the kit audit found bare: towers and blocks rising beside the deck, hoardings, light towers, pylons */
+    RULE(950, 1200, KP_TOWER, RS_BOTH, 75, 26.0f, 3, 3.0f, 0.0f, 18, 36, -1, 0),
+    RULE(950, 1200, KP_TERRACE, RS_BOTH, 40, 16.0f, 0, 0.6f, 0.0f, 5, 8, 1, 0),
+    RULE(950, 1200, KP_HOARDING, RS_BOTH, 100, 3.0f, 4, 0, 0.0f, 3.6f, 3.6f, -1, 0),
+    RULE(1625, 1925, KP_TOWER, RS_BOTH, 80, 30.0f, 3, 3.0f, 0.0f, 20, 40, -1, 0),
+    RULE(1625, 1925, KP_HOARDING, RS_BOTH, 90, 2.0f, 4, 0, 0.0f, 3.6f, 3.6f, -1, RF_DECK),
+    RULE(1625, 1925, KP_PYLON, RS_BOTH, 110, 14.0f, 6, 3.0f, 0.0f, 0, 0, 0, 0),
+    RULE(3300, 3725, KP_TOWER, RS_BOTH, 85, 26.0f, 3, 3.0f, 0.0f, 20, 40, -1, 0),
+    RULE(3300, 3725, KP_TERRACE, RS_BOTH, 44, 16.0f, 0, 0.6f, 0.0f, 5, 8, 1, 0),
+    RULE(3300, 3725, KP_HOARDING, RS_BOTH, 100, 3.0f, 4, 0, 0.0f, 3.6f, 3.6f, -1, 0),
+    RULE(3300, 3725, KP_LIGHTTOWER, RS_BOTH, 140, 3.5f, 4, 0, 0.0f, 24, 28, 0, 0),
+    RULE(4025, 4425, KP_TOWER, RS_BOTH, 80, 30.0f, 3, 3.0f, 0.0f, 20, 40, -1, 0),
+    RULE(4025, 4425, KP_HOARDING, RS_BOTH, 90, 2.0f, 4, 0, 0.0f, 3.6f, 3.6f, -1, RF_DECK),
+    RULE(4025, 4425, KP_PYLON, RS_BOTH, 110, 14.0f, 6, 3.0f, 0.0f, 0, 0, 0, 0),
+    RULE(5675, 5875, KP_TOWER, RS_BOTH, 70, 26.0f, 3, 3.0f, 0.0f, 18, 36, -1, 0),
+    RULE(5675, 5875, KP_TERRACE, RS_BOTH, 40, 16.0f, 0, 0.6f, 0.0f, 5, 8, 1, 0),
+    RULE(5675, 5875, KP_HOARDING, RS_BOTH, 90, 3.0f, 4, 0, 0.0f, 3.6f, 3.6f, -1, 0),
+    RULE(6350, 6725, KP_TOWER, RS_BOTH, 80, 30.0f, 3, 3.0f, 0.0f, 20, 40, -1, 0),
+    RULE(6350, 6725, KP_HOARDING, RS_BOTH, 90, 2.0f, 4, 0, 0.0f, 3.6f, 3.6f, -1, RF_DECK),
+    RULE(6350, 6725, KP_PYLON, RS_BOTH, 110, 14.0f, 6, 3.0f, 0.0f, 0, 0, 0, 0),
 };
 
 /* the red mast: a tall lattice mast with warning lights beside the loop, seen from the whole interchange */

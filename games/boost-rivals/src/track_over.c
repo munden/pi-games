@@ -33,7 +33,13 @@ static void gantry(BR_MB *mb, float s)
     Ctx c; ctx_at(&c, mb, s);
     PG_Color grey = pg_rgb(215, 220, 228), dark = pg_rgb(170, 176, 190);
     float hw = c.hw;
-    for (int side = -1; side <= 1; side += 2) box(&c, (float)side * hw, 3.9f, 0, 0.32f, 4.0f, 0.32f, c.steel, grey);
+    for (int side = -1; side <= 1; side += 2) {                                             /* painted steel columns on concrete plinths, hazard-banded at the foot */
+        float x = (float)side * hw;
+        box(&c, x, 3.9f, 0, 0.40f, 4.0f, 0.40f, c.steel, grey);
+        box(&c, x, 0.55f, 0, 0.66f, 0.55f, 0.66f, c.conc, pg_rgb(200, 202, 206));
+        box(&c, x, 1.45f, 0, 0.46f, 0.18f, 0.46f, c.steel, pg_rgb(235, 190, 40));
+        box(&c, x, 6.2f, 0, 0.50f, 0.22f, 0.50f, c.steel, dark);                           /* capping flange under the beam */
+    }
     box(&c, 0, 7.45f, 0, hw + 0.3f, 0.6f, 0.45f, c.steel, grey);                           /* beam, underside at 6.85 m */
     for (int k = -1; k <= 1; k += 2) box(&c, (float)k * hw * 0.5f, 9.1f, 0, hw * 0.4f, 1.15f, 0.12f, c.conc, dark);     /* sign boards above the beam */
 }
