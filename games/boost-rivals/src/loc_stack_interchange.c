@@ -24,6 +24,7 @@
  * Routes: 0 full lap; 1 "short cut" (s = 6,772 over the start line to 3,330: leaves out the climb to the fourth deck and the loop's far
  * half).  The default full lap includes the whole knot, so route 0 is the long variant.  Reverse is built in. */
 #include "loc.h"
+#include "kit_land.h"
 #include "kit_iron.h"
 
 static const TCmd path[] = {
@@ -198,11 +199,8 @@ static const WRule rules[] = {
 static const WLandmark landmarks[] = {
     { KP_MAST, 2800.0f, -230.0f, 1.0f, 0.0f, 150.0f, 0, 0 },
     { KP_TOWER, 2900.0f, -300.0f, 1.0f, 20.0f, 60.0f, 0, 0 },
-    /* the stack itself: three ramp decks piled at different heights and yaws inside the loop, seen from the whole lap */
-    { KP_INTERCHANGE, 2650.0f, -110.0f, 1.0f, 0.0f, 10.0f, 0, 0 },
-    { KP_INTERCHANGE, 2660.0f, -120.0f, 1.0f, 55.0f, 18.0f, 0, 0 },
-    { KP_INTERCHANGE, 2670.0f, -105.0f, 1.0f, 115.0f, 26.0f, 0, 0 },
-    { KP_INTERCHANGE, 2680.0f, -125.0f, 1.0f, 170.0f, 34.0f, 0, 0 },
+    /* the stack itself: four crossing decks on piers, seen from the approach roads and the whole lap */
+    { KPL_STACK, 2450.0f, 180.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0 },
 };
 
 const WLoc LOC_stack_interchange = {

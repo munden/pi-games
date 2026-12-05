@@ -18,6 +18,7 @@
  *   4938    Old Wall: the town wall, hedges, then the second gate tunnel (s = 5,700 to 5,790)
  *   5514    Station Avenue: plane trees, hotels and terraces, home to the start line */
 #include "loc.h"
+#include "kit_land.h"
 #include "kit_sunward.h"
 
 static const TCmd path[] = {
@@ -204,7 +205,8 @@ static const WRule rules[] = {
 };
 
 static const WLandmark landmarks[] = {
-    { KP_CHIMNEY, 3400.0f, 80.0f, 4.5f, 0.0f, 0.0f, 0.0f, 0 },
+    { KPL_LOCK, 3330.0f, 30.0f, 1.6f, 0.0f, 0.0f, 3.5f, 0 },
+    { KPL_MILL, 2600.0f, -45.0f, 2.1f, 0.0f, 0.0f, 0.0f, 0 },
 };
 
 const WLoc LOC_old_canal_town = {
@@ -240,7 +242,7 @@ const WLoc LOC_old_canal_town = {
     },
     .paint = sw_paint_canal,
     .rules = rules, .nrules = (int)(sizeof rules / sizeof rules[0]),
-    .landmarks = landmarks, .nlandmarks = 1,
+    .landmarks = landmarks, .nlandmarks = (int)(sizeof landmarks / sizeof landmarks[0]),
     .link_out = { 5514, 6548 }, .link_in = { 0, 626 },
     .landmark_name = "the mill stack",
 };

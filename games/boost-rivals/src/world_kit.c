@@ -39,11 +39,15 @@ int w_kit_active_at(float s)
     float lo = T_reverse ? L - r1 : lk_r0, hi = T_reverse ? L - lk_r0 : r1;
     return s >= lo - 1.0f && s <= hi + 1.0f;
 }
-/* extension props (region kits, ids from KPX_FROST0 up) are served by a weak hook so a region file is optional */
+/* extension props (region kits, ids above the shared catalogue) are served by the KIT_EXT descriptors the region files register (world_kit.h) */
+extern const KitExt __start_br_kit_ext[] __attribute__((weak));
+extern const KitExt __stop_br_kit_ext[] __attribute__((weak));
 static const KPropDef *kdef(int p)
 {
     if (p > KP_NONE && p < KP_COUNT) return &K_PROPS[p];
-    if (p >= KPX_FROST0 && p < KPX_FROST0 + KPX_SPAN && kitx_frost) return kitx_frost(p);
+    if (p < KP_COUNT || p >= KP_ID_END) return NULL;
+    for (const KitExt *e = __start_br_kit_ext; e && e < __stop_br_kit_ext; e++)
+        if (p >= e->id0 && p < e->id0 + e->span) return e->lookup(p);
     return NULL;
 }
 const char *w_kit_prop_name(int prop) { const KPropDef *d = kdef(prop); return d ? d->name : "none"; }
@@ -302,10 +306,49 @@ static void build_landmarks(const WLoc *l)
         k.p0 = m->p0; k.scale = m->scale > 0.01f ? m->scale : 1.0f; k.lod = 0;
         k.base = w_shade(rr, lat, 1.0f);
         kdef(m->prop)->build(&k);
+        if (getenv("BR_LMLOG")) {                /* dev: where along the approach does this landmark sit in the view (bearing from the heading, range)? */
+            PG_V3 wp = k.o;
+            for (int back = 100; back <= 700; back += 100) {
+                BR_TrackPoint a; br_track_at(T_reverse ? rr + (float)back : rr - (float)back, &a);
+                float dx = wp.x - a.pos.x, dz = wp.z - a.pos.z, hx = T_reverse ? -a.tan.x : a.tan.x, hz = T_reverse ? -a.tan.z : a.tan.z;
+                float ang = (atan2f(dx, dz) - atan2f(hx, hz)) * 57.2958f;
+                while (ang > 180.0f) ang -= 360.0f;
+                while (ang < -180.0f) ang += 360.0f;
+                pg_log("landmark %d (%s) route s %d: from %d m back bearing %+.0f deg (+ = left of the heading), range %d m", i, kdef(m->prop)->name, (int)rr, back, (double)ang, (int)sqrtf(dx * dx + dz * dz));
+            }
+        }
     }
     for (int c = SC_KA0; c <= SC_KD1; c++) {
         if (br_mb_tris(mbs[c]) > 0) { br_mb_block(mbs[c]); lm_mesh[c] = br_mb_finish(mbs[c], pg_v3(0, 0, 0), 0); }
         br_mb_free(mbs[c]);
+    }
+}
+
+/* dev: BR_LMSCAN=s0,s1,v0,v1 prints, for anchors every 100 m of s0..s1 and offsets -250..250, the bearing (+ = left of the heading) and range of the
+ * point as seen from viewers every 100 m of v0..v1 (the approach).  Used to place a landmark where the approach looks at it. */
+static void landmark_scan(void)
+{
+    const char *e = getenv("BR_LMSCAN");
+    if (!e || !cur) return;
+    float s0 = 0, s1 = 0, v0 = 0, v1 = 0;
+    if (sscanf(e, "%f,%f,%f,%f", &s0, &s1, &v0, &v1) != 4) return;
+    static const float OFF[] = { -250, -150, -90, -50, 50, 90, 150, 250 };
+    for (float s = s0; s <= s1; s += 100.0f) {
+        BR_TrackPoint t; br_track_at(s, &t);
+        PG_V3 H = hdir(&t);
+        for (int k = 0; k < 8; k++) {
+            float x = t.pos.x + H.x * OFF[k], z = t.pos.z + H.z * OFF[k];
+            char line[600]; int n = snprintf(line, sizeof line, "scan s %d off %+d:", (int)s, (int)OFF[k]);
+            for (float v = v0; v <= v1; v += 100.0f) {
+                BR_TrackPoint a; br_track_at(v, &a);
+                float dx = x - a.pos.x, dz = z - a.pos.z, hx = T_reverse ? -a.tan.x : a.tan.x, hz = T_reverse ? -a.tan.z : a.tan.z;
+                float ang = (atan2f(dx, dz) - atan2f(hx, hz)) * 57.2958f;
+                while (ang > 180.0f) ang -= 360.0f;
+                while (ang < -180.0f) ang += 360.0f;
+                n += snprintf(line + n, sizeof line - (size_t)n, " v%d:%+.0f/%d", (int)v, (double)ang, (int)sqrtf(dx * dx + dz * dz));
+            }
+            pg_log("%s", line);
+        }
     }
 }
 
@@ -351,14 +394,15 @@ static void kit_load(const WLoc *l)
     gen_auto(l);
     qsort(PL, (size_t)NPL, sizeof *PL, cmp_pl);
     build_landmarks(l);
+    landmark_scan();
     if (!lk_on) kit_audit();
-    int counts[KPX_FROST0 + KPX_SPAN];
+    int counts[KP_ID_END];
     memset(counts, 0, sizeof counts);
     for (int i = 0; i < NPL; i++) counts[PL[i].prop]++;
     if (trk_route_len() > 0.0f && !lk_on) pg_log("kit: route connector at route s %d..%d (RF_CONN rules use 0..%d)", (int)trk_route_len(), (int)br_track_length(), (int)(br_track_length() - trk_route_len()));
     pg_log("kit: %d placements (%d KB), %d rules, %d landmarks", NPL, (int)(sizeof(KPl) * (size_t)NPL / 1024u), l->nrules, l->nlandmarks);
     if (getenv("BR_KITCOST")) {
-        for (int p = 1; p < KPX_FROST0 + KPX_SPAN; p++) {
+        for (int p = 1; p < KP_ID_END; p++) {
             if (!kdef(p)) continue;
             pg_log("kitcost %-12s lod0 %4d  lod1 %4d  lod2 %4d  placed %d", kdef(p)->name, w_kit_cost(p, 0), w_kit_cost(p, 1), w_kit_cost(p, 2), counts[p]);
         }

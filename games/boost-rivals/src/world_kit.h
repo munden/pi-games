@@ -96,4 +96,13 @@ void kx_train(KCtx *c);
 void kx_turbine(KCtx *c);
 
 #define KU(role)   lt_uv(role)
+
+/* ---- the extension mechanism (one for every region kit).  A region file serves a block of prop ids above the shared catalogue:
+ *       static const KPropDef *my_lookup(int id) { ... }                  (NULL for an id it does not own)
+ *       KIT_EXT(my_kit, MY_FIRST_ID, MY_SPAN, my_lookup);
+ * KIT_EXT puts a descriptor in the linker section "br_kit_ext"; world_kit.c walks that section (__start/__stop), so a region file needs no
+ * hook, no weak symbol and no edit in world_kit.c, and a build without the file simply has no such props.  Ids stay below KP_ID_END. */
+typedef struct { int id0, span; const KPropDef *(*lookup)(int id); } KitExt;
+#define KIT_EXT(sym, id0_, span_, fn_) static const KitExt sym __attribute__((used, section("br_kit_ext"))) = { (id0_), (span_), (fn_) }
+enum { KP_ID_END = 320 };
 #endif

@@ -15,6 +15,7 @@
  *   5509    Spoil Heaps: rubble hills, rocks, a haul truck park
  *   5849    Weighbridge Yard: containers, sheds, the weighbridge gantry, home to the gate */
 #include "loc.h"
+#include "kit_land.h"
 #include "kit_sunward.h"
 
 static const TCmd path[] = {
@@ -178,7 +179,8 @@ static const WRule rules[] = {
 };
 
 static const WLandmark landmarks[] = {
-    { KP_CHIMNEY, 330.0f, 150.0f, 5.0f, 0.0f, 0.0f, 0.0f, 0 },
+    { KPL_CEMENTWORKS, 330.0f, 150.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0 },
+    { KPL_EXCAVATOR, 1500.0f, -70.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0 },
 };
 
 const WLoc LOC_quarry_run = {
@@ -214,7 +216,7 @@ const WLoc LOC_quarry_run = {
     },
     .paint = sw_paint_quarry,
     .rules = rules, .nrules = (int)(sizeof rules / sizeof rules[0]),
-    .landmarks = landmarks, .nlandmarks = 1,
+    .landmarks = landmarks, .nlandmarks = (int)(sizeof landmarks / sizeof landmarks[0]),
     .link_out = { 5509, 6921 }, .link_in = { 0, 654 },
     .landmark_name = "the cement stack",
 };

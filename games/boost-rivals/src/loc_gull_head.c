@@ -20,6 +20,7 @@
  *   6,744  Sea-Spray Hairpin: lifeboat house, rocks, the surf
  *   7,290  Palm Avenue: palms both sides, villas, bunting, back to the harbour */
 #include "loc.h"
+#include "kit_land.h"
 #include "kit_sunward.h"
 
 static const TCmd path[] = {
@@ -196,7 +197,7 @@ static const WRule rules[] = {
 };
 
 static const WLandmark landmarks[] = {
-    { KP_LIGHTHOUSE, 3010.0f, 85.0f, 1.9f, 0.0f, 36.0f, 24.0f, 0 },
+    { KPL_LIGHTHOUSE, 3060.0f, -85.0f, 1.0f, 0.0f, 84.0f, -4.0f, 0 },
 };
 
 const WLoc LOC_gull_head = {

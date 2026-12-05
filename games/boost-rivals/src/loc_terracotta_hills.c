@@ -18,6 +18,7 @@
  *   5741    Windmill Ridge: the third hairpin (R150, -95), barns, farm fence
  *   6333    Olive Descent: long sweepers (R490, R410), olive groves, villas, vineyards; home through the avenue again */
 #include "loc.h"
+#include "kit_land.h"
 #include "kit_sunward.h"
 
 static const TCmd path[] = {
@@ -242,7 +243,8 @@ static const WRule rules[] = {
 };
 
 static const WLandmark landmarks[] = {
-    { KP_WATERTOWER, 2800.0f, 70.0f, 2.4f, 0.0f, 0.0f, 0.0f, 0 },
+    { KPL_WINDMILL, 2700.0f, -90.0f, 2.6f, 0.0f, 0.0f, 0.0f, 0 },
+    { KPL_BELLTOWER, 1500.0f, -90.0f, 1.3f, 0.0f, 44.0f, 0.0f, 0 },
 };
 
 const WLoc LOC_terracotta_hills = {
@@ -278,7 +280,7 @@ const WLoc LOC_terracotta_hills = {
     },
     .paint = sw_paint_terracotta,
     .rules = rules, .nrules = (int)(sizeof rules / sizeof rules[0]),
-    .landmarks = landmarks, .nlandmarks = 1,
+    .landmarks = landmarks, .nlandmarks = (int)(sizeof landmarks / sizeof landmarks[0]),
     .link_out = { 7370, 8512 }, .link_in = { 0, 1016 },
     .landmark_name = "the water tower",
 };

@@ -230,3 +230,4 @@ const KPropDef *kitx_frost(int id)
     if (KT[k].build) return &KT[k];
     return kitx_frost2(id);
 }
+KIT_EXT(ext_frost, KPX_FROST0, KPX_SPAN, kitx_frost);
