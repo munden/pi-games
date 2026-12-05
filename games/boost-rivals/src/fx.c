@@ -425,9 +425,9 @@ void br_fx_update(void)
             for (int w = 0; w < 2; w++) {
                 PG_V3 wp = w ? w1 : w0;
                 if (tick & 1) {
-                    PG_V3 pv = pg_v3(fwd.x * p->speed * 0.62f + pg_rand_range(-2.2f, 2.2f), pg_rand_range(0.6f, 1.6f), fwd.z * p->speed * 0.62f + pg_rand_range(-2.2f, 2.2f));
+                    PG_V3 pv = pg_v3(fwd.x * p->speed * 0.90f + pg_rand_range(-2.6f, 2.6f), pg_rand_range(0.6f, 1.6f), fwd.z * p->speed * 0.90f + pg_rand_range(-2.6f, 2.6f));
                     Part *sq = puff(pg_v3(wp.x, wp.y + 0.2f, wp.z), pv, 0.75f + 0.65f * pg_randf(), 1.5f + 0.9f * pg_randf(), 0.55f, K_SMOKE, pg_rgb(242, 240, 236), pg_rgb(168, 168, 176), 2.4f, 0.9f);
-                    sq->drag = 2.4f;
+                    sq->drag = 2.2f;
                 }
                 br_fx_skid(60 + w, wp, 1);
             }
@@ -464,10 +464,10 @@ void br_fx_update(void)
                 skid_strength = 1.0f;
                 /* many small, lit puffs that stay where they were made: the car drives out of them, they billow and linger */
                 if (ok && near && pg_randf() < 0.55f + 0.3f * inten) {
-                    PG_V3 v = pg_v3_add(pg_v3_scale(cv, 0.62f), pg_v3(pg_rand_range(-2.2f, 2.2f), pg_rand_range(0.6f, 1.6f), pg_rand_range(-2.2f, 2.2f)));
+                    PG_V3 v = pg_v3_add(pg_v3_scale(cv, 0.90f), pg_v3(pg_rand_range(-2.6f, 2.6f), pg_rand_range(0.6f, 1.6f), pg_rand_range(-2.6f, 2.6f)));
                     Part *sq = puff(pg_v3(wp.x + pg_rand_range(-0.15f, 0.15f), wp.y + 0.18f, wp.z + pg_rand_range(-0.15f, 0.15f)), v, 0.75f + 0.65f * pg_randf(), 1.5f + 0.9f * pg_randf(), 0.50f * inten + 0.12f,
                          K_SMOKE, shade(pg_rgb(242, 240, 236), dk), shade(pg_rgb(168, 168, 176), dk), 2.4f, 0.9f);
-                    sq->drag = 2.4f;
+                    sq->drag = 2.2f;
                 }
             } else if (brk_lock) {
                 skid_strength = 0.7f; br_fx_skid(key, wp, 1); skid_strength = 1.0f;
@@ -654,7 +654,7 @@ void br_fx_render(SDL_Renderer *r, int phase)
                 tris_cnt += 2;
                 continue;
             }
-            float a = q->alpha * (age < 0.12f ? age / 0.12f : 1.0f) * (f < 0.7f ? f / 0.7f : 1.0f) * clamp01f((dist - 1.0f) / 2.2f);   /* soft in, long soft out, fades before it reaches the lens */
+            float a = q->alpha * (age < 0.12f ? age / 0.12f : 1.0f) * (f < 0.7f ? f / 0.7f : 1.0f) * clamp01f((dist - 0.8f) / 1.8f);   /* soft in, long soft out, fades before it reaches the lens */
             if (a < 0.01f) continue;
             PG_Color c = lerpc(q->c0, q->c1, age, a);
             PG_Tex t = q->kind == K_DUST ? tx->dust : q->tex == 0 ? tx->puff : q->tex == 1 ? tx->puff2 : tx->puff;
@@ -668,9 +668,9 @@ void br_fx_render(SDL_Renderer *r, int phase)
             float sp = pg_v3_len(q->v);
             if (sp < 0.01f) continue;
             PG_V3 dir = pg_v3_scale(q->v, 1.0f / sp);
-            float L = fminf(0.045f * sp + 0.10f, 1.7f);
+            float L = fminf(0.060f * sp + 0.16f, 2.2f);
             float dist = pg_v3_len(pg_v3_sub(q->p, eye));
-            float w = q->w * (1.0f + dist * 0.012f);
+            float w = q->w * 0.55f * (1.0f + dist * 0.014f);
             PG_V3 tail = pg_v3_sub(q->p, pg_v3_scale(dir, L));
             float al = clamp01f(f * 3.0f);
             PG_Color ch = q->hot ? pg_rgba(255, 252, 235, (uint8_t)(255.0f * al)) : pg_rgba(255, (uint8_t)(170 + 80 * f), (uint8_t)(70 + 120 * f), (uint8_t)(255.0f * al));
@@ -683,7 +683,7 @@ void br_fx_render(SDL_Renderer *r, int phase)
             float f = b->life / b->max_life, s = b->size * (f < 0.25f ? f / 0.25f : 1.0f);
             if (b->kind == BR_BIT_GLASS) {
                 float tw = 0.65f + 0.35f * sinf(b->ang * 0.35f + ftime * 9.0f);       /* about 1.4 Hz, small area */
-                pg3d_sprite(pg3d_builtin(PG3D_TEX_STAR), b->p, s * 3.2f, s * 3.2f, b->ang * 0.2f, pg_rgba(220, 240, 255, (uint8_t)(255.0f * tw * clamp01f(f * 2.5f))), fa);
+                pg3d_sprite(tx->spark_core, b->p, s * 2.6f, s * 2.6f, 0, pg_rgba(214, 236, 255, (uint8_t)(255.0f * tw * clamp01f(f * 2.5f))), fa);
                 tris_cnt += 2;
                 continue;
             }

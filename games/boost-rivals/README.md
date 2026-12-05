@@ -368,3 +368,15 @@ repeated objects and additive glow sprites sell the speed; city facades and neon
 `world_tracks.c`, textures in `world_tex.c`, looks and lamp pools in `world_theme.c`. Dev switches: `BR_TRACK`,
 `BR_TRACKSWAP=n` (load the next layout after n frames). Queries for other modules are in the T2 block of `br.h`:
 `br_track_rules`, `br_track_grid`, `br_track_respawn`, `br_track_traffic_ok`, `br_track_lanes`, `br_world_lights`.
+
+## Effects polish
+
+- Speed: `fx_blur.c` copies the finished 3D scene to a 480x270 texture and draws 2-4 zoomed, alpha-ramped rings back over the canvas (radial edge blur by feedback). Strength follows speed and boost; none in menus. Boost adds a warm edge tint and blue-white exhaust glows.
+- Lights: tail lights glow, brake lights brighten, night headlight pools lie on the road, lamp halos grow with distance so rivals and traffic read from far away. Glows are gated by facing direction.
+- Grounding: soft three-layer contact shadows follow the road normal, plus wheel contact spots; wrecks keep their shadow.
+- Road: lingering lit drift smoke from many small sprites, skid marks (12 s), verge dust and gravel, kerb puffs, wall-scrape sparks as tapered streaks that bounce.
+- Crashes: layered dust, smoke and haze (`br_fx_wreck_cloud`), impact bursts, glass glints, scrape decals and scorch stains (`fx_crash.c`). The wide crash shot is closer (12.5 m back, FOV 47).
+- Crash overlay (`crash_ui.c`): letterbox, slide-in banner, description line, popup and own warning icon on gradient panels.
+- Safety: no full-screen flashes (impact flash is small and 0.15 s), nothing large flickers above 3 Hz. All pools are fixed size.
+- Dev: BR_FX_BLUR=0..1, BR_FX_DEMO=smoke|scrape|land|impact.
+- Not tested on the real Pi; frame time is unverified on the device.
