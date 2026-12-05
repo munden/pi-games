@@ -27,6 +27,7 @@
  * KIT CHANGES per lap (the rule table swaps props section by section): promenade, plaza, boulevard towers, terraces, arcade, bay,
  * causeway marina, headland, dockside, viaduct yard, cliff, old town: twelve different roadsides.  Textures: one set for the lap. */
 #include "loc.h"
+#include "kit_sunward.h"
 
 static const TCmd path[] = {
     T_STRAIGHT(562.7f), T_ARC(300.0f, 28.0f), T_ARC(170.0f, 32.0f), T_STRAIGHT(200.0f), T_ARC(250.0f, -20.0f), T_STRAIGHT(80.0f),
@@ -92,7 +93,7 @@ static const WProfile prof[] = {
 };
 static const WPSec ps[] = {
     { 0, 0, 0 }, { 563, 1, 70 }, { 1004, 12, 60 }, { 1259, 3, 60 }, { 1589, 1, 60 }, { 2234, 4, 70 }, { 2540, 5, 40 }, { 2820, 4, 40 },
-    { 3154, 11, 70 }, { 4492, 9, 60 }, { 4842, 11, 60 }, { 5449, 6, 70 }, { 6417, 7, 60 }, { 6850, 6, 60 }, { 7036, 2, 70 }, { 8304, 0, 70 },
+    { 3154, 11, 70 }, { 4492, 9, 60 }, { 4842, 11, 60 }, { 5449, 6, 70 }, { 6417, 7, 60 }, { 6850, 6, 60 }, { 7036, 2, 70 }, { 7960, 12, 40 }, { 8304, 0, 70 },
 };
 static const WKnotF fk_offs[] = { { 0.12f, 10.0f }, { 0.5f, 36.0f }, { 0.88f, 10.0f } };
 static const WBranch br[] = { { 7060, 7390, 8, fk_offs, 3, NULL, 0, BR_SIDE_CITY, BR_SIDE_CITY, 0, 1, 0 } };
@@ -104,7 +105,7 @@ static const WKitSec kit[] = {
 static const WOver ov[] = {
     { 47, 50, OV_GANTRY }, { 297, 300, OV_FOOTBRIDGE }, { 1474, 1477, OV_FOOTBRIDGE }, { 1556, 1588, OV_CANOPY }, { 2580, 2780, OV_TRUSS },
     { 3330, 3336, OV_GANTRY }, { 3480, 3486, OV_GANTRY }, { 3681, 3687, OV_GANTRY }, { 3850, 3856, OV_GANTRY }, { 4030, 4036, OV_GANTRY },
-    { 4210, 4216, OV_GANTRY }, { 5800, 5804, OV_GANTRY }, { 7900, 7914, OV_RAIL },
+    { 4210, 4216, OV_GANTRY }, { 5800, 5804, OV_GANTRY }, { 7900, 7914, OV_RAIL }, { 7992, 7996, OV_GANTRY }, { 8044, 8048, OV_FOOTBRIDGE }, { 8090, 8120, OV_CANOPY },
 };
 static const WRoute routes[] = { { "cliff loop", ROUTE_RANGE_LOOP, 4855, 7960, 150.0f } };
 
@@ -232,6 +233,25 @@ static const WRule rules[] = {
     RULE(4842, 5449, KP_BOAT, RS_LEFT, 34, 16.0f, 5, 5.0f, 0.3f, 1.6f, 2.4f, -1, RF_WATER),
     RULE(4842, 5449, KP_SHIP, RS_LEFT, 420, 60.0f, 30, 0, 0.0f, 90, 110, 0, RF_WATER),
 
+    /* ---- the dock rework: a second row of sheds behind the first, hoardings, tank farm, chimney, flags, lamp rows, a petrol stop */
+    RULE(3262, 4492, KP_WAREHOUSE, RS_RIGHT, 84, 26.0f, 4, 2.0f, 0.0f, 8, 10, -1, 0),
+    RULE(3262, 4492, KP_HOARDING, RS_RIGHT, 52, 1.6f, 4, 0, 0.15f, 3.0f, 3.4f, -1, 0),
+    RULE(3262, 4492, KP_TANK, RS_RIGHT, 150, 52.0f, 10, 3.0f, 0.0f, 0, 0, 0, 0),
+    RULE(3262, 4492, KP_CHIMNEY, RS_RIGHT, 340, 60.0f, 20, 4.0f, 0.0f, 0, 0, 0, 0),
+    RULE(3262, 4492, KP_FLAGS, RS_LEFT, 36, -0.3f, 2, 0, 0.1f, 6, 7, -1, 0),
+    RULE(3262, 4492, KP_CONTAINERS, RS_LEFT, 90, 3.0f, 8, 0, 0.2f, 0, 0, 0, RF_ANYSIDE),
+    RULE(3262, 4492, KP_BIN, RS_LEFT, 60, -1.0f, 4, 0, 0.2f, 0, 0, 0, 0),
+    RULE(3340, 3420, KP_PETROL, RS_RIGHT, 100, 12.0f, 0, 0, 0.0f, 0, 0, -1, 0),
+    RULE(4842, 5449, KP_WAREHOUSE, RS_RIGHT, 100, 26.0f, 4, 2.0f, 0.0f, 8, 10, -1, 0),
+    RULE(4842, 5449, KP_HOARDING, RS_RIGHT, 56, 1.6f, 4, 0, 0.15f, 3.0f, 3.4f, -1, 0),
+    RULE(4842, 5449, KP_TANK, RS_RIGHT, 160, 52.0f, 10, 3.0f, 0.0f, 0, 0, 0, 0),
+    RULE(4842, 5449, KP_FLAGS, RS_LEFT, 36, -0.3f, 2, 0, 0.1f, 6, 7, -1, 0),
+    RULE(4842, 5449, KP_BOLLARDS, RS_LEFT, 18, -0.4f, 1, 0, 0.1f, 0, 0, 0, 0),
+    RULE(4842, 5449, KP_CRANE, RS_LEFT, 240, 6.0f, 8, 2.0f, 0.0f, 26, 32, 0, RF_WATER | RF_ANYSIDE),
+    RULE(4842, 5449, KP_FENCE, RS_RIGHT, 16, 1.2f, 0, 0, 0.0f, 16, 16, 0, 0),
+    RULE(4502, 4822, KP_WAREHOUSE, RS_BOTH, 120, 22.0f, 4, 2.0f, 0.0f, 8, 10, -1, RF_ANYSIDE),
+    RULE(4502, 4822, KP_FLAGS, RS_BOTH, 40, 0.6f, 2, 0, 0.1f, 6, 7, -1, RF_ANYSIDE),
+
     /* ---- Dockside Viaduct 4330..4580: yards below, silos beyond (ANYSIDE: no ground under a viaduct) */
     RULE(4502, 4822, KP_REEFERS, RS_BOTH, 64, 3.0f, 2, 0.5f, 0.1f, 3, 5, -1, RF_ANYSIDE),
     RULE(4502, 4822, KP_CONTAINERS, RS_BOTH, 46, 14.0f, 3, 2.0f, 0.2f, 0, 0, 0, RF_ANYSIDE),
@@ -290,6 +310,7 @@ const WLoc LOC_marina_mile = {
         .bark = 0x6B4A32, .rock = 0x8A7F78, .sand = 0xE8D4A0, .water0 = 0x1F4F86, .water1 = 0x3C8FB8, .accent = 0x1FA79A,
         .lit_frac = 0.62f, .dusk = 0.68f,
     },
+    .paint = sw_paint_marina,
     .rules = rules, .nrules = (int)(sizeof rules / sizeof rules[0]),
     .landmarks = landmarks, .nlandmarks = 1,
     .link_out = { 7036, 8466 }, .link_in = { 0, 1004 },
