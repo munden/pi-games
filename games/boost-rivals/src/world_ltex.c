@@ -574,6 +574,7 @@ void lt_paint(const WLoc *loc)
  * track module's init, before the cars, effects and HUD have painted their textures; so a load only REQUESTS a texture set and the
  * first frame of the world scene (br_scenery_render, backdrop phase) services it: the atlas is checkpointed once after all shared
  * textures exist, and every later load restores that checkpoint (dropping the previous location's sheets) before it paints. */
+void w2_override_clear(void);   /* world_tex_env.c: drop the previous location's ground sheets */
 static const WLoc *g_want;
 static int g_need, g_saved;
 void lt_request(const WLoc *l) { g_want = l; g_need = 1; }
@@ -583,6 +584,7 @@ void lt_service(void)
     g_need = 0;
     if (!g_saved) { pg3d_atlas_save(); g_saved = 1; }
     else pg3d_atlas_restore();
+    w2_override_clear();
     if (g_want) lt_paint(g_want);
     else { g_texels = 0; memset(g_tex, 0, sizeof g_tex); }
     w_dev_loaded(g_want ? g_want->id : "legacy");

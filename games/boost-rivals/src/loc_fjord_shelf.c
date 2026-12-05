@@ -103,15 +103,15 @@ static const WRule rules[] = {
     RULE(3150, 3600, KP_ROCK, RS_BOTH, 28, 2.0f, 5, 1.5f, 0.2f, 0.8f, 1.8f, 0, 0),
 
     /* ---- the six mouths (RF_ROAD, one instance a little before each tunnel) */
-    RULE(1192, 1193, KPX_PORTAL_ARCH, RS_BOTH, 40, 0, 0, 0, 0, 0, 0, 0, RF_ROAD),
-    RULE(1552, 1553, KPX_PORTAL_TIMBER, RS_BOTH, 40, 0, 0, 0, 0, 0, 0, 0, RF_ROAD),
-    RULE(1942, 1943, KP_PORTAL_ROCK, RS_BOTH, 40, 0, 0, 0, 0, 0, 0, 0, RF_ROAD),
-    RULE(2292, 2293, KP_PORTAL_CONC, RS_BOTH, 40, 0, 0, 0, 0, 0, 0, 0, RF_ROAD),
-    RULE(2632, 2633, KP_PORTAL_BRICK, RS_BOTH, 40, 0, 0, 0, 0, 0, 0, 0, RF_ROAD),
-    RULE(2992, 2993, KPX_PORTAL_ARCH, RS_BOTH, 40, 0, 0, 0, 0, 0, 0, 0, RF_ROAD),
+    RULE(1191, 1194, KPX_PORTAL_ARCH, RS_RIGHT, 3, 0, 0, 0, 0, 0, 0, 0, RF_ROAD),
+    RULE(1551, 1554, KPX_PORTAL_TIMBER, RS_RIGHT, 3, 0, 0, 0, 0, 0, 0, 0, RF_ROAD),
+    RULE(1941, 1944, KP_PORTAL_ROCK, RS_RIGHT, 3, 0, 0, 0, 0, 0, 0, 0, RF_ROAD),
+    RULE(2291, 2294, KP_PORTAL_CONC, RS_RIGHT, 3, 0, 0, 0, 0, 0, 0, 0, RF_ROAD),
+    RULE(2631, 2634, KP_PORTAL_BRICK, RS_RIGHT, 3, 0, 0, 0, 0, 0, 0, 0, RF_ROAD),
+    RULE(2991, 2994, KPX_PORTAL_ARCH, RS_RIGHT, 3, 0, 0, 0, 0, 0, 0, 0, RF_ROAD),
 
     /* ---- Rock-fall Net 3600..3900 */
-    RULE(3600, 3760, KPX_ROCKNET, RS_BOTH, 40, 0, 0, 0, 0, 40.0f, 40.0f, 0, RF_ROAD),
+    RULE(3600, 3760, KPX_ROCKNET, RS_RIGHT, 40, 0, 0, 0, 0, 40.0f, 40.0f, 0, RF_ROAD),
     RULE(3600, 3921, KPX_MASS, RS_LEFT, 40, 3.0f, 0, 0, 0, 30.0f, 40.0f, -1, 0),
     RULE(3600, 3921, KPX_SPRUCE, RS_RIGHT, 14, 4.0f, 3, 1.0f, 0.1f, 0.9f, 1.3f, -1, 0),
     RULE(3760, 4150, KPX_SPRUCE, RS_BOTH, 14, 4.0f, 3, 1.0f, 0.1f, 0.9f, 1.4f, -1, 0),

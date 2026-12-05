@@ -106,11 +106,12 @@ static void kf_archrock(KCtx *c)           /* a natural arch across the road (RF
 static void kf_hoodoo(KCtx *c)             /* three sandstone pillars with caprocks */
 {
     float H = SZ(c, 16.0f);
-    for (int i = 0; i < 3; i++) {
+    int np = c->lod == 0 ? 3 : c->lod == 1 ? 2 : 1, sd = c->lod == 0 ? 7 : c->lod == 1 ? 6 : 5;
+    for (int i = 0; i < np; i++) {
         float x = 6.0f + (float)i * 4.5f + kr(c, 3 + i) * 2.0f, z = ((float)i - 1.0f) * 6.0f + kr(c, 7 + i) * 3.0f, h = H * (0.6f + 0.4f * kr(c, 11 + i)), r = 1.8f + 1.2f * kr(c, 13 + i);
-        kprism_a(c, KRF_STRATA, kp(c, x, -2.0f, z), kp(c, x, h * 0.55f, z), r * 1.3f, r * 0.8f, 7, 0.95f, 0);
-        kprism_a(c, KRF_STRATA2, kp(c, x, h * 0.55f, z), kp(c, x, h * 0.9f, z), r * 0.8f, r * 0.9f, 7, 0.92f, 0);
-        kprism_a(c, KRF_STRATA, kp(c, x, h * 0.9f, z), kp(c, x, h + 0.9f, z), r * 1.5f, r * 1.2f, 7, 1.0f, 1);
+        kprism_a(c, KRF_STRATA, kp(c, x, -2.0f, z), kp(c, x, h * 0.55f, z), r * 1.3f, r * 0.8f, sd, 0.95f, 0);
+        kprism_a(c, KRF_STRATA2, kp(c, x, h * 0.55f, z), kp(c, x, h * 0.9f, z), r * 0.8f, r * 0.9f, sd, 0.92f, 0);
+        kprism_a(c, KRF_STRATA, kp(c, x, h * 0.9f, z), kp(c, x, h + 0.9f, z), r * 1.5f, r * 1.2f, sd, 1.0f, 1);
     }
 }
 static void kf_saguaro(KCtx *c)
@@ -130,7 +131,7 @@ static void kf_scrub(KCtx *c)
 {
     float s = SZ(c, 1.0f);
     for (int i = 0; i < (c->lod == 0 ? 3 : 1); i++)
-        kprism_a(c, KR_BUSH, kp(c, (float)i * 1.2f - 1.0f, -0.2f, (float)(i - 1) * 1.1f), kp(c, (float)i * 1.2f - 1.0f, (0.9f + 0.4f * kr(c, i + 1)) * s, (float)(i - 1) * 1.1f), 1.3f * s, 0.5f * s, 6, 0.9f, 1);
+        kprism_a(c, KR_BUSH, kp(c, (float)i * 1.2f - 1.0f, -0.2f, (float)(i - 1) * 1.1f), kp(c, (float)i * 1.2f - 1.0f, (0.9f + 0.4f * kr(c, i + 1)) * s, (float)(i - 1) * 1.1f), 1.3f * s, 0.5f * s, c->lod == 0 ? 6 : 4, 0.9f, 1);
 }
 static void kf_juniper(KCtx *c)            /* twisted dark conifer: a leaning trunk, two lobes of needles */
 {

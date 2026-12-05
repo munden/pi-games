@@ -275,6 +275,55 @@ static PG_Image *t_lava(uint32_t seed)                          /* black crust w
     return im;
 }
 
+/* ---------------------------------------------------------------- ground sheets: the stock ground materials (grass, hill, forest, rock, cut, cliff, sand,
+ * pavement, valley, water) repainted for a location whose land is not green.  Three of the four 128 x 128 ground sheets hold them; sheet 2 (snow, gravel, dam)
+ * stays stock.  Layout = world_tex_env.c order: [GRASS FOREST ROCK CUT] [CLIFF HILL SAND PAVE] [- - - -] [VALLEY WATER SEA CITY]. */
+typedef struct {
+    uint32_t grass[2], forest[2], hill[2], sand[2], pave[2], valley[2], water[2];
+    uint32_t rock[4], cut[4], cliff[4];
+    float    speck;                                           /* share of dark pebbles / scrub dots on the soft materials */
+} LFGround;
+static void speckle64(PG_Image *im, uint32_t seed, uint32_t col, float dens)
+{
+    for (int i = 0; i < 64 * 64; i++)
+        if (hf(seed + (uint32_t)i) < dens) put(im, i & 63, i >> 6, mx(im->px[i], col, 0.6f));
+}
+static void ground_sheet(int sheet, PG_Image *a, PG_Image *b, PG_Image *c, PG_Image *d)
+{
+    PG_Image *s = pg_img_new(128, 128, 0xFF000000u), *t[4] = { a, b, c, d };
+    for (int k = 0; k < 4; k++) {
+        for (int y = 0; y < 64; y++)
+            for (int x = 0; x < 64; x++) s->px[((k >> 1) * 64 + y) * 128 + (k & 1) * 64 + x] = t[k]->px[y * 64 + x];
+        pg_img_free(t[k]);
+    }
+    pg_img_ps1(s);
+    w2_override(sheet, pg3d_texture(s));
+    pg_img_free(s);
+}
+static void lf_ground(uint32_t seed, const LFGround *g)
+{
+    PG_Image *grass = t_tile(64, 64, seed + 1u, g->grass[0], g->grass[1], 0.30f, 8);
+    speckle64(grass, seed + 11u, sh(g->grass[0], 0.6f), g->speck);
+    PG_Image *forest = t_tile(64, 64, seed + 2u, g->forest[0], g->forest[1], 0.34f, 8);
+    speckle64(forest, seed + 12u, sh(g->forest[0], 0.55f), g->speck * 1.4f);
+    PG_Image *rock = t_strata(64, 64, seed + 3u, g->rock, 4, 9, 0.30f, 1.0f, g->rock[0], 0.0f);
+    PG_Image *cut = t_strata(64, 64, seed + 4u, g->cut, 4, 7, 0.36f, 1.0f, g->cut[0], 0.0f);
+    ground_sheet(0, grass, forest, rock, cut);
+    PG_Image *cliff = t_strata(64, 64, seed + 5u, g->cliff, 4, 8, 0.34f, 1.0f, g->cliff[0], 0.0f);
+    PG_Image *hill = t_tile(64, 64, seed + 6u, g->hill[0], g->hill[1], 0.32f, 8);
+    speckle64(hill, seed + 16u, sh(g->hill[0], 0.6f), g->speck);
+    PG_Image *sand = t_tile(64, 64, seed + 7u, g->sand[0], g->sand[1], 0.22f, 8);
+    for (int y = 0; y < 64; y += 4) for (int x = 0; x < 64; x++) put(sand, x, y + (int)(1.4f * sinf((float)x * 0.19f)), sh(sand->px[(y & 63) * 64 + x], 0.9f));
+    PG_Image *pave = t_tile(64, 64, seed + 8u, g->pave[0], g->pave[1], 0.28f, 8);
+    ground_sheet(1, cliff, hill, sand, pave);
+    PG_Image *valley = t_tile(64, 64, seed + 9u, g->valley[0], g->valley[1], 0.30f, 16);
+    speckle64(valley, seed + 19u, sh(g->valley[0], 0.6f), g->speck);
+    PG_Image *water = t_tile(64, 64, seed + 10u, g->water[0], g->water[1], 0.26f, 6);
+    PG_Image *sea = t_tile(64, 64, seed + 20u, g->water[0], g->water[1], 0.26f, 6);
+    PG_Image *city = t_tile(64, 64, seed + 21u, g->pave[0], g->pave[1], 0.28f, 8);
+    ground_sheet(3, valley, water, sea, city);
+}
+
 /* ---------------------------------------------------------------- FJORD SHELF: slate, deep teal, moss, red-painted boards, orange buoys */
 void lf_paint_fjord(WLTex *lt, const WPal *p)
 {
@@ -300,7 +349,19 @@ void lf_paint_fjord(WLTex *lt, const WPal *p)
 void lf_paint_redrock(WLTex *lt, const WPal *p)
 {
     (void)p;
-    to_role(lt, KRF_NEEDLE, t_needle(501u, C(0x242E1C), C(0x3A4A28), C(0x566A3A), C(0xD8C8A0), 0.0f));
+    static const LFGround gd = {
+        .grass = { 0xC89C62, 0xE4C890 }, .forest = { 0xA8683C, 0xC88A58 }, .hill = { 0xB4623A, 0xE09A60 }, .sand = { 0xD8B07A, 0xF0D8A4 },
+        .pave = { 0x7A6A5C, 0xA89684 }, .valley = { 0xC48458, 0xE8B88A }, .water = { 0x2A6C8C, 0x5CA8C4 },
+        .rock = { 0xB4502E, 0xCC6A3C, 0x9A4026, 0xD88A52 }, .cut = { 0x9A4A2C, 0xB86238, 0x7A3420, 0xC8783E },
+        .cliff = { 0x8A4026, 0xA85A34, 0x6C3020, 0xC07040 }, .speck = 0.05f,
+    };
+    uint32_t g2[3][2]; (void)g2;
+    LFGround g = gd;
+    for (int i = 0; i < 2; i++) { g.grass[i] = C(gd.grass[i]); g.forest[i] = C(gd.forest[i]); g.hill[i] = C(gd.hill[i]); g.sand[i] = C(gd.sand[i]);
+        g.pave[i] = C(gd.pave[i]); g.valley[i] = C(gd.valley[i]); g.water[i] = C(gd.water[i]); }
+    for (int i = 0; i < 4; i++) { g.rock[i] = C(gd.rock[i]); g.cut[i] = C(gd.cut[i]); g.cliff[i] = C(gd.cliff[i]); }
+    lf_ground(5001u, &g);
+    to_role(lt, KRF_NEEDLE, t_needle(501u, C(0x4A5A30), C(0x6E7E44), C(0x94A25C), C(0xD8C8A0), 0.0f));
     uint32_t rd[5] = { C(0xB4502E), C(0xCC6A3C), C(0x9A4026), C(0xD88A52), C(0xE4B07A) };
     to_role(lt, KRF_STRATA, t_strata(64, 32, 511u, rd, 5, 5, 0.34f, 1.0f, C(0xE8C890), 0.12f));
     uint32_t dr[4] = { C(0x7A3420), C(0x9A4A2C), C(0x683020), C(0xB06038) };

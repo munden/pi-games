@@ -132,7 +132,7 @@ static const WRule rules[] = {
     RULE(5200, 5640, KPX_SPRUCE, RS_BOTH, 12, 22.0f, 4, 3.0f, 0.1f, 1.2f, 1.8f, -1, 0),
     RULE(5200, 5640, KP_SNOWBANK, RS_BOTH, 40, 0.6f, 2, 0.3f, 0.2f, 0, 0, 0, 0),
     RULE(5240, 5300, KPX_LIFTSTATION, RS_RIGHT, 80, 16.0f, 0, 0, 0, 0, 0, 0, 0),
-    RULE(5400, 5600, KPX_GONDOLA, RS_BOTH, 100, 0, 0, 0, 0, 0, 0, 0, RF_ROAD),
+    RULE(5400, 5600, KPX_GONDOLA, RS_RIGHT, 100, 0, 0, 0, 0, 0, 0, 0, RF_ROAD),
 
     /* ---- Plough Descent 5640..6054 */
     RULE(5640, 6054, KPX_SPRUCE, RS_BOTH, 10, 4.0f, 3, 1.5f, 0.12f, 0.9f, 1.3f, -1, 0),
@@ -146,9 +146,9 @@ static const WRule rules[] = {
     RULE(6400, 6640, KPX_MASS, RS_BOTH, 44, 16.0f, 3, 3.0f, 0.0f, 40.0f, 56.0f, -1, RF_ANYSIDE),
 
     /* ---- Gallery Lobe 6648..8355 */
-    RULE(6700, 7000, KP_GALLERY, RS_BOTH, 40, 0, 0, 0, 0, 40.0f, 40.0f, 0, RF_ROAD),
-    RULE(7300, 7620, KP_GALLERY, RS_BOTH, 40, 0, 0, 0, 0, 40.0f, 40.0f, 0, RF_ROAD),
-    RULE(7780, 8100, KP_GALLERY, RS_BOTH, 40, 0, 0, 0, 0, 40.0f, 40.0f, 0, RF_ROAD),
+    RULE(6700, 7000, KP_GALLERY, RS_RIGHT, 40, 0, 0, 0, 0, 40.0f, 40.0f, 0, RF_ROAD),
+    RULE(7300, 7620, KP_GALLERY, RS_RIGHT, 40, 0, 0, 0, 0, 40.0f, 40.0f, 0, RF_ROAD),
+    RULE(7780, 8100, KP_GALLERY, RS_RIGHT, 40, 0, 0, 0, 0, 40.0f, 40.0f, 0, RF_ROAD),
     RULE(6648, 8355, KPX_MASS, RS_LEFT, 40, 3.0f, 0, 0, 0, 24.0f, 34.0f, -1, 0),
     RULE(6648, 8355, KPX_SPRUCE, RS_RIGHT, 10, 3.0f, 2, 1.0f, 0.1f, 0.8f, 1.2f, -1, 0),
     RULE(6648, 8355, KPX_SPRUCE, RS_RIGHT, 12, 12.0f, 3, 2.0f, 0.1f, 1.2f, 1.7f, -1, 0),

@@ -87,9 +87,9 @@ static void qrows(KCtx *c, int role, PG_V3 a0, PG_V3 b0, PG_V3 a1, PG_V3 b1, flo
 }
 void kf_mass(KCtx *c)
 {
-    int var = c->var & 7;
-    int fa = var == 2 ? KR_ICE : var == 3 ? KRF_ROCK : KRF_STRATA, fb = var == 2 ? KR_ICE : var == 1 ? KRF_STRATA2 : var == 3 ? KRF_ROCK : KRF_STRATA2;
-    int top = var == 2 ? KR_SNOW : KRF_TOP;
+    int var = c->var;
+    int fa = var == 8 ? KR_ICE : var == 3 ? KRF_ROCK : KRF_STRATA, fb = var == 8 ? KR_ICE : var == 1 ? KRF_STRATA2 : var == 3 ? KRF_ROCK : KRF_STRATA2;
+    int top = var == 8 ? KR_SNOW : KRF_TOP;
     float H = SZ(c, 26.0f), L = 44.0f;
     int tiers = c->lod == 0 ? 3 : c->lod == 1 ? 2 : 1, nseg = c->lod == 0 ? 6 : c->lod == 1 ? 3 : 2;
     float depth = 4.5f + 0.1f * H;

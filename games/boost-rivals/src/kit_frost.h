@@ -79,4 +79,6 @@ void lf_paint_cinder(struct WLTex *lt, const WPal *p);
 #define KRF_MIST     KR_T_PALM       /* 64 x 64 alpha: steam, ash and mist plumes, a soft cut-out blob                            */
 #define KRF_BEAM     KR_T_BIRCH      /* 64 x 64 alpha: light shafts / net mesh                                                    */
 
+void w2_override(int sheet, PG_Tex t);   /* world_tex_env.c: replace a ground sheet for this location (see lf_ground in world_ltex_frost.c) */
+
 #endif

@@ -36,8 +36,13 @@ static BR_UV uvr(int x, int y, int w, int h)
     return u;
 }
 BR_UV w2_uv(int id) { id = id < 0 || id >= W2_COUNT ? 0 : id; return uvr(rg[id].x, rg[id].y, rg[id].w, rg[id].h); }
-PG_Tex w2_sheet_tex(int k) { return tg[k & 3]; }
-PG_Tex w2_tex(int id) { id = id < 0 || id >= W2_COUNT ? 0 : id; return tg[mat_sheet[id]]; }
+/* per-location ground sheets (region C): a location painter may replace a ground sheet after the atlas restore; cleared on every restore (lt_service) */
+static PG_Tex tg_ov[4];
+static int tg_ov_on[4];
+void w2_override(int k, PG_Tex t) { k &= 3; tg_ov[k] = t; tg_ov_on[k] = 1; }
+void w2_override_clear(void) { for (int k = 0; k < 4; k++) tg_ov_on[k] = 0; }
+PG_Tex w2_sheet_tex(int k) { k &= 3; return tg_ov_on[k] ? tg_ov[k] : tg[k]; }
+PG_Tex w2_tex(int id) { id = id < 0 || id >= W2_COUNT ? 0 : id; return w2_sheet_tex(mat_sheet[id]); }
 int    w2_sheet(int id) { id = id < 0 || id >= W2_COUNT ? 0 : id; return mat_sheet[id]; }
 BR_UV wt_uv(int id) { id = id < 0 || id >= WT_COUNT ? 0 : id; return uvr(rt[id].x, rt[id].y, rt[id].w, rt[id].h); }
 PG_Tex wt_tex(int id) { return ttw[id < 0 || id >= WT_COUNT ? 0 : (id < WT_HEDGE ? 0 : 1)]; }
