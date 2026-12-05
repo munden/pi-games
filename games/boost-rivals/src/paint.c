@@ -3,12 +3,13 @@
  * Sheets (one atlas rectangle each, sub-rectangles addressed with br_uv_world / br_uv_scn):
  *   world    128x128  road, kerb, barrier, concrete, tunnel, ground textures           (layout in paint_world())
  *   scenery  128x128  palms, pines, poles, signs, villas, posts, fences                 (layout in paint_scenery())
- *   car      128x64   body paint: 7 strips of 16 px around the section (left flank low, left flank high, left roof side,
- *                     roof, right roof side, right flank high, right flank low), v = nose (0) to tail (1)
+ *   vehicles 16 models x 2..4 paints, painted by art_cars_paint() (art_tex.c): 128x64 for the race cars, 96x48 for most traffic,
+ *            plus two damage overlays and a shadow.  BR_Tex.car is the Rook in its first paint.
  *   sky/hills/sea/smoke are small separate rectangles.
  * Nothing here runs per frame.
  */
 #include "br.h"
+#include "art.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -292,49 +293,6 @@ static PG_Tex paint_scenery(void)
     return t;
 }
 
-/* ---------------------------------------------------------------- car sheet (128x64) */
-static PG_Tex paint_car(void)
-{
-    PG_Image *im = pg_img_new(128, 64, rgb(0xD21E2B));
-    /* strip layout (16 px each): 0 left low flank, 1 left high flank (glass), 2 left roof side, 3 roof, 4 right roof side,
-       5 right high flank, 6 right low flank.  v: 0 nose ... 1 tail (64 rows). */
-    pg_img_gradient_v(im, 0, 0, 112, 64, rgb(0xE23A2E), rgb(0xB5161F));
-    for (int s = 0; s < 7; s += 6) {                                  /* flank: dark wheel arches (front 10-22, rear 40-54) */
-        pg_img_disc(im, (float)(s * 16 + 7), 17.0f, 8.0f, rgb(0x141418));
-        pg_img_disc(im, (float)(s * 16 + 7), 48.0f, 8.0f, rgb(0x141418));
-        pg_img_rect(im, s * 16, 31, 16, 2, rgb(0xF4F4F0));            /* side stripe */
-        pg_img_rect(im, s * 16, 54, 16, 3, rgb(0x2A2A30));            /* sill */
-    }
-    for (int s = 1; s < 6; s += 4) {                                  /* glass band on the high flanks */
-        pg_img_rect(im, s * 16, 12, 16, 34, rgb(0x1B2A3A));
-        pg_img_rect(im, s * 16, 12, 16, 3, rgb(0x56718C));
-        pg_img_line(im, (float)(s * 16), 46, (float)(s * 16 + 16), 40, 1.0f, rgb(0x56718C));
-    }
-    pg_img_rect(im, 2 * 16, 8, 16, 40, rgb(0x1B2A3A));                /* roof sides: glass */
-    pg_img_rect(im, 4 * 16, 8, 16, 40, rgb(0x1B2A3A));
-    pg_img_rect(im, 3 * 16 + 2, 0, 12, 64, rgb(0xF2F2EE));             /* racing stripe over the roof and hood */
-    pg_img_rect(im, 3 * 16 + 6, 0, 4, 64, rgb(0x1E1E24));
-    pg_img_rect(im, 3 * 16, 56, 16, 3, rgb(0x2A2A30));
-    pg_img_rect(im, 0, 0, 112, 2, rgb(0x2A2A30));                      /* nose: splitter shadow line */
-    for (int s = 0; s < 7; s++) {                                      /* tail: lights across the back rows */
-        pg_img_rect(im, s * 16, 61, 16, 3, rgb(0xFF3A3A));
-        pg_img_rect(im, s * 16, 59, 16, 1, rgb(0x701016));
-    }
-    pg_img_rect(im, 0, 0, 112, 1, rgb(0xFFF1B0));                      /* headlights at the nose rows */
-    pg_img_rect(im, 112, 0, 16, 64, rgb(0x16161A));                    /* wheels: rim (112,0,16,16), tread (112,16,16,16) */
-    pg_img_disc(im, 120, 8, 7.5f, rgb(0xC9CDD2));
-    pg_img_disc(im, 120, 8, 4.5f, rgb(0x2B2D33));
-    for (int k = 0; k < 5; k++) { float a = (float)k * PG_TAU / 5.0f; pg_img_line(im, 120, 8, 120 + cosf(a) * 7, 8 + sinf(a) * 7, 1.6f, rgb(0xE6E9EC)); }
-    pg_img_disc(im, 120, 8, 1.6f, rgb(0xE6E9EC));
-    pg_img_rect(im, 112, 16, 16, 16, rgb(0x232326));
-    for (int i = 0; i < 16; i += 4) pg_img_rect(im, 112 + i, 16, 1, 16, rgb(0x121214));
-    grain(im, 6, 18);
-    pg_img_ps1(im);
-    PG_Tex t = pg3d_texture(im);
-    pg_img_free(im);
-    return t;
-}
-
 /* ---------------------------------------------------------------- small textures */
 static PG_Tex paint_hills(void)
 {
@@ -391,7 +349,8 @@ int br_paint_init(void)
 {
     tex.world = paint_world();
     tex.scenery = paint_scenery();
-    tex.car = paint_car();
+    art_cars_paint();
+    tex.car = art_vtex(0, 0);
     tex.hills = paint_hills();
     tex.sea = paint_sea();
     tex.smoke = paint_smoke();

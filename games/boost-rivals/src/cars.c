@@ -1,155 +1,143 @@
-/* cars.c - vehicle meshes and drawing.  One original design for now: the "Wedge" coupe, ~240 triangles:
- * a lofted body (9 sections x 8 points, smooth normals, painted strips), a rear wing and four 8-sided wheels that spin and steer.
- * Local space: x right, y up (0 = road), -z forward.  Length 4.4 m, width 1.95 m, wheelbase 2.7 m.
+/* cars.c - vehicle models and drawing (T5).  Sixteen vehicles: eight race cars (models 0..7) and eight traffic vehicles (8..15),
+ * built from section tables (art_car.c, art_traffic.c) by the loft builder (art_veh.c) and painted by art_tex.c.
+ * Each vehicle has a full mesh, separate detachable panels, a dark inner filler, spinning/steering wheels and a cheap second LOD.
+ * Everything is built once in br_paint_init (the atlas is filled there) and freed in br_cars_shutdown.
  */
-#include "br.h"
+#include "art.h"
 
 #include <stdlib.h>
+#include <string.h>
 
-#define NSEC 9
-#define NPT  8
+#define NMODEL BR_NUM_MODELS_ALL
+#define LOD1_DIST 48.0f
 
-typedef struct { float z, w0, y0, w1, y1, w2, y2, w3, y3; } Sec;
-static const Sec SECS[NSEC] = {
-    { -2.20f, 0.55f, 0.24f, 0.58f, 0.32f, 0.55f, 0.36f, 0.40f, 0.38f },
-    { -1.95f, 0.86f, 0.20f, 0.92f, 0.46f, 0.86f, 0.55f, 0.56f, 0.58f },
-    { -1.35f, 0.95f, 0.20f, 0.98f, 0.56f, 0.90f, 0.66f, 0.62f, 0.72f },
-    { -0.55f, 0.97f, 0.20f, 0.99f, 0.63f, 0.90f, 0.75f, 0.66f, 0.81f },
-    {  0.05f, 0.96f, 0.22f, 0.99f, 0.66f, 0.84f, 1.02f, 0.52f, 1.16f },
-    {  0.90f, 0.96f, 0.22f, 0.99f, 0.69f, 0.86f, 1.00f, 0.56f, 1.12f },
-    {  1.45f, 0.97f, 0.22f, 0.99f, 0.73f, 0.90f, 0.81f, 0.68f, 0.86f },
-    {  2.00f, 0.93f, 0.26f, 0.96f, 0.79f, 0.88f, 0.87f, 0.66f, 0.91f },
-    {  2.20f, 0.80f, 0.30f, 0.86f, 0.79f, 0.80f, 0.83f, 0.60f, 0.85f } };
+static VMesh vm[NMODEL];
+static const VDef *vd[NMODEL];
+static PG_Tex vtex[NMODEL][4];
+static PG_Tex dtex[2];
+static PG_Tex shadow_tex;
+static int atlas_px, n_tex;
+static float dmg[BR_MAX_CARS];
+static unsigned miss[BR_MAX_CARS];
+static float night_level = 0.25f;
+static int tris_frame, cars_frame;
+static int showroom[16], n_show;
 
-static PG_Mesh *m_body, *m_wing, *m_wheel_l, *m_wheel_r;
-static int tris_car;
-
-static PG_V3 sec_pt(const Sec *s, int i)
+/* ---------------------------------------------------------------- init */
+static PG_Tex add_tex(PG_Image *im)
 {
-    switch (i) {
-        case 0: return pg_v3(-s->w0, s->y0, s->z);
-        case 1: return pg_v3(-s->w1, s->y1, s->z);
-        case 2: return pg_v3(-s->w2, s->y2, s->z);
-        case 3: return pg_v3(-s->w3, s->y3, s->z);
-        case 4: return pg_v3( s->w3, s->y3, s->z);
-        case 5: return pg_v3( s->w2, s->y2, s->z);
-        case 6: return pg_v3( s->w1, s->y1, s->z);
-        default: return pg_v3( s->w0, s->y0, s->z);
-    }
+    PG_Tex t = pg3d_texture(im);
+    atlas_px += (im->w + 2) * (im->h + 2);
+    n_tex++;
+    return t;
 }
 
-static void tri_oriented(BR_MB *mb, int a, int b, int c, const PG_Vertex *v)
+void art_cars_paint(void)
 {
-    PG_V3 pa = pg_v3(v[a].x, v[a].y, v[a].z), pb = pg_v3(v[b].x, v[b].y, v[b].z), pc = pg_v3(v[c].x, v[c].y, v[c].z);
-    PG_V3 g = pg_v3_cross(pg_v3_sub(pb, pa), pg_v3_sub(pc, pa));
-    PG_V3 n = pg_v3(v[a].nx + v[b].nx + v[c].nx, v[a].ny + v[b].ny + v[c].ny, v[a].nz + v[b].nz + v[c].nz);
-    if (pg_v3_dot(g, g) < 1e-12f) return;
-    if (pg_v3_dot(g, n) < 0) br_mb_index(mb, a, c, b); else br_mb_index(mb, a, b, c);
-}
-
-static PG_Mesh *build_body(void)
-{
-    BR_MB *mb = br_mb_new();
-    /* vertices per section and strip boundary; strip i uses texture columns [i*16, i*16+16) of the 128 px sheet */
-    PG_V3 P[NSEC][NPT];
-    for (int j = 0; j < NSEC; j++) for (int i = 0; i < NPT; i++) P[j][i] = sec_pt(&SECS[j], i);
-    PG_V3 N[NSEC][NPT];
-    for (int j = 0; j < NSEC; j++)
-        for (int i = 0; i < NPT; i++) {
-            PG_V3 along = pg_v3_sub(P[j < NSEC - 1 ? j + 1 : j][i], P[j > 0 ? j - 1 : j][i]);
-            PG_V3 ring = pg_v3_sub(P[j][i < NPT - 1 ? i + 1 : i], P[j][i > 0 ? i - 1 : i]);
-            PG_V3 n = pg_v3_norm(pg_v3_cross(ring, along));
-            if (n.y < 0 && i >= 2 && i <= 5) n = pg_v3_scale(n, -1.0f);
-            N[j][i] = n;
-        }
-    /* orient: make the outward direction explicit per point (flank points face sideways, roof points up) */
-    for (int j = 0; j < NSEC; j++)
-        for (int i = 0; i < NPT; i++) {
-            PG_V3 out = pg_v3(i < 4 ? -1.0f : 1.0f, i == 3 || i == 4 ? 1.5f : i == 2 || i == 5 ? 0.6f : 0.1f, 0);
-            if (pg_v3_dot(N[j][i], out) < 0) N[j][i] = pg_v3_scale(N[j][i], -1.0f);
-        }
-    for (int j = 0; j + 1 < NSEC; j++)
-        for (int i = 0; i + 1 < NPT; i++) {
-            float u0 = ((float)(i * 16) + 0.5f) / 128.0f, u1 = ((float)(i * 16 + 16) - 0.5f) / 128.0f;
-            float v0 = (SECS[j].z + 2.2f) / 4.4f, v1 = (SECS[j + 1].z + 2.2f) / 4.4f;
-            v0 = (v0 * 63.0f + 0.5f) / 64.0f; v1 = (v1 * 63.0f + 0.5f) / 64.0f;
-            int a = br_mb_vertex(mb, P[j][i], N[j][i], u0, v0, pg_rgb(255, 255, 255));
-            int b = br_mb_vertex(mb, P[j][i + 1], N[j][i + 1], u1, v0, pg_rgb(255, 255, 255));
-            int c = br_mb_vertex(mb, P[j + 1][i + 1], N[j + 1][i + 1], u1, v1, pg_rgb(255, 255, 255));
-            int d = br_mb_vertex(mb, P[j + 1][i], N[j + 1][i], u0, v1, pg_rgb(255, 255, 255));
-            /* fetch the vertices back for orientation tests */
-            const PG_Vertex *vd = br_mb_data(mb);
-            tri_oriented(mb, a, b, c, vd);
-            tri_oriented(mb, a, c, d, vd);
-        }
-    /* nose and tail caps (flat) */
-    PG_V3 hf = pg_v3(0, 0, -1), hb = pg_v3(0, 0, 1);
-    for (int cap = 0; cap < 2; cap++) {
-        int j = cap ? NSEC - 1 : 0;
-        PG_V3 cen = pg_v3(0, 0.5f * (SECS[j].y0 + SECS[j].y3), SECS[j].z);
-        for (int i = 0; i + 1 < NPT; i++) {
-            float vv = cap ? 0.60f : 0.44f;                 /* tail: body red above the lamp band; nose: body red */
-            float uv[6] = { 0.03f, vv, 0.03f, vv, 0.03f, vv };
-            br_mb_tri(mb, cen, P[j][i], P[j][i + 1], uv, pg_rgb(235, 235, 240), cap ? &hb : &hf, 0);
+    atlas_px = 0; n_tex = 0;
+    for (int i = 0; i < NMODEL; i++) {
+        vd[i] = i < BR_NUM_RACE_MODELS ? art_car_def(i) : art_traffic_def(i - BR_NUM_RACE_MODELS);
+        art_veh_build(vd[i], &vm[i]);
+        for (int v = 0; v < vd[i]->nvar; v++) {
+            PG_Image *im = art_veh_paint(vd[i], &vm[i], v);
+            pg_img_ps1(im);
+            vtex[i][v] = add_tex(im);
+            pg_img_free(im);
         }
     }
-    PG_Mesh *m = br_mb_finish(mb, pg_v3(0, 0, 0), 0);
-    br_mb_free(mb);
-    return m;
+    PG_Image *o = art_veh_damage_overlay(&ART_LAY_CAR);
+    dtex[0] = add_tex(o); pg_img_free(o);
+    o = art_veh_damage_overlay(&ART_LAY_SMALL);
+    dtex[1] = add_tex(o); pg_img_free(o);
+    /* soft rounded shadow */
+    PG_Image *s = pg_img_new(32, 64, 0x00000000u);
+    for (int j = 0; j < 64; j++)
+        for (int i = 0; i < 32; i++) {
+            float x = ((float)i + 0.5f - 16.0f) / 16.0f, y = ((float)j + 0.5f - 32.0f) / 32.0f;
+            float dx = fmaxf(fabsf(x) - 0.45f, 0.0f), dy = fmaxf(fabsf(y) - 0.60f, 0.0f);
+            float d = sqrtf(dx * dx * 4.0f + dy * dy * 1.6f);
+            float a = 1.0f - d * 1.55f;
+            a = a < 0 ? 0 : a > 1 ? 1 : a;
+            a = a * a * (3.0f - 2.0f * a);
+            s->px[j * 32 + i] = PG_ARGB((uint32_t)(a * 255.0f), 0, 0, 0);
+        }
+    shadow_tex = add_tex(s); pg_img_free(s);
+    pg_log("art: %d vehicle textures, atlas px used %d (%.1f%% of 1024x1024)", n_tex, atlas_px, 100.0f * (float)atlas_px / (1024.0f * 1024.0f));
 }
 
-static PG_Mesh *build_wing(void)
+void art_cars_free(void)
 {
-    BR_MB *mb = br_mb_new();
-    BR_UV dark = { 0.0f, 0.0f, 0.001f, 0.001f };
-    dark.u0 = 113.0f / 128.0f; dark.u1 = 126.0f / 128.0f; dark.v0 = 34.0f / 64.0f; dark.v1 = 60.0f / 64.0f;     /* dark rubber/plastic in the spare column */
-    PG_V3 x = pg_v3(1, 0, 0), y = pg_v3(0, 1, 0), z = pg_v3(0, 0, 1);
-    br_mb_box(mb, pg_v3(0, 1.08f, 2.12f), x, y, z, 0.88f, 0.035f, 0.17f, dark, pg_rgb(235, 235, 240), 0);
-    for (int sd = -1; sd <= 1; sd += 2) {
-        PG_V3 p[4] = { pg_v3(sd * 0.52f, 0.78f, 2.08f), pg_v3(sd * 0.52f, 0.78f, 2.16f), pg_v3(sd * 0.52f, 1.06f, 2.16f), pg_v3(sd * 0.52f, 1.06f, 2.08f) };
-        PG_V3 hint = pg_v3((float)sd, 0, 0);
-        br_mb_quad_uv(mb, p, dark, NULL, &hint, 1);
+    for (int i = 0; i < NMODEL; i++) art_veh_free(&vm[i]);
+}
+
+const VMesh *art_vmesh(int model) { return &vm[model < 0 || model >= NMODEL ? 0 : model]; }
+const VDef *art_vdef(int model) { return vd[model < 0 || model >= NMODEL ? 0 : model]; }
+PG_Tex art_vtex(int model, int paint)
+{
+    model = model < 0 || model >= NMODEL ? 0 : model;
+    int n = vd[model]->nvar > 0 ? vd[model]->nvar : 1;
+    paint = ((paint % n) + n) % n;
+    return vtex[model][paint];
+}
+PG_Tex art_damage_tex(int model) { return dtex[vd[model < 0 || model >= NMODEL ? 0 : model]->lay == &ART_LAY_CAR ? 0 : 1]; }
+
+/* ---------------------------------------------------------------- queries */
+int br_cars_model_count(void) { return NMODEL; }
+const char *br_cars_model_name(int model) { return art_vdef(model)->name; }
+int br_cars_model_class(int model)
+{
+    model = model < 0 || model >= NMODEL ? 0 : model;
+    return model < BR_NUM_RACE_MODELS ? vd[model]->cls : -1;
+}
+int br_cars_paints(int model) { return art_vdef(model)->nvar; }
+void br_cars_dims(int model, float *half_len, float *half_wid, float *height)
+{
+    const VMesh *m = art_vmesh(model);
+    if (half_len) *half_len = 0.5f * (m->zmax - m->zmin);
+    if (half_wid) *half_wid = m->wm;
+    if (height) *height = m->hs - 0.06f;
+}
+int br_cars_lod_tris(int model, int lod) { const VMesh *m = art_vmesh(model); return lod ? m->tris_total1 : m->tris_total; }
+
+void br_cars_set_damage(int car, float damage, unsigned missing)
+{
+    if (car < 0 || car >= BR_MAX_CARS) return;
+    dmg[car] = damage < 0 ? 0 : damage > 1 ? 1 : damage;
+    miss[car] = missing;
+}
+float br_cars_damage(int car) { return car >= 0 && car < BR_MAX_CARS ? dmg[car] : 0.0f; }
+unsigned br_cars_missing(int car) { return car >= 0 && car < BR_MAX_CARS ? miss[car] : 0u; }
+void br_cars_set_night(float n) { night_level = n < 0 ? 0 : n > 1 ? 1 : n; }
+float br_cars_night(void) { return night_level; }
+int br_cars_tris_frame(void) { return tris_frame; }
+int br_cars_drawn_frame(void) { return cars_frame; }
+
+int br_cars_panel(int model, int paint, int part, BR_Panel *out)
+{
+    const VMesh *m = art_vmesh(model);
+    const VDef *d = art_vdef(model);
+    if (!out || part < 0 || part >= 10) return 0;
+    out->tex = art_vtex(model, paint);
+    out->tris = 0;
+    if (part < AP_PANELS) {
+        if (!m->panel[part]) return 0;
+        out->mesh = m->panel[part]; out->centre = m->pcentre[part];
+    } else {
+        int w = part - AP_PANELS;                      /* 0 FL 1 FR 2 RL 3 RR */
+        int ax = w < 2 ? 0 : d->nax - 1;
+        out->mesh = m->wheel[w & 1];
+        out->centre = pg_v3((w & 1) ? d->axx[ax] : -d->axx[ax], d->wheel_r, d->axz[ax]);
     }
-    PG_Mesh *m = br_mb_finish(mb, pg_v3(0, 0, 0), 0);
-    br_mb_free(mb);
-    return m;
-}
-
-static PG_Mesh *build_wheel(int side)       /* axis = x, outer cap on side (-1 left, +1 right) */
-{
-    BR_MB *mb = br_mb_new();
-    const float R = 0.34f, hw = 0.13f;
-    const int n = 8;
-    float tu0 = 113.0f / 128.0f, tu1 = 127.0f / 128.0f, tv0 = 17.0f / 64.0f, tv1 = 31.0f / 64.0f;
-    for (int i = 0; i < n; i++) {
-        float a0 = PG_TAU * (float)i / (float)n, a1 = PG_TAU * (float)(i + 1) / (float)n, am = 0.5f * (a0 + a1);
-        PG_V3 p[4] = { pg_v3(-hw, cosf(a0) * R, sinf(a0) * R), pg_v3(hw, cosf(a0) * R, sinf(a0) * R), pg_v3(hw, cosf(a1) * R, sinf(a1) * R), pg_v3(-hw, cosf(a1) * R, sinf(a1) * R) };
-        PG_V3 hint = pg_v3(0, cosf(am), sinf(am));
-        float uv[8] = { tu0, tv1, tu1, tv1, tu1, tv0, tu0, tv0 };
-        br_mb_quad(mb, p, uv, NULL, &hint, 0);
-        float xo = side * hw;
-        float cx = (112.0f + 8.0f) / 128.0f, cy = 8.0f / 64.0f, rx = 7.5f / 128.0f, ry = 7.5f / 64.0f;
-        float t[6] = { cx, cy, cx + cosf(a0) * rx, cy + sinf(a0) * ry, cx + cosf(a1) * rx, cy + sinf(a1) * ry };
-        PG_V3 nrm = pg_v3((float)side, 0, 0);
-        br_mb_tri(mb, pg_v3(xo, 0, 0), pg_v3(xo, cosf(a0) * R, sinf(a0) * R), pg_v3(xo, cosf(a1) * R, sinf(a1) * R), t, pg_rgb(255, 255, 255), &nrm, 0);
+    float r2 = 0;
+    for (int i = 0; i < out->mesh->nv; i++) {
+        const PG_Vertex *v = &out->mesh->v[i];
+        float q = v->x * v->x + v->y * v->y + v->z * v->z;
+        if (q > r2) r2 = q;
     }
-    PG_Mesh *m = br_mb_finish(mb, pg_v3(0, 0, 0), 0);
-    br_mb_free(mb);
-    return m;
+    out->radius = sqrtf(r2);
+    out->tris = out->mesh->ni / 3;
+    return 1;
 }
-
-int br_cars_init(void)
-{
-    m_body = build_body();
-    m_wing = build_wing();
-    m_wheel_l = build_wheel(-1);
-    m_wheel_r = build_wheel(1);
-    tris_car = m_body->ni / 3 + m_wing->ni / 3 + 2 * (m_wheel_l->ni / 3) + 2 * (m_wheel_r->ni / 3);
-    pg_log("cars: player model %d triangles", tris_car);
-    return 0;
-}
-void br_cars_update(void) {}
-int br_cars_tris(void) { return tris_car; }
 
 PG_V3 br_cars_point(const BR_Car *c, float lx, float ly, float lz)
 {
@@ -157,77 +145,227 @@ PG_V3 br_cars_point(const BR_Car *c, float lx, float ly, float lz)
     br_car_matrix(c, &m);
     return pg_m4_apply(&m, pg_v3(lx, ly, lz));
 }
-void br_cars_exhaust(const BR_Car *c, PG_V3 out[2]) { out[0] = br_cars_point(c, -0.45f, 0.38f, 2.25f); out[1] = br_cars_point(c, 0.45f, 0.38f, 2.25f); }
+static int model_of(const BR_Car *c) { return c->model < 0 || c->model >= NMODEL ? 0 : c->model; }
+void br_cars_exhaust(const BR_Car *c, PG_V3 out[2])
+{
+    const VDef *d = art_vdef(model_of(c));
+    const ASec *t = &d->sec[d->nsec - 1];
+    float x = d->exh_x > 0 ? d->exh_x : 0.4f;
+    out[0] = br_cars_point(c, -x, t->ys + 0.12f, t->z + 0.05f);
+    out[1] = br_cars_point(c, x, t->ys + 0.12f, t->z + 0.05f);
+}
 void br_cars_wheel(const BR_Car *c, int wheel, PG_V3 *pos)
 {
-    static const float wx[4] = { -0.86f, 0.86f, -0.88f, 0.88f }, wz[4] = { -1.35f, -1.35f, 1.35f, 1.35f };
-    *pos = br_cars_point(c, wx[wheel & 3], 0.0f, wz[wheel & 3]);
+    const VDef *d = art_vdef(model_of(c));
+    int w = wheel & 3, ax = w < 2 ? 0 : d->nax - 1;
+    *pos = br_cars_point(c, (w & 1) ? d->axx[ax] : -d->axx[ax], 0.0f, d->axz[ax]);
+}
+int br_cars_tris(void) { return art_vmesh(0)->tris_total; }
+
+/* ---------------------------------------------------------------- drawing */
+static void draw_body(const VMesh *m, PG_Tex tex, const PG_M4 *M, PG_Color tint, unsigned missing, int lod, unsigned flags)
+{
+    if (lod) { pg3d_mesh(m->lod1, tex, M, tint, flags); tris_frame += m->tris_lod1; return; }
+    if (!(missing & 63u)) { pg3d_mesh(m->full, tex, M, tint, flags); tris_frame += m->tris_full; return; }
+    pg3d_mesh(m->hull, tex, M, tint, flags);
+    tris_frame += m->hull->ni / 3;
+    for (int p = 0; p < AP_PANELS; p++) {
+        if ((missing & (1u << p)) || !m->panel[p]) continue;
+        PG_M4 mp = pg_m4_mul(*M, pg_m4_translate(m->pcentre[p].x, m->pcentre[p].y, m->pcentre[p].z));
+        pg3d_mesh(m->panel[p], tex, &mp, tint, flags);
+        tris_frame += m->panel[p]->ni / 3;
+    }
+    if (m->inner) { pg3d_mesh(m->inner, tex, M, tint, flags); tris_frame += m->inner->ni / 3; }
+}
+
+void br_cars_draw_init(BR_CarDraw *cd, const BR_Car *c, const PG_M4 *m)
+{
+    memset(cd, 0, sizeof *cd);
+    cd->model = model_of(c);
+    cd->paint = c->paint;
+    cd->damage = dmg[c->index & (BR_MAX_CARS - 1)];
+    cd->missing = miss[c->index & (BR_MAX_CARS - 1)];
+    cd->brake = (c->flags & BR_CF_BRAKING) ? 1.0f : 0.0f;
+    cd->reverse = (c->flags & BR_CF_REVERSE) ? 1.0f : 0.0f;
+    cd->headlight = night_level;
+    cd->boost_fx = c->boost_fx;
+    cd->wheel_rot = c->wheel_rot;
+    cd->steer = c->steer_vis;
+    cd->lod = -1;
+    cd->tint = pg_rgb(255, 255, 255);
+    cd->matrix = m;
+}
+
+void br_cars_draw_ex(const BR_CarDraw *cd)
+{
+    int model = cd->model < 0 || cd->model >= NMODEL ? 0 : cd->model;
+    const VMesh *m = &vm[model];
+    const VDef *d = vd[model];
+    const PG_M4 *M = cd->matrix;
+    PG_V3 org = pg_v3(M->m[12], M->m[13], M->m[14]);
+    const BR_View *v = br_view();
+    PG_V3 dv = pg_v3_sub(org, v->eye);
+    float dist = pg_v3_len(dv);
+    if (dist > BR_DRAW_DIST + 30.0f) return;
+    int lod = cd->lod >= 0 ? cd->lod : (dist > LOD1_DIST ? 1 : 0);
+    int big = d->cls >= 4 && model >= BR_NUM_RACE_MODELS;
+    if (big && cd->lod < 0 && dist < 70.0f) lod = 0;
+    PG_Tex tex = art_vtex(model, cd->paint);
+    float dm = cd->damage < 0 ? 0 : cd->damage > 1 ? 1 : cd->damage;
+    float k = 1.0f - 0.38f * dm;
+    PG_Color tint = pg_rgba((uint8_t)(cd->tint.r * k), (uint8_t)(cd->tint.g * (1.0f - 0.42f * dm)), (uint8_t)(cd->tint.b * (1.0f - 0.46f * dm)), cd->tint.a);
+    cars_frame++;
+    draw_body(m, tex, M, tint, cd->missing, lod, 0);
+    if (dm > 0.04f && !lod) {
+        PG_Color ot = pg_rgba(255, 255, 255, (uint8_t)(255.0f * fminf(1.0f, dm * 1.25f)));
+        draw_body(m, art_damage_tex(model), M, ot, cd->missing, 0, 0);
+    }
+    /* wheels */
+    int fl = lod ? 1 : 0;
+    PG_Mesh *wl = fl ? m->wheel1[0] : m->wheel[0], *wr = fl ? m->wheel1[1] : m->wheel[1];
+    int wt = fl ? m->tris_wheel1 : m->tris_wheel;
+    PG_M4 spin = pg_m4_rot_x(-cd->wheel_rot);
+    for (int a = 0; a < d->nax; a++)
+        for (int s = 0; s < 2; s++) {
+            int idx = a == 0 ? s : (a == d->nax - 1 ? 2 + s : -1);
+            if (idx >= 0 && (cd->missing & (64u << idx))) continue;
+            PG_M4 w = pg_m4_translate(s ? d->axx[a] : -d->axx[a], d->wheel_r, d->axz[a]);
+            if (a == 0) w = pg_m4_mul(w, pg_m4_rot_y(-cd->steer));
+            w = pg_m4_mul(*M, pg_m4_mul(w, spin));
+            pg3d_mesh(s ? wr : wl, tex, &w, tint, 0);
+            tris_frame += wt;
+        }
+    /* lights.  Tail lamps are always faintly lit, bright on the brakes; head lamps scale with the night level. */
+    if (dist < 330.0f) {
+        float hl = cd->headlight, br = 0.18f + 0.82f * cd->brake;
+        for (int s = -1; s <= 1; s += 2) {
+            PG_V3 t = pg_m4_apply(M, pg_v3(s * d->tl.x, d->tl.y, d->tl.z));
+            br_fx_light(t, 0.55f + 0.85f * cd->brake, pg_rgb(255, 28, 22), br * (0.55f + 0.45f * (hl + cd->brake > 1 ? 1 : hl + cd->brake)));
+            if (cd->reverse > 0.5f) {
+                PG_V3 rv = pg_m4_apply(M, pg_v3(s * d->tl.x * 0.55f, d->tl.y - 0.02f, d->tl.z));
+                br_fx_light(rv, 0.5f, pg_rgb(255, 255, 240), 0.95f);
+            }
+            PG_V3 h = pg_m4_apply(M, pg_v3(s * d->hl.x, d->hl.y, d->hl.z));
+            br_fx_light(h, 0.40f + 0.95f * hl, pg_rgb(255, 242, 205), 0.30f + 0.70f * hl);
+        }
+        if (hl > 0.35f && dist < 120.0f) {                       /* two light pools on the road ahead */
+            for (int s = -1; s <= 1; s += 2) {
+                float x0 = s * d->hl.x, x1 = s * (d->hl.x + 0.5f), zf = d->sec[0].z;
+                PG_V3 q[4] = { pg_m4_apply(M, pg_v3(x0 - 0.5f, 0.05f, zf - 0.5f)), pg_m4_apply(M, pg_v3(x0 + 0.5f, 0.05f, zf - 0.5f)),
+                               pg_m4_apply(M, pg_v3(x1 + 1.6f, 0.05f, zf - 11.0f)), pg_m4_apply(M, pg_v3(x1 - 1.6f, 0.05f, zf - 11.0f)) };
+                uint8_t a0 = (uint8_t)(110.0f * (hl - 0.35f) / 0.65f), a1 = 0;
+                PG_Vertex vv[4];
+                for (int i = 0; i < 4; i++) vv[i] = (PG_Vertex){ q[i].x, q[i].y, q[i].z, 0, 1, 0, 0.5f, 0.5f, pg_rgba(255, 236, 190, i < 2 ? a0 : a1) };
+                pg3d_tri(pg3d_white(), &vv[0], &vv[1], &vv[2], PG3D_ADDITIVE | PG3D_UNLIT | PG3D_NOFOG | PG3D_TWOSIDED);
+                pg3d_tri(pg3d_white(), &vv[0], &vv[2], &vv[3], PG3D_ADDITIVE | PG3D_UNLIT | PG3D_NOFOG | PG3D_TWOSIDED);
+            }
+        }
+    }
+    if (cd->boost_fx > 0.02f && model < BR_NUM_RACE_MODELS && dist < 200.0f) {
+        const ASec *t = &d->sec[d->nsec - 1];
+        float x = d->exh_x > 0 ? d->exh_x : 0.4f;
+        PG_V3 ex[2] = { pg_v3(-x, t->ys + 0.12f, t->z + 0.05f), pg_v3(x, t->ys + 0.12f, t->z + 0.05f) };
+        br_fx_flames(M, ex, 2, cd->boost_fx);
+    }
 }
 
 void br_cars_draw(const BR_Car *c)
 {
     if (c->role == BR_ROLE_NONE) return;
-    const BR_Tex *tx = br_tex();
-    PG_Color white = pg_rgb(255, 255, 255);
     PG_M4 m;
     br_car_matrix(c, &m);
-    pg3d_mesh(m_body, tx->car, &m, white, 0);
-    pg3d_mesh(m_wing, tx->car, &m, white, 0);
-    static const float wx[4] = { -0.86f, 0.86f, -0.88f, 0.88f }, wz[4] = { -1.35f, -1.35f, 1.35f, 1.35f };
-    for (int w = 0; w < 4; w++) {
-        float steer = w < 2 ? c->steer_vis : 0.0f;
-        PG_M4 wm = pg_m4_mul(m, pg_m4_mul(pg_m4_translate(wx[w], 0.34f, wz[w]), pg_m4_mul(pg_m4_rot_y(-steer), pg_m4_rot_x(-c->wheel_rot))));
-        pg3d_mesh((w & 1) ? m_wheel_r : m_wheel_l, tx->car, &wm, white, 0);
-    }
-    /* lights: tail lamps glow brighter on the brakes, headlights a little warm */
-    float br = (c->flags & BR_CF_BRAKING) ? 1.0f : 0.35f;
-    for (int s = -1; s <= 1; s += 2) {
-        PG_V3 t = br_cars_point(c, s * 0.62f, 0.78f, 2.2f);
-        pg3d_sprite(tx->flame, t, 0.9f, 0.9f, 0, pg_rgba(255, 30, 25, (uint8_t)(255.0f * br)), PG3D_ADDITIVE | PG3D_UNLIT | PG3D_NOFOG);
-        PG_V3 h = br_cars_point(c, s * 0.62f, 0.5f, -2.0f);
-        pg3d_sprite(tx->flame, h, 0.6f, 0.6f, 0, pg_rgba(255, 244, 210, 110), PG3D_ADDITIVE | PG3D_UNLIT | PG3D_NOFOG);
-    }
-    /* boost flames out of both exhausts, flickering fast but small (no large flashing) */
-    if (c->boost_fx > 0.02f) {
-        PG_V3 ex[2];
-        br_cars_exhaust(c, ex);
-        PG_M4 mm = m;
-        PG_V3 back = pg_v3(mm.m[8], mm.m[9], mm.m[10]);           /* local +z axis in the world = backwards */
-        float t = pg_time();
-        for (int e = 0; e < 2; e++)
-            for (int k = 0; k < 5; k++) {
-                float f = (float)k / 4.0f;
-                float flick = 0.85f + 0.15f * sinf(t * 70.0f + (float)(k * 2 + e) * 1.7f);
-                float len = (0.45f + 2.8f * c->boost_fx) * f * flick;
-                PG_V3 p = pg_v3_add(ex[e], pg_v3_scale(back, len));
-                float sz = (0.55f - 0.32f * f) * (0.6f + 0.6f * c->boost_fx) * flick;
-                PG_Color col = k < 2 ? pg_rgba(255, 245, 215, 230) : k < 4 ? pg_rgba(255, 150, 40, 200) : pg_rgba(255, 70, 20, 150);
-                col.a = (uint8_t)(col.a * c->boost_fx);
-                pg3d_sprite(tx->flame, p, sz * 1.6f, sz * 1.6f, 0, col, PG3D_ADDITIVE | PG3D_UNLIT | PG3D_NOFOG);
-            }
-    }
+    BR_CarDraw cd;
+    br_cars_draw_init(&cd, c, &m);
+    br_cars_draw_ex(&cd);
 }
 
 void br_cars_shadow(const BR_Car *c)
 {
     if (c->role == BR_ROLE_NONE) return;
-    float fy = c->pos.y + 0.03f;
+    int model = model_of(c);
+    const VMesh *m = &vm[model];
+    BR_TrackPoint tp;
+    br_track_at(c->s, &tp);
+    PG_V3 n = tp.up;
+    if (n.y < 0.5f) n = pg_v3(0, 1, 0);
+    float hl = 0.5f * (m->zmax - m->zmin) * 1.06f + 0.15f, hw = m->wm * 1.04f + 0.14f;
     float sy = sinf(c->yaw), cy = cosf(c->yaw);
-    float air = c->air_time > 0 ? 1.0f : 0.0f;
-    float a = 0.60f - 0.25f * air;
-    for (int k = -1; k <= 1; k += 2) {
-        float off = 1.15f * (float)k;
-        pg3d_blob_shadow(c->pos.x + sy * off, fy, c->pos.z - cy * off, 1.55f, a);
+    PG_V3 F = pg_v3(sy, 0, -cy), R = pg_v3(cy, 0, sy);
+    float air = c->air_time > 0.05f ? 1.0f : 0.0f;
+    float a = 0.62f - 0.28f * air;
+    static const float qx[4] = { -1, 1, 1, -1 }, qz[4] = { 1, 1, -1, -1 }, qu[4] = { 0, 1, 1, 0 }, qv[4] = { 1, 1, 0, 0 };
+    PG_Vertex vv[4];
+    for (int i = 0; i < 4; i++) {
+        float dx = R.x * qx[i] * hw + F.x * qz[i] * hl, dz = R.z * qx[i] * hw + F.z * qz[i] * hl;
+        float y = c->pos.y - (n.x * dx + n.z * dz) / n.y + 0.035f;
+        vv[i] = (PG_Vertex){ c->pos.x + dx, y, c->pos.z + dz, 0, 1, 0, qu[i], qv[i], pg_rgba(255, 255, 255, (uint8_t)(255.0f * a)) };
     }
-    pg3d_blob_shadow(c->pos.x, fy, c->pos.z, 1.7f, a * 0.8f);
+    unsigned fl = PG3D_BG | PG3D_UNLIT | PG3D_TWOSIDED | PG3D_NOFOG;
+    pg3d_tri(shadow_tex, &vv[0], &vv[1], &vv[2], fl);
+    pg3d_tri(shadow_tex, &vv[0], &vv[2], &vv[3], fl);
+}
+
+/* ---------------------------------------------------------------- module hooks */
+static void parse_showroom(void)
+{
+    const char *s = getenv("BR_SHOWROOM");
+    n_show = 0;
+    if (!s || !*s) return;
+    while (*s && n_show < 16) {
+        int v = atoi(s);
+        showroom[n_show++] = v < 0 ? 0 : v >= NMODEL ? NMODEL - 1 : v;
+        while (*s && *s != ',') s++;
+        if (*s == ',') s++;
+    }
+}
+
+int br_cars_init(void)
+{
+    const char *n = getenv("BR_NIGHT");
+    if (n) br_cars_set_night((float)atof(n));
+    parse_showroom();
+    pg_log("cars: race model %d: %d triangles (lod1 %d); traffic: %d..%d", 0, vm[0].tris_total, vm[0].tris_total1, vm[BR_NUM_RACE_MODELS].tris_total, vm[NMODEL - 1].tris_total);
+    if (getenv("BR_ART_LIST"))
+        for (int i = 0; i < NMODEL; i++)
+            pg_log("cars: model %2d %-8s body %3d + 4 wheels x %2d = %3d tris (lod1 %3d + 4 x %d = %3d)", i, br_cars_model_name(i), vm[i].tris_full, vm[i].tris_wheel,
+                   vm[i].tris_total, vm[i].tris_lod1, vm[i].tris_wheel1, vm[i].tris_total1);
+    return 0;
+}
+void br_cars_update(void) {}
+
+static void showroom_draw(void)
+{
+    const char *sy = getenv("BR_ART_YAW"), *sp = getenv("BR_ART_PAINT"), *sl = getenv("BR_ART_LOD"), *sd = getenv("BR_ART_DAMAGE"), *sm = getenv("BR_ART_MISSING");
+    float yaw = sy ? (float)atof(sy) * PG_PI / 180.0f : 0.0f;
+    int paint = sp ? atoi(sp) : 0, lod = sl ? atoi(sl) : -1;
+    float damage = sd ? (float)atof(sd) : 0.0f;
+    unsigned missing = sm ? (unsigned)atoi(sm) : 0u;
+    const BR_Car *p = br_player();
+    float tot = 0;
+    for (int i = 0; i < n_show; i++) tot += (vm[showroom[i]].zmax - vm[showroom[i]].zmin) + 1.2f;
+    float x = -0.5f * tot;
+    for (int i = 0; i < n_show; i++) {
+        const VMesh *m = &vm[showroom[i]];
+        float len = m->zmax - m->zmin;
+        PG_M4 mat = pg_m4_mul(pg_m4_translate(p->pos.x + (x + len * 0.5f) * cosf(p->yaw), p->pos.y, p->pos.z + (x + len * 0.5f) * sinf(p->yaw)), pg_m4_rot_y(-(p->yaw + yaw)));
+        BR_CarDraw cd;
+        memset(&cd, 0, sizeof cd);
+        cd.model = showroom[i]; cd.paint = paint; cd.damage = damage; cd.missing = missing;
+        cd.headlight = night_level; cd.boost_fx = getenv("BR_ART_BOOST") ? (float)atof(getenv("BR_ART_BOOST")) : 0.0f; cd.lod = lod; cd.tint = pg_rgb(255, 255, 255); cd.matrix = &mat; cd.brake = (float)(i & 1);
+        br_cars_draw_ex(&cd);
+        x += len + 1.2f;
+    }
 }
 
 void br_cars_render(SDL_Renderer *r, int phase)
 {
     (void)r;
     BR_Car *cs = br_cars();
+    if (phase == BR_PH_BACKDROP) { tris_frame = 0; cars_frame = 0; }
+    if (phase == BR_PH_OBJECTS && n_show > 0) showroom_draw();
     for (int i = 0; i < BR_MAX_CARS; i++) {
         if (cs[i].role == BR_ROLE_NONE) continue;
+        if (n_show > 0 && i == BR_PLAYER) continue;
         if (phase == BR_PH_SHADOW) br_cars_shadow(&cs[i]);
         else if (phase == BR_PH_OBJECTS) br_cars_draw(&cs[i]);
     }
@@ -235,6 +373,5 @@ void br_cars_render(SDL_Renderer *r, int phase)
 
 void br_cars_shutdown(void)
 {
-    pg_mesh_free(m_body); pg_mesh_free(m_wing); pg_mesh_free(m_wheel_l); pg_mesh_free(m_wheel_r);
-    m_body = m_wing = m_wheel_l = m_wheel_r = NULL;
+    art_cars_free();
 }
