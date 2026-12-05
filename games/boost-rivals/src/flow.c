@@ -567,6 +567,7 @@ static void update_card(void)
 void br_flow_update(void)
 {
     br_nav_poll(&nav);
+    br_pad_ui_tick();                                   /* connect / disconnect / low battery toasts */
     int conn = br_nav_connected();
     F.t += PG_DT;
     if (F.screen == SC_NOPAD) {
@@ -637,6 +638,7 @@ int br_flow_init(void)
     memset(&F, 0, sizeof F);
     F.ev = 0; F.car = 0; F.screen = SC_NOPAD; F.scene = SCENE_FLAT;
     lost = 0; dev_screen_hold = 0; title_ready = 0; race_serial = 0; results_pending = 0;
+    br_pad_ui_reset();
     parse_dev();
     if (gx_init() != 0) return 1;
     return 0;
@@ -723,6 +725,7 @@ void br_flow_render(SDL_Renderer *r, int phase)
     default: break;
     }
     if (lost && F.screen != SC_NOPAD) menu_nopad_render(r, F.t);
+    br_pad_toast_render(r);                             /* last: a small slab at the top centre, over everything */
 }
 
 void br_flow_render_scene(SDL_Renderer *r)

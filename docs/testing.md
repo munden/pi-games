@@ -54,6 +54,7 @@ done
 - `make check SAN=1` does the same with AddressSanitizer + UBSan (own build dir `build/check-san`).
 - `tests/phys_test.c` covers the physics engine (bounce, 8-box tower, pyramid, pile, ramp, kinematic push, grab, events).
 - `tests/evdev_test.c` covers the native touch fallback with synthetic kernel multitouch events.
+- `tests/padinfo_test.c` covers the controller helpers (battery from sysfs, GUID parsing, generic mapping, `/dev/input` diagnosis).
 - `tools/selftest.sh` covers manifests, channels, the PR scope rule and the `pg` subscribe/sync/run/prune flow.
 
 ## What headless cannot tell you (check on the device)
@@ -74,3 +75,25 @@ pad T IDX press NAME          # down at T, up 4 ticks later
 ```
 
 Example: `pad 30 0 axis rt 1` (full throttle from tick 30), `pad 200 0 axis lx -0.6`, `pad 260 0 press a`.
+
+```
+pad T IDX on | off            # plug / unplug the scripted pad (the slot reads connected or not)
+pad T IDX battery N           # N = 0..100, or -1 unknown: changes what pg_pad_info() reports for the scripted pad
+```
+
+A scripted pad (and the web remote's pad) reports a fixed description through `pg_pad_info()`: name `SCRIPT PAD` (`WEB REMOTE`),
+USB, battery unknown, rumble yes, mapped. To look at controller UI in screenshots, override it with environment variables:
+
+| Variable | Effect |
+|---|---|
+| `PG_PAD_FAKE_NAME` | the pad's name, e.g. `Wireless Controller` |
+| `PG_PAD_FAKE_BUS` | `bt` for Bluetooth, anything else USB |
+| `PG_PAD_FAKE_BATTERY` | 0..100 (default: unknown) |
+| `PG_PAD_FAKE_CHARGING` | `1`: charging |
+| `PG_PAD_FAKE_DIAG` | `1` .. `4`: what `pg_pad_diag()` says while no pad is connected (see `sdk/pg.h`); headless otherwise reports code 1 |
+| `PG_SYSFS_ROOT`, `PG_DEV_ROOT` | read `/sys` and `/dev` from another directory (used by `tests/padinfo_test.c`; also redirects the batteries and the `/dev/input` scan on a real run) |
+
+Example: `PG_PAD_FAKE_NAME="Wireless Controller" PG_PAD_FAKE_BUS=bt PG_PAD_FAKE_BATTERY=62 BR_SCREEN=title <boost-rivals> --headless --frames 150
+--touch-script t.touch --screenshot out.png` with `pad 20 0 axis lx 0` in `t.touch`.
+`tests/padinfo_test.c` covers the controller helpers (`sdk/pg_padinfo.c`: GUID bus and ids, the generic mapping, the sysfs battery
+reader and its matching, the `/dev/input` scan and its diagnosis) against a fake `/sys` and `/dev` tree.

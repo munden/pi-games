@@ -38,7 +38,7 @@ static int corner_hold, reveal;         /* grown-up tags: hidden until both bott
 #define TAG_UPDATE_X 565.0f
 #define TAG_PAD_X 735.0f
 #define HOLD_TICKS 90
-extern const PG_Game wifi_game, padmenu_game, padmap_game;
+extern const PG_Game wifi_game, padmenu_game, padmap_game, padresult_game;
 void pad_art(SDL_Renderer *r, float cx, float cy, float s, int style, uint32_t hl);
 
 /* rounded-square coverage 0..1 for a pixel of an n x n image with corner radius rad */
@@ -475,5 +475,6 @@ int main(int argc, char **argv)
     if (mode && !strcmp(mode, "msg")) return pg_run(&msg_game, argc, argv);
     if (mode && !strcmp(mode, "padmenu")) return pg_run(&padmenu_game, argc, argv);
     if (mode && !strcmp(mode, "padmap")) return pg_run(&padmap_game, argc, argv);
+    if (mode && !strcmp(mode, "padresult")) return pg_run(&padresult_game, argc, argv);
     return pg_run(mode && !strcmp(mode, "wifi") ? &wifi_game : &game, argc, argv);
 }

@@ -86,6 +86,11 @@ $(BUILD)/tests/evdev_test: tests/evdev_test.c sdk/pg_evdev.c sdk/pg_internal.h
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu11 $(OPT) $(WARN) $(SANFLAGS) -Isdk $(SDL_CFLAGS) tests/evdev_test.c -o $@ $(LDFLAGS) $(SDL_LIBS)
 
+# controller helpers (sysfs batteries, /dev/input scan, GUID, generic mapping): libc only
+$(BUILD)/tests/padinfo_test: tests/padinfo_test.c sdk/pg_padinfo.c sdk/pg_padinfo.h
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 $(OPT) $(WARN) $(SANFLAGS) -Isdk tests/padinfo_test.c -o $@ $(LDFLAGS)
+
 # ---------------------------------------------------------------- games
 # A game is games/<id>/game.ini + games/<id>/src/*.c. No per-game Makefile: the build is shared on purpose.
 define GAME_RULES
@@ -125,9 +130,10 @@ lint:
 validate: tools
 	@$(BUILD)/tools/pgcat --root . validate $(GAMES)
 
-test: $(BUILD)/tests/phys_test $(BUILD)/tests/evdev_test tools
+test: $(BUILD)/tests/phys_test $(BUILD)/tests/evdev_test $(BUILD)/tests/padinfo_test tools
 	@$(BUILD)/tests/phys_test
 	@$(BUILD)/tests/evdev_test
+	@$(BUILD)/tests/padinfo_test
 	@if [ -x tools/selftest.sh ]; then tools/selftest.sh $(BUILD); fi
 
 smoke: games

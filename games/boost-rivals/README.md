@@ -1699,3 +1699,26 @@ roads of Fjord, Rainforest, Redrock and on Terracotta.  Not investigated further
 - Screenshots still missing on the final code: rivals splitting at a fork with both branches visible, and a duel with the rival in view ahead late in the race (the round 2 sheets stay in `finalvis/ai`);
   the junction sheet from round 2 is unchanged.
 
+
+## Controllers
+
+Boost Rivals needs a controller (USB cable or Bluetooth). Without one it shows the "connect a controller" picture with a USB cable and a Bluetooth symbol and one line from the SDK's
+`pg_pad_diag()` saying what it sees: NO CONTROLLER FOUND (pair it in the menu: GAMEPAD), CONTROLLER FOUND BUT NOT READABLE (add the user to the group `input`), ONLY A SENSOR OF A CONTROLLER IS SEEN,
+or CONTROLLER SEEN BUT NOT READY. The picture leaves by itself when a pad appears (the SDK rescans every 2 s). Setup and troubleshooting: `docs/pi-setup.md` section 7, `tools/pg gamepad-doctor`.
+
+- **Any pad works.** Menus follow the first pad that presses a button; until one does, the lowest connected slot. A Bluetooth pad that lands in another slot than a USB pad seen before is simply used.
+  (Driving, in `car.c`, reads the lowest connected slot: with two pads connected at once the car follows slot 0 while the menus follow whoever pressed last. One pad is the normal case.)
+- **Unknown pads** that SDL has no mapping for get a generic layout from the SDK when they have 2 axes and 4 buttons (logged as "generic mapping"); the pause menu's CONTROLLER page says
+  "BUTTONS GENERIC LAYOUT, SOME MAY DIFFER" then.
+- **Controller chip** (`menu_pad.c`): on the title screen (bottom right) and in the pause menu (bottom, right of the boost bar): the pad's name shortened to fit, a USB plug or Bluetooth rune, and a battery
+  with fill level, a bolt when charging or on the cable, and an empty outline with "?" when the level is not known. The battery is the exact kernel value when the SDK can match one, else SDL's coarse level.
+- **Pause menu: CONTROLLER** opens a page with the full name, USB CABLE or BLUETOOTH, battery in percent (CHARGING / ON THE CABLE), RUMBLE YES or NO, and whether the buttons use the standard or a generic
+  layout, with the USB ids. B, A or START go back.
+- **Toasts** (a small slab at the top, x 315..585, clear of the race HUD plates and of the top corners; three seconds, fade, no flashing): CONNECTED, DISCONNECTED and LOW BATTERY (once when a pad drops to 15%
+  or below and is not charging; it may warn again after it was charged above 25%). What is connected at start is not announced.
+- **Losing the pad during a race** pauses it behind the "connect a controller" picture; when a pad is back the pause menu is up (RESUME selected), so the race never restarts under a player who is still
+  reaching for the pad.
+- Dev: `PG_PAD_FAKE_NAME`, `PG_PAD_FAKE_BUS=bt|usb`, `PG_PAD_FAKE_BATTERY`, `PG_PAD_FAKE_CHARGING`, `PG_PAD_FAKE_DIAG=1..4` and the script lines `pad T 0 on|off|battery N` show all of this headless
+  (`docs/testing.md`), e.g. `BR_SCREEN=title` plus a script containing `pad 20 0 axis lx 0` for the chip, `BR_SCREEN=nopad PG_PAD_FAKE_DIAG=2` for the "not readable" line.
+
+Not verified on the device: nothing here has been tried with a real controller, real Bluetooth or on the Pi.
