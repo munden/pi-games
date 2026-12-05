@@ -499,7 +499,7 @@ cancels the rumble the crash module started in the same tick.
 
 ### The tour (36 events)
 Medal rules: Race / Elimination / Series: 1st gold, 2nd silver, 3rd bronze (Series by points over three races, 6 4 3 2 1 0 per race, ties by the last
-race); Duel: a win is gold; Rampage: wrecks in 3:00 (1 / 3 / 5 compact, 3 / 7 / 10 sport, 5 / 10 / 15 super); Hot Lap: lap time against three targets
+race); Duel: a win is gold; Rampage: wrecks in 3:00 (4 / 8 / 13 compact, 6 / 11 / 17 sport, 7 / 13 / 19 super); Hot Lap: lap time against three targets
 (gold, silver = gold x 1.10, bronze = gold x 1.22) in a loaned super car with unlimited boost after the first 4 s.  Elimination: the last car is out at every
 lap line from lap 2 on, 3 laps; a player in last place at a lap line is out (fail page, Retry).  Events unlock through medals (`Opens when`).
 
@@ -1579,3 +1579,58 @@ Four shots per sheet at 960x540, all opened.  Nothing ran on the Pi or the touch
 - Redrock: the canyon walls and the large rock masses no longer paint over the kerb or the road. Root cause: the rock faces reached up to 10 m below the foot, and the ground is drawn first, so the part under the ground covered the near road. Faces now stop at most 3.5 m below the foot, the Redrock mass setbacks are 7 m, the stepped butte wall sits 12 m further back, is built from smaller strips, and its tiers vary per piece.
 - Dev switch `BR_SIGNALHOLD=-1/1` holds one indicator lit on every car for stills; the amber lamp glow is larger. `BR_CWLOG=1` logs the canyon wall gap to the barrier.
 - Frame time, touch feel, audio and panel colour are unverified on the device.
+### Round 2
+
+Same method and same caveats: desktop machine, dev autopilot as the player, nothing measured on the Pi.
+
+**Faults, reliable table** (`BR_AIS_ROWS`; every safety-net firing is logged as `AISRECOV` with road, `s`, `d`, speed, intent, flags; a race's events are attributed to its own row).
+25 roads (layouts 10-34) x routes 0-3 x both directions x skills 0-2 x 3 seeds = 864 races:
+
+| | round 1 end | round 2 start | round 2 end |
+|---|---|---|---|
+| stuck (4 s without progress) | 5 | 5 | 0 |
+| wrong way / fell through | 0 / 0 | 0 / 0 | 0 / 0 |
+| safety-net firings (stuck + wrong way) | not counted reliably | 55 | 14 |
+| races where a racer did not finish the harness run | 10 | 10 | 10 |
+
+What the logs showed: almost every firing was a rival queued behind a pile of wrecks on a narrow road (Fjord, Rainforest and Redrock are 7.8 m wide; a wreck at the centre and one at the edge
+block the road), or a rival spun round beside such a pile. Fixes: a rival queueing behind a recently wrecked car counts as a queue, not a stuck car (`ai.c`, `ai_stats.c`); a traffic wreck that a
+crawling rival has queued behind for 2 s is taken away (`traffic.c`; out of the player's close view, or after 5 s in view); the net's respawn puts a rival that is near the player back 1 to 2.3 s
+behind the player, ghosted, instead of ahead where it could be watched appearing (`respawn_fair`); the autopilot (the player's stand-in) reverses out of a wall after 2 s and is put back after 6 s
+(before: a novice autopilot wedged against a wall on Gull Head for 450 s, which was the "did not finish" case there).
+Still open: the remaining firings are the same pile-ups (the crash system keeps a wreck for up to 10 s) and a few spins; the target of under 3 firings is not met.
+
+**Races that did not finish in 12 minutes**: not a crawling car. Fjord Shelf and Rainforest Spur have one 7.6 to 7.9 km route and a novice autopilot needs 4.5 to 5.5 min a lap, so three laps do not fit
+in 12 minutes; the events run one lap. One Gull Head case was the wedged autopilot above (fixed). The "5 of 6 finished" rows (Stack reverse, Terracotta r1) are a straggler still behind when the
+player finishes.
+
+**Old Canal Town**: its 11 wrecks per race came from 2-lap races of 470 s. Per minute the autopilot wrecks 1.35 times there against 0.75 to 1.65 on the other roads (Fjord 1.65, Redrock 1.6, Cinder 1.6,
+Silo 1.45, Terracotta 0.75), so it is in line and no traffic change was made there. (The whole field is above the human reference of one wreck per 93 s = 0.65 per minute: the autopilot wrecks more
+than a person; its wrecks are mostly traffic hits and rival shoves.)
+
+**Takedowns**: the expert autopilot already hunts every rival that is ahead within 55 m. Wider and faster hunting (90 m, 14 m wide, twice the rate), longer rival loss of control (x1.6, x2.2) and a tighter
+pack (rubber band up to +30 %) all left race takedowns where they were (expert 8.2 to 8.9 per 3-lap race, 4.6 per 170 s event) because the expert pulls away from the pack (2 or more rivals within 30 m
+only 29-34 % of the time). Not reached: 6 to 12 per event. Rampage reaches 10 to 16 (novice 10, average 15, expert 16). Rampage medals were 98-100 % for every skill, so the thresholds were raised to
+what the autopilots take in 3 minutes: compact 4 / 8 / 13, sport 6 / 11 / 17, super 7 / 13 / 19 (was 1 / 3 / 5, 3 / 7 / 10, 5 / 10 / 15).
+
+**Duels**: skill 0 39 %, skill 1 77 %, skill 2 78 % player wins (targets 25-30, 50, 75). Rival pace does not move the result: multiplying the duel rival's pace to 1.30 changed nothing (it is limited by the
+cornering speed and traffic, not by its pace factor). What moved it a little: the duel rival is cleaner (mistake rate x0.25, `DUELM`) and shoves the player (`DUELA` 0.55 to 1.6): skill 0 44 to 39 %,
+skill 2 85 to 78 %. Skill 1 stays high; not reached.
+
+**Difficulty curve** (all modes, 120 events, 4 seeds): average-skill gold and novice medal by region, before and after round 2:
+
+| region | novice medal | average gold | expert gold | expert medal |
+|---|---|---|---|---|
+| Coast | 78 to 75 | 64 to 73 | 78 to 77 | 93 to 93 |
+| Iron | 89 to 82 | 73 to 78 | 77 to 79 | 94 to 96 |
+| Frost | 68 to 72 | 58 to 61 | 63 to 59 | 95 to 88 |
+
+The target curve (average gold 65-70 / 50-55 / 35-40, novice medal 80 / 65 / 50) is not reached: Frost is the hardest region, but gold only falls from 73-78 % to 61 %. Rival pace is not a lever (pace weight
+raised x4 moved average gold by 5 points), so the curve only comes from rivals making fewer mistakes (x(1 - 0.7 d)), shoving the player more (x(0.8 + 1.2 d)), `GRAND`/`CUP`/`FINAL` events +0.06 difficulty,
+and a rubber band that eases less on hard events. The results are decided mostly by the wrecks of the autopilot and of the rivals, not by speed.
+
+**Long events**: Fjord and Rainforest races stay about 300 s (one lap of the only route). A shorter route for layouts 21 and 23 (like 20, 22 and 24 have) is needed from the road side; not done here.
+
+**Soak (ASan/UBSan)**: all 120 events start, 124 event legs run to the finish with the full tick, no sanitizer output, no FATAL. `make check` passes in both builds.
+**Screenshots** (960x540, 4 per sheet): pack fight, takedown with a rival wreck cutaway, junction in the city, fork road, duel on Marina Mile; rivals are on the road, facing forward and not inside each
+other. Not shown clearly: a fork with rivals splitting and a duel rival in view late in the race (it was behind the player).

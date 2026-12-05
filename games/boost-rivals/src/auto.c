@@ -179,6 +179,18 @@ static void normal_drive(BR_Car *c, BR_Controls *o, int allow_drift, int allow_b
     ap.no_boost = !allow_boost; if (!allow_drift) ap.no_drift = 1;
     ap.pace_mul = 1.0f;
     ai_drive(c, &ap, o, dt);
+    {   /* a human who is wedged against a wall reverses out; so does the stand-in.  2 s without moving: back off for 1.4 s steering away from the nearer wall, 6 s: put back */
+        static float still_t, back_t, back_dir; static int rev_done;
+        if (clk < 3.0f || (c->flags & BR_CF_WRECKED)) { still_t = 0; back_t = 0; rev_done = 0; }
+        else if (back_t > 0.0f) {
+            back_t -= dt; o->throttle = 0.0f; o->brake = 1.0f; o->steer = back_dir; o->boost = 0.0f;
+            if (back_t <= 0.0f) { rev_done = 1; ap.recover_t = 1.0f; ap.d_cmd = c->d; ap.d_vel = 0; }
+        } else {
+            if (fabsf(c->speed) < 2.0f) still_t += dt; else { still_t = 0; rev_done = 0; }
+            if (still_t > 2.0f && !rev_done) { back_t = 1.4f; { BR_RoadXS xs; br_track_xs(c->s, &xs); back_dir = c->d > 0.5f * (xs.el + xs.er) ? 1.0f : -1.0f; } }
+            else if (still_t > 6.0f) { still_t = 0; rev_done = 0; br_drive_respawn_ahead(c, 25.0f, 12.0f); }
+        }
+    }
     if (getenv("BR_AIS_DBG") && ((int)(clk * 60.0f) % 300) == 0 && clk < 40.0f)
         pg_log("AUTODBG t=%.1f s=%.1f d=%.1f v=%.1f vt=%.1f allow=%.0f gap=%.0f danger=%.2f goal=%.1f cmd=%.1f steer=%.2f thr=%.2f brk=%.2f nob=%d lapse=%.1f", clk, c->s, c->d, c->speed, ap.v_target, ap.v_allow > 1e8f ? 999.0f : ap.v_allow, ap.gap_ahead > 1e8f ? 999.0f : ap.gap_ahead, ap.danger, ap.d_goal, ap.d_cmd, o->steer, o->throttle, o->brake, ap.nob, ap.lapse_t);
 }

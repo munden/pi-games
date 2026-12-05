@@ -227,7 +227,8 @@ static void resolve(void)
         int l = EV[i].loc;
         float within = per[l] > 1 ? (float)seen[l]++ / (float)(per[l] - 1) : 0.5f;
         float pos = ((float)l + within * 0.9f) / (float)(BR_NLOC - 1);
-        float k = 0.10f + 0.80f * pos + (EV[i].mode == EM_SERIES ? 0.03f : 0.0f);
+        int grand = EV[i].name && (strstr(EV[i].name, "GRAND") || strstr(EV[i].name, "CUP") || strstr(EV[i].name, "FINAL"));       /* class finals and the grand series are the hardest of their place */
+        float k = 0.10f + 0.80f * pos + (EV[i].mode == EM_SERIES ? 0.03f : 0.0f) + (grand ? 0.06f : 0.0f);
         DIFF[i] = k > 0.95f ? 0.95f : k;
     }
 }
@@ -505,10 +506,10 @@ void br_prog_reward_hint(int ev, char *b, int n)
 }
 
 /* ---------------------------------------------------------------------------------------------- medal targets */
-/* Rampage (reference 2.3): first class 1 / 3 / 5 wrecks, second class 3 / 7 / 10; our third class 5 / 10 / 15. */
+/* Rampage (reference 2.3: 1 / 3 / 5 and 3 / 7 / 10 per class): raised to what the autopilots take down in 3 minutes (novice 5-15, average 8-25, expert 9-23), so the novice earns silver and the gold takes hunting. */
 int br_target_rampage(int cls, int medal)
 {
-    static const int t[3][3] = { { 1, 3, 5 }, { 3, 7, 10 }, { 5, 10, 15 } };
+    static const int t[3][3] = { { 4, 8, 13 }, { 6, 11, 17 }, { 7, 13, 19 } };
     return t[cls < 0 ? 0 : cls > 2 ? 2 : cls][medal < 1 ? 0 : medal > 3 ? 2 : medal - 1];
 }
 

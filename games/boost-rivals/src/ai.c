@@ -146,6 +146,40 @@ void br_ai_update(void)
     }
 }
 
+/* a wreck right ahead in the car's way: it is a queue, not a fault (wrecks leave: rivals' after their cutaway, traffic wrecks after RIVAL_JAM_T in traffic.c) */
+static int wreck_ahead(const BR_Car *c)
+{
+    const BR_Car *cs = br_cars();
+    for (int j = 0; j < BR_MAX_CARS; j++) {
+        const BR_Car *o = &cs[j];
+        if (o == c || o->role == BR_ROLE_NONE || !(o->flags & BR_CF_WRECKED) || o->wreck_t > 9.0f) continue;
+        float a = br_track_pdelta(c->s, o->s);
+        if (a > -3.0f && a < 25.0f && fabsf(o->d - c->d) < 6.0f) return 1;
+    }
+    return 0;
+}
+
+/* a wreck (still leaving) anywhere close around the car: spinning and turning round beside it is part of the same queue */
+static int wreck_near(const BR_Car *c)
+{
+    const BR_Car *cs = br_cars();
+    for (int j = 0; j < BR_MAX_CARS; j++) {
+        const BR_Car *o = &cs[j];
+        if (o == c || o->role == BR_ROLE_NONE || !(o->flags & BR_CF_WRECKED) || o->wreck_t > 9.0f) continue;
+        if (fabsf(br_track_pdelta(c->s, o->s)) < 22.0f && fabsf(o->d - c->d) < 8.0f) return 1;
+    }
+    return 0;
+}
+
+/* A stuck rival is put back where the player cannot watch it appear: within the player's close view (a little behind it to 160 m ahead) it rejoins 1 to 2.3 s behind the
+ * player, ghosted, at pack speed (the straggler rule); out of view it is simply moved a little further along the road. */
+static void respawn_fair(BR_Car *c, float speed, float ahead)
+{
+    float rel = br_track_pdelta(br_player()->s, c->s);
+    if (rel > -40.0f && rel < 160.0f && br_race_clock() > 6.0f) br_drive_respawn(c, 0.95f * fabsf(br_player()->speed));
+    else br_drive_respawn_ahead(c, speed, ahead);
+}
+
 /* ---------------------------------------------------------------- one rival */
 static void think_one(BR_Car *c, AiDriver *d, float dt)
 {
@@ -166,7 +200,7 @@ static void think_one(BR_Car *c, AiDriver *d, float dt)
 
     /* aggression: by character, mode and difficulty; none at the start, none while recovering */
     float ramp = ai_clampf((clock - 8.0f) / 12.0f, 0.0f, 1.0f);
-    float mm = mode == BR_AIMODE_RAMPAGE ? 1.7f : mode == BR_AIMODE_DUEL ? 0.55f : mode == BR_AIMODE_ELIM ? 1.0f + 0.8f * d->urgency : 1.0f;
+    float mm = mode == BR_AIMODE_RAMPAGE ? 1.7f : mode == BR_AIMODE_DUEL ? AI_TUNE("DUELA", 1.6f) : mode == BR_AIMODE_ELIM ? 1.0f + 0.8f * d->urgency : 1.0f;
     float ag = d->aggr * (g_aggr / 0.6f) * (0.45f + 0.9f * dd) * mm * ramp;
     if (d->recover_t > 0) ag = 0;
     d->aggr_now = ai_clampf(ag, 0.0f, 1.0f);
@@ -175,7 +209,8 @@ static void think_one(BR_Car *c, AiDriver *d, float dt)
     /* pressure: a rival with the player on its bumper makes mistakes (the reference rivals crash under pressure); the wreck is credited to the
      * player by the contact code (br_drive_pressure_by).  Much more in rampage, where the rivals are there to be taken down. */
     float mr0 = d->mistake_rate;
-    if (clock > 8.0f && br_drive_pressure_by(c->index) == BR_PLAYER) d->mistake_rate = mr0 * (mode == BR_AIMODE_RAMPAGE ? 16.0f : 5.0f) * (0.6f + 0.8f * (1.0f - d->cons)) + 0.02f;
+    if (mode == BR_AIMODE_DUEL) d->mistake_rate *= AI_TUNE("DUELM", 0.25f);   /* the duel rival is the clean one: it should not decide the duel by wrecking in traffic */
+    if (clock > 8.0f && br_drive_pressure_by(c->index) == BR_PLAYER) d->mistake_rate = d->mistake_rate * (mode == BR_AIMODE_RAMPAGE ? 16.0f : 5.0f) * (0.6f + 0.8f * (1.0f - d->cons)) + 0.02f;
     BR_Controls o;
     ai_drive(c, d, &o, dt);
     d->mistake_rate = mr0;
@@ -190,21 +225,21 @@ static void think_one(BR_Car *c, AiDriver *d, float dt)
             BR_TrackPoint tp; br_track_at(c->s, &tp);
             float da = c->heading - tp.yaw; while (da > PG_PI) da -= PG_TAU; while (da < -PG_PI) da += PG_TAU;
             int wrong = (fabsf(da) > 2.0f && fabsf(c->speed) > 2.0f) || c->speed < -3.0f;
-            d->wrong_t = wrong ? d->wrong_t + dt : 0.0f;
-            if (c->s_total - d->prog_ref > 6.0f) { d->prog_ref = c->s_total; d->noprog_t = 0; } else d->noprog_t += dt;
+            d->wrong_t = wrong ? d->wrong_t + ((c->speed < -3.0f && fabsf(da) <= 2.0f) || wreck_near(c) ? 0.4f * dt : dt) : 0.0f;
+            if (c->s_total - d->prog_ref > 6.0f) { d->prog_ref = c->s_total; d->noprog_t = 0; } else d->noprog_t += wreck_ahead(c) ? 0.3f * dt : dt;
             int is_wrong = d->wrong_t > RECOV_WRONG_S, is_stuck = d->noprog_t > RECOV_STUCK_S;
             if (is_wrong || is_stuck) {
                 if (is_wrong) g_recov_wrong++; else g_recov_stuck++;
-                if (getenv("BR_AIS_ROWS")) pg_log("AISRECOV car %d %s at s=%.0f d=%.1f v=%.1f t=%.0f", c->index, is_wrong ? "wrong way" : "no progress", c->s, c->d, c->speed, clock);
+                if (getenv("BR_AIS_ROWS")) pg_log("AISRECOV car %d %s at s=%.0f d=%.1f v=%.1f t=%.0f int=%d vwant=%.0f vcap=%.0f fl=%x strand=%d", c->index, is_wrong ? "wrong way" : "no progress", c->s, c->d, c->speed, clock, d->intent, d->v_want, d->v_cap, (unsigned)c->flags, br_track_strand(c->s));
                 d->wrong_t = 0; d->noprog_t = 0;
                 br_traffic_free_parked_near(c, 14.0f);
-                br_drive_respawn_ahead(c, 20.0f, fmaxf(18.0f, 0.55f * fabsf(br_player()->speed)));
+                respawn_fair(c, 20.0f, fmaxf(18.0f, 0.55f * fabsf(br_player()->speed)));
                 return;
             }
         }
     }
     /* never stuck */
-    if (fabsf(c->speed) < 4.0f && clock > 5.0f) { d->stuck_t += dt; if (d->stuck_t > 1.2f && d->stuck_t < 1.2f + dt * 1.5f) br_traffic_free_parked_near(c, 14.0f); if (d->stuck_t > STUCK_S) { d->stuck_t = 0; br_drive_respawn_ahead(c, 22.0f, 30.0f); } }
+    if (fabsf(c->speed) < 4.0f && clock > 5.0f) { d->stuck_t += wreck_ahead(c) ? 0.3f * dt : dt; if (d->stuck_t > 1.2f && d->stuck_t < 1.2f + dt * 1.5f) br_traffic_free_parked_near(c, 14.0f); if (d->stuck_t > STUCK_S) { d->stuck_t = 0; respawn_fair(c, 22.0f, 30.0f); } }
     else d->stuck_t = 0;
 
     /* a straggler: more than 5.5 s behind the player for a few seconds (far out of its view) rejoins 1 to 2.3 s behind it, ghosted, at pack speed */

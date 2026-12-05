@@ -252,7 +252,7 @@ void ai_race_intents(BR_Car *c, AiDriver *d, const AiObj *ob, int n, float dt)
             if (d->shove_cool <= 0 && ag > 0.03f && o->s > -6.0f && o->s < 30.0f && dlat < 6.5f) {
                 int dir; float sc = squeeze(o, ob, n, &x, &dir);
                 float rate = ag * (0.035f + 0.55f * sc);
-                if (o->kind == AI_K_PLAYER) rate *= AI_TUNE("AGGP", 0.7f) * (AI_TUNE("AGGP0", 0.8f) + AI_TUNE("AGGP1", 0.6f) * g_diff); else rate *= AI_TUNE("AGGR", 0.15f);     /* rivals mostly leave each other alone: the player is the target */
+                if (o->kind == AI_K_PLAYER) rate *= AI_TUNE("AGGP", 0.7f) * (AI_TUNE("AGGP0", 0.8f) + AI_TUNE("AGGP1", 1.2f) * g_diff); else rate *= AI_TUNE("AGGR", 0.15f);     /* rivals mostly leave each other alone: the player is the target */
                 if (g_mode == BR_AIMODE_RAMPAGE) rate *= o->kind == AI_K_PLAYER ? 2.2f : 1.4f;
                 if (d->urgency > 0.3f && o->s > 2.0f) rate *= 1.0f + 3.0f * d->urgency;
                 float w = rate * dt;
@@ -265,9 +265,9 @@ void ai_race_intents(BR_Car *c, AiDriver *d, const AiObj *ob, int n, float dt)
             }
         } else {
             /* the autopilot: hunt a rival ahead or alongside (not at the start) */
-            if (clock > 8.0f && d->shove_cool <= 0 && o->s > -5.0f && o->s < 55.0f && dlat < 9.0f) {
+            if (clock > 8.0f && d->shove_cool <= 0 && o->s > -5.0f && o->s < AI_TUNE("HUNTS", 55.0f) && dlat < AI_TUNE("HUNTL", 9.0f)) {
                 int dir; float sc = squeeze(o, ob, n, &x, &dir);
-                float rate = d->skill_aggr * (1.5f + 2.0f * sc);
+                float rate = d->skill_aggr * (1.5f + 2.0f * sc) * AI_TUNE("HUNTR", 1.0f);
                 if (hunting) rate = d->skill_aggr * (3.0f + 2.0f * sc);
                 float w = rate * dt;
                 if (w > best_w && pg_randf() < w) { best_w = w; best_k = k; best_kind = 1; best_dir = dir; }

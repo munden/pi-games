@@ -37,6 +37,7 @@
 #define PARK_JAM_T     8.0f       /* s a parked wreck may block a standing player before it is cleared (deadlock breaker) */
 #define PARK_MAX       6          /* parked wrecks kept: beyond this the oldest one far ahead goes first */
 #define WRECK_HOLD     40.0f      /* a wreck nobody retired */
+#define RIVAL_JAM_T    2.0f       /* s a rival racer may queue behind a traffic wreck before the wreck is taken away (the racers are not allowed to deadlock) */
 
 /* ai[] slots of a traffic car */
 enum { T_CRUISE, T_LANE_D, T_PHASE, T_FREQ, T_PREV_REL, T_VNOW, T_LC_T, T_LC_FROM, T_LC_TO, T_LC_COOL, T_REACT_T, T_REACT_OFF,
@@ -52,6 +53,7 @@ static float tclock;
 static int unfair_n, inview_n, prepop_active, pileups;
 static void (*retire_orig)(int);
 static uint8_t parked[BR_MAX_CARS];                    /* a wrecked car crash.c has finished with but the player can still see: it stays as an obstacle */
+static float jam_t[BR_MAX_CARS];                 /* s a rival has been queueing behind this wreck */
 static int   hook_set;
 
 static inline float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -139,7 +141,7 @@ void br_traffic_clear(void)
 {
     BR_Car *cs = br_cars();
     for (int i = 8; i < BR_MAX_CARS; i++) if (cs[i].role == BR_ROLE_TRAFFIC) br_car_free(i);
-    memset(parked, 0, sizeof parked);
+    memset(parked, 0, sizeof parked); memset(jam_t, 0, sizeof jam_t);
     live_n = 0; spawn_acc = 0; prepop_done = 0; passed_n = 0; memset(pass_t, 0, sizeof pass_t); pass_head = 0; tclock = 0;
 }
 
@@ -492,6 +494,17 @@ void br_traffic_update(void)
             live_n++;
             c->wreck_t += dt;
             if (c->ai_i[7] == BR_DEV_DUMMY) continue;
+            {   /* a rival queueing right behind this wreck, crawling: after RIVAL_JAM_T the wreck leaves (out of the player's close view; after 2.5x that, wherever it is) */
+                int blocked = 0;
+                for (int j = 1; j < BR_MAX_RACERS && !blocked; j++) {
+                    const BR_Car *r = &cs[j];
+                    if (r->role != BR_ROLE_RIVAL || (r->flags & (BR_CF_WRECKED | BR_CF_GHOST)) || fabsf(r->speed) > 7.0f) continue;
+                    float ahead = br_track_pdelta(r->s, c->s);
+                    if (ahead > -2.0f && ahead < 30.0f && fabsf(r->d - c->d) < 5.0f) blocked = 1;
+                }
+                if (blocked) jam_t[i] += dt; else jam_t[i] = 0.0f;
+                if (jam_t[i] > RIVAL_JAM_T && (jam_t[i] > 2.5f * RIVAL_JAM_T || br_track_pdelta(P->s, c->s) > 60.0f || br_track_pdelta(P->s, c->s) < -12.0f)) { parked[i] = 0; jam_t[i] = 0.0f; br_car_free(i); continue; }
+            }
             if (parked[i]) {
                 c->speed = 0.0f;
                 /* leaves when out of view; a dead-end breaker: a jam the player has been stuck in front of for a long time is cleared */
