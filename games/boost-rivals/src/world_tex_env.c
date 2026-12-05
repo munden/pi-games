@@ -179,11 +179,18 @@ static PG_Image *paint_mat(int id)
         strokes(im, 1711, 26, 12, 0, 1, rgb(0x8A5A34), rgb(0x2A2420));
         speckle(im, 1712, 110, 26);
         break;
-    case W2_CLIFF:
-        im = field_aniso(71, 64, 16, 16, 8, rgb(0x6E4E34), rgb(0xCDA070), 0.6f, 0.0f);
-        for (int j = 2; j < 64; j += 8) for (int x = 0; x < 64; x++) { pset(im, x, j, shade(pget(im, x, j), 0.62f)); addv(im, x, j + 1, 16); }
-        strokes(im, 711, 30, 9, 0, 1, rgb(0x5A3E28), rgb(0xE0B888));
-        speckle(im, 712, 100, 24);
+    case W2_CLIFF:      /* weathered sea cliff: eroded vertical crevices and a few uneven strata, no regular planks */
+        im = field_aniso(71, 16, 64, 8, 32, rgb(0x4E4238), rgb(0x9C8C76), 0.65f, 0.0f);
+        for (int i = 0; i < 9; i++) {
+            int x = (int)(w_hsh(7100u + (uint32_t)i) % 64u);
+            for (int y = 0; y < 64; y++) { int xx = x + (int)(2.5f * sinf((float)y * 0.15f + (float)i * 2.0f)); pset(im, xx, y, shade(pget(im, xx, y), 0.58f)); pset(im, xx + 1, y, shade(pget(im, xx + 1, y), 1.12f)); }
+        }
+        for (int i = 0; i < 4; i++) {
+            int y = 6 + (int)(w_hsh(7200u + (uint32_t)i) % 52u);
+            for (int x = 0; x < 64; x++) { int yy = y + (int)(2.0f * sinf((float)x * 0.21f + (float)i * 3.0f)); pset(im, x, yy, shade(pget(im, x, yy), 0.7f)); }
+        }
+        blobs(im, 711, 5, 3, 7, rgb(0x5E6B3E), 0);
+        speckle(im, 712, 110, 24);
         break;
     case W2_HILL:
         im = field(81, 16, 16, 8, 8, rgb(0x5A7A2E), rgb(0xCAB868), 0.5f, 0.05f);
@@ -208,10 +215,16 @@ static PG_Image *paint_mat(int id)
         im = field(111, 16, 16, 8, 8, rgb(0xB8C8E0), rgb(0xFFFFFF), 0.6f, 0.15f);
         speckle(im, 1111, 80, 12);
         break;
-    case W2_SNOWROCK:
-        im = field_aniso(161, 64, 16, 32, 8, rgb(0x5C5A5E), rgb(0xEEF2F8), 0.6f, 0.1f);
-        strokes(im, 1611, 36, 8, 1, 0, rgb(0x3A3836), rgb(0xFFFFFF));
-        speckle(im, 1612, 100, 24);
+    case W2_SNOWROCK:   /* dark rock with wind-packed snow in the crevices */
+        im = field_aniso(161, 64, 16, 32, 8, rgb(0x3E3E46), rgb(0x8C8E98), 0.6f, 0.0f);
+        for (int i = 0; i < 10; i++) {
+            float cx = w_hf(1620u + (uint32_t)i * 3u) * 64.0f, cy = w_hf(1621u + (uint32_t)i * 3u) * 64.0f, rx = 5.0f + 8.0f * w_hf(1622u + (uint32_t)i * 3u);
+            for (int y = -4; y <= 4; y++) for (int x = -14; x <= 14; x++) {
+                float d = (float)(x * x) / (rx * rx) + (float)(y * y) / 12.0f;
+                if (d < 1.0f) pset(im, (int)cx + x, (int)cy + y, mixc(pget(im, (int)cx + x, (int)cy + y), rgb(0xF2F6FC), 0.75f * (1.0f - d)));
+            }
+        }
+        speckle(im, 1612, 100, 22);
         break;
     case W2_GRAVEL:
         im = field(121, 16, 16, 4, 4, rgb(0x5C554A), rgb(0xB4AA96), 0.4f, 0.0f);
@@ -293,7 +306,10 @@ static void pine(PG_Image *im, int cx, int top, int h, int hw, uint32_t seed, fl
                 int px = cx + x;
                 if (px < 0 || px >= im->w || y < 0) continue;
                 float side = half > 0 ? (float)x / (float)half : 0.0f;                      /* -1 lit side .. 1 shadow */
-                float lum = (0.62f - 0.30f * side - 0.20f * f) * tone;
+                float lum = (0.58f - 0.34f * side - 0.30f * f) * tone;
+                if (f < 0.22f) lum *= 1.0f + 0.9f * (0.22f - f);                          /* lit upper lip of the tier */
+                if (f > 0.85f) lum *= 0.55f;                                              /* shadow under the tier */
+                if (side < -0.75f) lum *= 1.22f;                                          /* rim on the lit side */
                 uint32_t hh = w_hsh(seed + (uint32_t)(y * 131 + px));
                 lum *= 0.85f + 0.3f * (float)(hh & 255u) / 255.0f;
                 im->px[y * im->w + px] = ucol((int)(40 * lum * 1.1f), (int)(120 * lum * 1.18f), (int)(52 * lum));
@@ -310,12 +326,13 @@ static PG_Image *paint_pinewall(void)
         for (int i = 0; i < 9 + layer * 2; i++) {
             uint32_t h = w_hsh(900u + (uint32_t)(layer * 97 + i));
             int cx = (int)((float)i * 128.0f / (float)(9 + layer * 2) + (float)((int)(h & 15u) - 8) + (layer * 5));
-            int hh = 34 + (int)((h >> 4) & 15u) + layer * 6, hw = 10 + (int)((h >> 8) & 3u) + layer;
-            float tone = 0.45f + 0.28f * (float)layer;
+            int hh = 26 + (int)((h >> 4) & 31u) + layer * 6, hw = 9 + (int)((h >> 8) & 3u) + layer;
+            float tone = 0.44f + 0.34f * (float)layer;
             pine(im, cx, 64 - hh, hh, hw, h, tone);
             if (cx < hw) pine(im, cx + 128, 64 - hh, hh, hw, h, tone);                 /* wrap so the strip tiles */
             if (cx > 128 - hw) pine(im, cx - 128, 64 - hh, hh, hw, h, tone);
         }
+    for (int y = 0; y < 64; y++) for (int x = 0; x < 128; x++) { uint32_t c = im->px[y * 128 + x]; if (c >> 24) im->px[y * 128 + x] = shade(c, 0.68f + 0.32f * powf(1.0f - (float)y / 64.0f, 0.8f)); }   /* dark interior, lit tops */
     for (int y = 56; y < 64; y++) for (int x = 0; x < 128; x++) { uint32_t c = im->px[y * 128 + x]; im->px[y * 128 + x] = c ? shade(c, 0.6f) : rgb(0x0A1A10); }  /* opaque dark base */
     return im;
 }
@@ -327,7 +344,9 @@ static void crown(PG_Image *im, float cx, float cy, float r, uint32_t seed, floa
             float dx = (float)x - cx, dy = ((float)y - cy) * 1.1f, d = sqrtf(dx * dx + dy * dy);
             if (d > r + 0.4f * sinf((float)(x * 3 + y * 5) * 0.7f)) continue;
             if (y < 0 || y >= im->h) continue;
-            float lit = 0.5f - (dx * 0.5f + dy * 0.7f) / (2.0f * r) - 0.25f * (d / r);
+            float lit = 0.45f - (dx * 0.5f + dy * 0.9f) / (2.0f * r) - 0.35f * (d / r);
+            if (d < r * 0.55f && dy > -r * 0.2f) lit -= 0.18f;                          /* dark interior */
+            if (d > r * 0.8f && dy < 0) lit += 0.22f;                                    /* lit top rim */
             uint32_t hh = w_hsh(seed + (uint32_t)(y * 131 + x));
             lit += ((float)(hh & 63u) / 63.0f - 0.5f) * 0.3f;
             if (((hh >> 8) & 31u) == 0u) lit += 0.25f;
@@ -343,11 +362,12 @@ static PG_Image *paint_broadwall(void)
             uint32_t h = w_hsh(1900u + (uint32_t)(layer * 97 + i));
             float cx = (float)i * 128.0f / (float)(7 + layer) + (float)((int)(h & 15u) - 8), r = 14.0f + (float)((h >> 4) & 7u) + (float)layer * 2.0f;
             float cy = 64.0f - r - 4.0f - (float)((h >> 8) & 15u) + (float)layer * 6.0f;
-            float tone = 0.50f + 0.25f * (float)layer;
+            float tone = 0.42f + 0.32f * (float)layer;
             uint32_t c0 = (h >> 12) & 1u ? rgb(0x1C4A22) : rgb(0x2C5A1C), c1 = (h >> 12) & 1u ? rgb(0x7CC050) : rgb(0xA6C850);
             rectp(im, (int)cx - 1, (int)(cy + r * 0.6f), 3, 64 - (int)(cy + r * 0.6f), shade(rgb(0x4A3626), tone));
             crown(im, cx, cy, r, h, tone, c0, c1);
         }
+    for (int y = 0; y < 64; y++) for (int x = 0; x < 128; x++) { uint32_t c = im->px[y * 128 + x]; if (c >> 24) im->px[y * 128 + x] = shade(c, 0.68f + 0.32f * powf(1.0f - (float)y / 64.0f, 0.8f)); }
     for (int y = 58; y < 64; y++) for (int x = 0; x < 128; x++) { uint32_t c = im->px[y * 128 + x]; im->px[y * 128 + x] = c ? shade(c, 0.6f) : rgb(0x0C1E10); }
     return im;
 }
@@ -494,7 +514,7 @@ static void paint_facades(void)
 /* ---------------------------------------------------------------- shop fronts, awnings, props */
 static PG_Image *shopfront(int v)
 {
-    static const uint32_t glow[4] = { 0xFFC070, 0x9FE3FF, 0xFFA0D0, 0xC8FFB0 };
+    static const uint32_t glow[4] = { 0xFFB048, 0xE87A2A, 0xFFC878, 0xD8503A };
     static const uint32_t band[4] = { 0x9A2A1E, 0x1E5A8A, 0x6A2A7A, 0x2A6A3A };
     PG_Image *im = pg_img_new(128, 32, rgb(0x26242C));
     for (int y = 0; y < 32; y++) for (int x = 0; x < 128; x++) { if (w_hsh(7000u + (uint32_t)(y * 128 + x)) % 9u == 0u) addv(im, x, y, 8); }
@@ -531,7 +551,7 @@ static PG_Image *awning(int v)
 static void paint_props(void)
 {
     static const int pos[WP_COUNT][4] = { { 0, 0, 32, 16 }, { 32, 0, 32, 16 }, { 64, 0, 32, 16 }, { 96, 0, 32, 16 },
-                                          { 0, 16, 32, 32 }, { 32, 16, 64, 32 }, { 96, 16, 32, 32 }, { 0, 48, 64, 16 }, { 64, 48, 32, 16 } };
+                                          { 0, 16, 32, 32 }, { 32, 16, 64, 32 }, { 96, 16, 32, 32 }, { 0, 48, 64, 16 }, { 64, 48, 32, 16 }, { 0, 64, 48, 64 }, { 48, 64, 48, 64 }, { 96, 64, 32, 32 } };
     for (int i = 0; i < WP_COUNT; i++) { rwp[i].x = pos[i][0]; rwp[i].y = pos[i][1]; rwp[i].w = pos[i][2]; rwp[i].h = pos[i][3]; }
     PG_Image *s = pg_img_new(128, 128, rgb(0x303038)), *sf = pg_img_new(128, 128, rgb(0x202028)), *im;
     for (int v = 0; v < 4; v++) { im = awning(v); blit(s, im, v * 32, 0); pg_img_free(im); }
@@ -558,6 +578,16 @@ static void paint_props(void)
     im = pg_img_new(32, 16, rgb(0x2A2C30));                                              /* chevron-free dark pole / pier */
     for (int y = 0; y < 16; y++) for (int x = 0; x < 32; x++) addv(im, x, y, (x < 4 ? 20 : x > 26 ? -14 : 0) + ((int)(w_hsh(7400u + (uint32_t)(y * 32 + x)) & 7u) - 3));
     blit(s, im, 64, 48); pg_img_free(im);
+    for (int v = 0; v < 2; v++) {                                                         /* single-tree cards (alpha), drawn as crossed pairs */
+        im = pg_img_new(48, 64, 0x00000000u);
+        pine(im, 24, 1, 61, 20, 7700u + (uint32_t)v * 131u, 1.0f);
+        for (int y = 0; y < 64; y++) for (int x = 0; x < 48; x++) { uint32_t c = im->px[y * 48 + x]; if (c >> 24) im->px[y * 48 + x] = shade(c, 0.72f + 0.28f * powf(1.0f - (float)y / 64.0f, 0.9f)); }
+        blit(s, im, v * 48, 64); pg_img_free(im);
+    }
+    im = pg_img_new(32, 32, 0x00000000u);
+    for (int k = 0; k < 4; k++) crown(im, 9.0f + (float)(k % 2) * 13.0f, 20.0f - (float)(k / 2) * 6.0f + (float)(k & 1) * 3.0f, 8.0f, 7900u + (uint32_t)k, 0.85f, rgb(0x1C4A22), rgb(0x84C050));
+    for (int y = 28; y < 32; y++) for (int x = 0; x < 32; x++) { uint32_t c = im->px[y * 32 + x]; if (c >> 24) im->px[y * 32 + x] = shade(c, 0.6f); }
+    blit(s, im, 96, 64); pg_img_free(im);
     pg_img_free(sf);
     twp = finish(s);
 }
@@ -636,10 +666,9 @@ static void paint_backdrop(void)
     PG_Image *a = pg_img_new(128, 128, 0x00000000u), *b = pg_img_new(128, 128, 0x00000000u), *im;
     /* sky sheet: stars, clouds, near ridge */
     im = pg_img_new(128, 64, 0x00000000u);
-    for (int i = 0; i < 110; i++) {
-        float x = w_hf((uint32_t)i * 5u + 1u) * 128.0f, y = w_hf((uint32_t)i * 5u + 2u) * 64.0f, br = 0.75f + 0.25f * w_hf((uint32_t)i * 5u + 3u);
+    for (int i = 0; i < 55; i++) {                           /* few, single-texel, uneven brightness */
+        float x = w_hf((uint32_t)i * 5u + 1u) * 128.0f, y = w_hf((uint32_t)i * 5u + 2u) * 64.0f, br = 0.30f + 0.70f * w_hf((uint32_t)i * 5u + 3u) * w_hf((uint32_t)i * 5u + 4u);
         pg_img_rect(im, (int)x, (int)y, 1, 1, PG_ARGB(255, (int)(235 * br), (int)(242 * br), (int)(255 * br)));
-        if (i % 13 == 0) { pg_img_rect(im, (int)x - 1, (int)y, 3, 1, PG_ARGB(255, 225, 235, 255)); pg_img_rect(im, (int)x, (int)y - 1, 1, 3, PG_ARGB(255, 225, 235, 255)); }
     }
     blit(a, im, 0, 0); pg_img_free(im);
     im = clouds(); blit(a, im, 0, 64); pg_img_free(im);

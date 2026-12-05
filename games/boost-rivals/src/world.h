@@ -34,7 +34,7 @@ enum { WT_PINE, WT_BROAD, WT_HEDGE, WT_FENCE, WT_STONE, WT_RAIL, WT_COUNT };    
 enum { WS_NEON0, WS_NEON1, WS_NEON2, WS_NEON3, WS_NEON4, WS_NEON5, WS_NEON6, WS_NEON7,
        WS_PICT_RIGHT, WS_PICT_LEFT, WS_PICT_TUNNEL, WS_PICT_ESS, WS_PICT_DOWN, WS_PICT_BRIDGE, WS_PICT_WAVES, WS_PICT_PEAKS, WS_COUNT };
 enum { WF_COUNT = 6, WSF_COUNT = 4 };                        /* facade variants (64 x 128), shop fronts (128 x 32) */
-enum { WP_AWN0, WP_AWN1, WP_AWN2, WP_AWN3, WP_HAZARD, WP_GANTRY, WP_GLASS, WP_TRUSS, WP_PIER, WP_COUNT };
+enum { WP_AWN0, WP_AWN1, WP_AWN2, WP_AWN3, WP_HAZARD, WP_GANTRY, WP_GLASS, WP_TRUSS, WP_PIER, WP_PINE0, WP_PINE1, WP_BUSH, WP_COUNT };
 enum { WK_STARS, WK_SKYLINE, WK_RIDGE, WK_CLOUD, WK_SKYLINE2, WK_RIDGE2, WK_RIDGE3, WK_COUNT };           /* backdrop strips */
 typedef struct { PG_Tex w1, sgn;
                  PG_Tex rd0, rd1, rdc, wm;                  /* road: lane asphalt (near / mip chain), decals, markings+kerb+barriers */
@@ -71,7 +71,7 @@ float w_tnoise(uint32_t seed, int x, int y, int w, int h, int cell);
 void  w_tex_env_init(void);
 
 /* ---------------------------------------------------------------- roadside walls, city canyon, gantries (world_walls.c) */
-enum { SC_FA0, SC_FA1, SC_FA2, SC_SHOP, SC_TREE, SC_LOW, SC_OBJ, SC_PROP, SC_SGN, SC_N };      /* scenery mesh categories, in paint order (far to near) */
+enum { SC_FA0, SC_FA1, SC_FA2, SC_SHOP, SC_TREE, SC_LOW, SC_OBJ, SC_PROP, SC_SGN, SC_POOL, SC_N };      /* scenery mesh categories, in paint order (far to near) */
 typedef struct { float s, o; int nf, var, shop, neon, tower, lot; } WBld;
 int  w_bld_get(int seg, int side, WBld *b);
 void w_bld_neon(int seg, int side, PG_V3 *centre, float *w, float *pw, PG_V3 *toroad, PG_V3 *across);
@@ -104,6 +104,7 @@ float w_lamp_s(int k);
 int   w_lamp_on(int k);
 float w_pool(float s, float d);                              /* lamp pool 0..1 at a road position                               */
 PG_Color w_shade(float s, float d, float mul);               /* baked vertex colour = base + pools, times mul                    */
+PG_Color w_shade_paint(float s, float d, float mul);
 
 /* ---------------------------------------------------------------- track helpers shared with scenery.c (track.c) */
 int  w_track_theme(void);

@@ -76,19 +76,19 @@ static PG_Image *paint_lane(int var, uint32_t seed)
     for (int y = 0; y < H; y++)
         for (int x = 0; x < W; x++) {
             float xm = ((float)x + 0.5f - 0.5f * (float)W) / 35.6f;                         /* metres from the lane centre */
-            float L = 126.0f;
-            L += (tnoise(seed, x, y, W, H, 32) - 0.5f) * 20.0f + (tnoise(seed + 7u, x, y, W, H, 16) - 0.5f) * 14.0f + (tnoise(seed + 13u, x, y, W, H, 4) - 0.5f) * 8.0f;
+            float L = 96.0f;
+            L += (tnoise(seed, x, y, W, H, 64) - 0.5f) * 26.0f + (tnoise(seed + 7u, x, y, W, H, 32) - 0.5f) * 14.0f + (tnoise(seed + 13u, x, y, W, H, 8) - 0.5f) * 4.0f;
             float tr = fabsf(xm) - 0.85f;
             L -= 34.0f * expf(-tr * tr / 0.06f);                                           /* tyre-darkened wheel tracks */
-            L += 8.0f * expf(-xm * xm / 0.12f);                                             /* lighter between them */
+            L += 10.0f * expf(-xm * xm / 0.35f);                                             /* lighter between them */
             L -= 14.0f * expf(-xm * xm / 0.004f) * (0.35f + tnoise(seed + 3u, x, y, W, H, 16));    /* oil drip line */
             if (fabsf(xm) > 1.5f) L += 7.0f;                                                /* untravelled lane edge */
             uint32_t h = w_hsh(seed * 7919u + (uint32_t)(y * W + x));
             float g = (float)(h & 255u) / 255.0f;
-            if (g < 0.075f) L += 18.0f + 22.0f * ((float)((h >> 8) & 255u) / 255.0f);        /* pale aggregate */
-            else if (g > 0.90f) L -= 20.0f + 24.0f * ((float)((h >> 8) & 255u) / 255.0f);    /* tar pits */
-            L += ((float)((h >> 16) & 15u) - 7.5f) * 1.1f;
-            if (L < 20) L = 20;
+            if (g < 0.075f) L += 4.0f + 5.0f * ((float)((h >> 8) & 255u) / 255.0f);        /* pale aggregate */
+            else if (g > 0.90f) L -= 4.0f + 6.0f * ((float)((h >> 8) & 255u) / 255.0f);    /* tar pits */
+            L += ((float)((h >> 16) & 15u) - 7.5f) * 0.35f;
+            if (L < 14) L = 14;
             if (L > 235) L = 235;
             im->px[y * W + x] = PG_ARGB(255, (int)(L * 1.02f), (int)(L * 0.99f), (int)(L * 0.94f));
         }

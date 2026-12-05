@@ -35,7 +35,7 @@ void w_theme_set(int index)
         t.sky_zen = hx(0x040818); t.sky_mid = hx(0x0E1F46); t.sky_hor = hx(0x2E4270);
         t.fog = hx(0x1A2848); t.fog0 = 120; t.fog1 = 440;
         t.key_dir = pg_v3_norm(pg_v3(0.45f, 0.55f, -0.70f)); t.key = hx(0x6078B8); t.amb_up = hx(0x46589A); t.amb_dn = hx(0x283050);
-        t.base = 0.40f; t.base_tint = hx(0xB4C6FF); t.lamp_col = hx(0xFFCD82); t.lamp_mode = 1; t.lamp_sp = 40;
+        t.base = 0.38f; t.base_tint = hx(0xB4C6FF); t.lamp_col = hx(0xFFCD82); t.lamp_mode = 1; t.lamp_sp = 40;
         t.stars = 1; t.orb_dir = t.key_dir; t.orb_col = hx(0xEAF0FF); t.orb_glow = hx(0x96B4EC); t.orb_size = 110;
         t.backdrop = 0; t.ridge_tint = hx(0x1C2644); t.ridge_h = 80;
         break;
@@ -43,7 +43,7 @@ void w_theme_set(int index)
         t.sky_zen = hx(0x080620); t.sky_mid = hx(0x2A1650); t.sky_hor = hx(0x703070);
         t.fog = hx(0x3E2054); t.fog0 = 110; t.fog1 = 420;
         t.key_dir = pg_v3_norm(pg_v3(0.30f, 0.60f, 0.60f)); t.key = hx(0x6C6CB4); t.amb_up = hx(0x6E5CB0); t.amb_dn = hx(0x3C2C58);
-        t.base = 0.44f; t.base_tint = hx(0xC8B4FF); t.lamp_col = hx(0xFFBE78); t.lamp_mode = 1; t.lamp_sp = 32;
+        t.base = 0.44f; t.base_tint = hx(0xDACCF4); t.lamp_col = hx(0xFFBE78); t.lamp_mode = 1; t.lamp_sp = 32;
         t.stars = 1; t.orb_size = 0;
         t.backdrop = 1; t.ridge_tint = hx(0xA070C0); t.ridge_h = 150;
         break;
@@ -51,7 +51,7 @@ void w_theme_set(int index)
         t.sky_zen = hx(0x1A2264); t.sky_mid = hx(0x7C4C8C); t.sky_hor = hx(0xF48E6C);
         t.fog = hx(0xB46C7C); t.fog0 = 130; t.fog1 = 450;
         t.key_dir = pg_v3_norm(pg_v3(-0.70f, 0.25f, -0.55f)); t.key = hx(0xFFA078); t.amb_up = hx(0x7A6CAA); t.amb_dn = hx(0x584048);
-        t.base = 0.62f; t.base_tint = hx(0xFFD8D0); t.lamp_col = hx(0xFFC080); t.lamp_mode = 1; t.lamp_sp = 36;
+        t.base = 0.55f; t.base_tint = hx(0xFFD8D0); t.lamp_col = hx(0xFFC080); t.lamp_mode = 1; t.lamp_sp = 36;
         t.stars = 0; t.orb_dir = t.key_dir; t.orb_col = hx(0xFFC890); t.orb_glow = hx(0xFF8A5A); t.orb_size = 300;
         t.backdrop = 1; t.ridge_tint = hx(0x8A5A7C); t.ridge_h = 130;
         break;
@@ -59,15 +59,15 @@ void w_theme_set(int index)
         t.sky_zen = hx(0x0C1E50); t.sky_mid = hx(0x4C6CA4); t.sky_hor = hx(0xEAAA94);
         t.fog = hx(0x9AA2BC); t.fog0 = 140; t.fog1 = 480;
         t.key_dir = pg_v3_norm(pg_v3(-0.60f, 0.30f, 0.60f)); t.key = hx(0xC8A89C); t.amb_up = hx(0x7890C0); t.amb_dn = hx(0x505262);
-        t.base = 0.72f; t.base_tint = hx(0xE6EBFF); t.lamp_col = hx(0xFFD290); t.lamp_mode = 2; t.lamp_sp = 36;
-        t.stars = 1; t.orb_dir = pg_v3_norm(pg_v3(0.5f, 0.5f, -0.7f)); t.orb_col = hx(0xF0F4FF); t.orb_glow = hx(0xA0B8E8); t.orb_size = 90;
+        t.base = 0.58f; t.base_tint = hx(0xE6EBFF); t.lamp_col = hx(0xFFD290); t.lamp_mode = 2; t.lamp_sp = 36;
+        t.stars = 0; t.orb_dir = pg_v3_norm(pg_v3(0.5f, 0.5f, -0.7f)); t.orb_col = hx(0xF0F4FF); t.orb_glow = hx(0xA0B8E8); t.orb_size = 90;
         t.backdrop = 2; t.ridge_tint = hx(0x7A88B0); t.ridge_h = 300;
         break;
     case 5:   /* mountain B: orange sunset behind the ranges */
         t.sky_zen = hx(0x1C3070); t.sky_mid = hx(0xC4667C); t.sky_hor = hx(0xFFB460);
         t.fog = hx(0xD49474); t.fog0 = 140; t.fog1 = 470;
         t.key_dir = pg_v3_norm(pg_v3(0.70f, 0.22f, -0.50f)); t.key = hx(0xFFAA66); t.amb_up = hx(0x8C82AA); t.amb_dn = hx(0x645046);
-        t.base = 0.76f; t.base_tint = hx(0xFFE2CE); t.lamp_col = hx(0xFFC882); t.lamp_mode = 2; t.lamp_sp = 36;
+        t.base = 0.66f; t.base_tint = hx(0xFFE2CE); t.lamp_col = hx(0xFFC882); t.lamp_mode = 2; t.lamp_sp = 36;
         t.stars = 0; t.orb_dir = t.key_dir; t.orb_col = hx(0xFFE2B0); t.orb_glow = hx(0xFF9A50); t.orb_size = 360;
         t.backdrop = 2; t.ridge_tint = hx(0x8A5A6E); t.ridge_h = 280;
         break;
@@ -106,11 +106,12 @@ float w_pool(float s, float d)
         if (!w_lamp_on(k)) continue;
         float ds = br_track_delta(s, w_lamp_s(((k % nlamps) + nlamps) % nlamps));
         for (int sd = -1; sd <= 1; sd += 2) {
-            float dd = d - (float)sd * 10.3f;
-            sum += 1.0f / (1.0f + (ds * ds + dd * dd + 64.0f) / 210.0f);
+            float dd = d - (float)sd * 8.0f;
+            float x = (ds * ds + dd * dd + 30.0f) / 130.0f;
+            sum += 1.0f / ((1.0f + x) * (1.0f + x));
         }
     }
-    sum *= 1.5f;
+    sum *= 1.4f;
     return sum > 1.0f ? 1.0f : sum;
 }
 
@@ -121,7 +122,19 @@ PG_Color w_shade(float s, float d, float mul)
     float g = ((float)TH.base_tint.g * b + (float)TH.lamp_col.g * p * (1.0f - b)) * mul;
     float bl = ((float)TH.base_tint.b * b + (float)TH.lamp_col.b * p * (1.0f - b)) * mul;
     /* the pool also lifts the overall level: a lit patch is brighter than the unlit world even where the tints agree */
-    float lift = 1.0f + 0.18f * p;
+    float lift = 1.0f + 0.55f * p;
     r *= lift; g *= lift; bl *= lift;
+    return pg_rgb((uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(bl > 255 ? 255 : bl));
+}
+
+/* paint: lit by the theme level and the lamp pools but not dyed by the theme tint (near-neutral, slightly warm white) */
+PG_Color w_shade_paint(float s, float d, float mul)
+{
+    float p = w_pool(s, d), b = TH.base;
+    float tr = (float)TH.base_tint.r * 0.2f + 255.0f * 0.8f, tg = (float)TH.base_tint.g * 0.2f + 244.0f * 0.8f, tb = (float)TH.base_tint.b * 0.2f + 226.0f * 0.8f;
+    float lift = (1.0f + 0.18f * p) * mul;
+    float r = (tr * b + (float)TH.lamp_col.r * p * (1.0f - b)) * lift;
+    float g = (tg * b + (float)TH.lamp_col.g * p * (1.0f - b)) * lift;
+    float bl = (tb * b + (float)TH.lamp_col.b * p * (1.0f - b)) * lift;
     return pg_rgb((uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(bl > 255 ? 255 : bl));
 }

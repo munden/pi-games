@@ -11,7 +11,7 @@
  * third mesh with alpha.  All of it is baked into segment-local meshes by track.c. */
 #include "world.h"
 
-const float W_RCELL[4] = { 3.0f, 4.8f, 8.0f, 24.0f };
+const float W_RCELL[4] = { 1.5f, 4.8f, 8.0f, 24.0f };
 
 typedef struct { int tun, lod; } CC;
 
@@ -40,7 +40,7 @@ static float under_dark(float s)
 /* worn patches: bilinear hash lattice, 3 m along and one lane across, so the same place looks the same at every level */
 static float surf_noise(float s, float d, int lod)
 {
-    static const float amp[4] = { 0.20f, 0.17f, 0.12f, 0.07f };
+    static const float amp[4] = { 0.15f, 0.13f, 0.09f, 0.05f };
     float x = s / 3.0f, y = (d + BR_ROAD_HALF) / BR_LANE_W;
     int xi = (int)floorf(x), yi = (int)floorf(y);
     float tx = smooth01(x - (float)xi), ty = smooth01(y - (float)yi);
@@ -56,13 +56,19 @@ static PG_Color ccol(const CC *c, float s, float d, float mul)
     return w_shade(s, d, mul * under_dark(s));
 }
 
+static PG_Color pcol(const CC *c, float s, float d, float mul)
+{
+    if (c->tun) return ccol(c, s, d, mul);
+    return w_shade_paint(s, d, mul * under_dark(s));
+}
+
 /* quad across d0..d1 between rows A and B.  The texture rect `uv` is used from along-fraction fa to fb, optionally mirrored */
 static void rquad(BR_MB *mb, const BR_TrackPoint *A, const BR_TrackPoint *B, float sa, float sb, float d0, float d1, float dy, BR_UV uv,
                   float fa, float fb, int flipu, const CC *c, float mul)
 {
     PG_V3 up = pg_v3(0, 1, 0);
     PG_V3 p[4] = { rowh(A, d0, dy), rowh(A, d1, dy), rowh(B, d1, dy), rowh(B, d0, dy) };
-    PG_Color col[4] = { ccol(c, sa, d0, mul), ccol(c, sa, d1, mul), ccol(c, sb, d1, mul), ccol(c, sb, d0, mul) };
+    PG_Color col[4] = { pcol(c, sa, d0, mul), pcol(c, sa, d1, mul), pcol(c, sb, d1, mul), pcol(c, sb, d0, mul) };
     float va = uv.v1 - (uv.v1 - uv.v0) * fa, vb = uv.v1 - (uv.v1 - uv.v0) * fb;
     float ua = flipu ? uv.u1 : uv.u0, ub = flipu ? uv.u0 : uv.u1;
     float t[8] = { ua, va, ub, va, ub, vb, ua, vb };
@@ -86,7 +92,13 @@ void w_road_asphalt(BR_MB *mb, float s_a, float cell, int lod)
         PG_V3 p[4] = { rowh(&A, d0, 0), rowh(&A, d1, 0), rowh(&B, d1, 0), rowh(&B, d0, 0) };
         PG_Color col[4] = { ccol(&cc, s_a, d0, surf_noise(s_a, d0, lod)), ccol(&cc, s_a, d1, surf_noise(s_a, d1, lod)),
                             ccol(&cc, s_b, d1, surf_noise(s_b, d1, lod)), ccol(&cc, s_b, d0, surf_noise(s_b, d0, lod)) };
-        float ua = fu ? uv.u1 : uv.u0, ub = fu ? uv.u0 : uv.u1, va = fv ? uv.v0 : uv.v1, vb = fv ? uv.v1 : uv.v0;
+        float v0 = uv.v0, v1 = uv.v1;
+        if (lod == 0) {                                    /* 1.5 m cells (small enough for the near-plane clip to be kind): half a tile each */
+            int hh = ((int)floorf(s_a / 1.5f + 0.01f) & 1) ^ (int)((h >> 7) & 1u);
+            float vm = 0.5f * (v0 + v1);
+            if (hh) v0 = vm; else v1 = vm;
+        }
+        float ua = fu ? uv.u1 : uv.u0, ub = fu ? uv.u0 : uv.u1, va = fv ? v0 : v1, vb = fv ? v1 : v0;
         float t[8] = { ua, va, ub, va, ub, vb, ua, vb };
         br_mb_quad(mb, p, t, col, &up, 0);
     }
@@ -216,7 +228,7 @@ static void dec_quad(BR_MB *mb, const Dec *dc, int tun)
     PG_Color col[4];
     for (int k = 0; k < 4; k++) {
         float ss = dc->s + (k >= 2 ? dc->l * 0.5f : -dc->l * 0.5f), dd = dc->d + (k == 1 || k == 2 ? dc->w * 0.5f : -dc->w * 0.5f);
-        col[k] = tun ? pg_rgb(150, 142, 128) : w_shade(ss, dd, 1.0f);
+        col[k] = tun ? pg_rgb(150, 142, 128) : (dc->id == WD_ARROW || dc->id == WD_HATCH ? w_shade_paint(ss, dd, 1.0f) : w_shade(ss, dd, 1.0f));
     }
     float va = dc->flip ? uv.v0 : uv.v1, vb = dc->flip ? uv.v1 : uv.v0;
     float t[8] = { uv.u0, va, uv.u1, va, uv.u1, vb, uv.u0, vb };

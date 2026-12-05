@@ -64,8 +64,8 @@ static PG_Mesh *build_sky(void)
 static PG_Mesh *build_stars(void)
 {
     BR_MB *mb = br_mb_new();
-    static const float rr[4] = { 1700, 1700, 1400, 700 }, ry[4] = { 80, 520, 1250, 1620 };
-    const int ns = 12;
+    static const float rr[4] = { 1700, 1650, 1300, 500 }, ry[4] = { 650, 950, 1350, 1620 };   /* above the cloud layer only */
+    const int ns = 24;
     BR_UV uv = wk_uv(WK_STARS);
     for (int i = 0; i < ns; i++) {
         float a0 = PG_TAU * (float)i / (float)ns, a1 = PG_TAU * (float)(i + 1) / (float)ns;
@@ -76,7 +76,7 @@ static PG_Mesh *build_stars(void)
             float flip = (i + k) & 1 ? 1.0f : 0.0f;
             float u0 = flip ? uv.u1 : uv.u0, u1 = flip ? uv.u0 : uv.u1;
             float t[8] = { u0, uv.v1, u1, uv.v1, u1, uv.v0, u0, uv.v0 };
-            float fade = k == 0 ? 0.35f : 1.0f;                       /* fewer stars right at the horizon haze */
+            float fade = k == 0 ? 0.55f : 1.0f;
             PG_Color c[4] = { col3(255 * fade, 255 * fade, 255 * fade), col3(255 * fade, 255 * fade, 255 * fade), col3(255, 255, 255), col3(255, 255, 255) };
             br_mb_quad(mb, p, t, c, &in, 0);
         }
@@ -219,18 +219,6 @@ static void add_light(SegScn *sc, PG_V3 pos, PG_Color col, float size, int kind,
 }
 
 /* ---------------------------------------------------------------- object emitters (scenery sheet) */
-static void cone(BR_MB *mb, PG_V3 base, float radius, float height, int n, BR_UV uv, PG_Color col, float yaw0)
-{
-    PG_V3 apex = pg_v3(base.x, base.y + height, base.z);
-    for (int i = 0; i < n; i++) {
-        float a0 = yaw0 + PG_TAU * (float)i / (float)n, a1 = yaw0 + PG_TAU * (float)(i + 1) / (float)n, am = 0.5f * (a0 + a1);
-        PG_V3 p0 = pg_v3(base.x + cosf(a0) * radius, base.y, base.z + sinf(a0) * radius), p1 = pg_v3(base.x + cosf(a1) * radius, base.y, base.z + sinf(a1) * radius);
-        PG_V3 hint = pg_v3(cosf(am), 0.5f, sinf(am));
-        float t[6] = { uv.u0, uv.v1, uv.u1, uv.v1, 0.5f * (uv.u0 + uv.u1), uv.v0 };
-        br_mb_tri(mb, p0, p1, apex, t, col, &hint, 0);
-    }
-}
-
 static void emit_lamp(BR_MB *mb, float s, int side, int deck, int lod)
 {
     BR_TrackPoint t; br_track_at(s, &t);
@@ -309,18 +297,23 @@ static void emit_pine(BR_MB *mb, float s, int side, uint32_t seed, int lod, floa
 {
     float o = o0 + (o1 - o0) * rnd(seed, 1, 2);
     PG_V3 b; place(s, side, o, &b);
-    float h = 6.5f + 4.5f * rnd(seed, 2, 2), r = 1.7f + 0.8f * rnd(seed, 3, 2);
+    float h = 6.5f + 4.5f * rnd(seed, 2, 2);
     PG_Color cl = shade_at(s, side, o, 1.0f);
     float sy = w_track_snow();
     if (sy > 0 && b.y > sy - 12.0f) {                           /* frosted crowns at altitude */
         float k = (b.y - (sy - 12.0f)) / 24.0f; k = k > 1 ? 1 : k;
         cl = mixc(cl, col3(235, 240, 250), k * 0.75f);
     }
-    BR_UV uv = br_uv_scn(BRS_PINE);
-    float yaw = PG_TAU * rnd(seed, 4, 2);
-    if (lod == 2) { cone(mb, pg_v3(b.x, b.y, b.z), r * 1.1f, h * 1.3f, 4, uv, cl, yaw); return; }
-    cone(mb, pg_v3(b.x, b.y - 0.2f, b.z), r, h * 0.62f, 5, uv, cl, yaw);
-    cone(mb, pg_v3(b.x, b.y + h * 0.38f, b.z), r * 0.72f, h * 0.62f, 5, uv, cl, yaw + 0.4f);
+    BR_UV uv = wp_uv(rnd(seed, 5, 2) < 0.5f ? WP_PINE0 : WP_PINE1);
+    float yaw = PG_TAU * rnd(seed, 4, 2), hw = h * 0.30f;
+    for (int k = 0; k < (lod == 2 ? 1 : 2); k++) {                    /* crossed alpha cards with a painted tiered pine */
+        float a = yaw + (float)k * PG_PI * 0.5f;
+        PG_V3 dir = pg_v3(cosf(a), 0, sinf(a)), hint = pg_v3(-dir.z, 0, dir.x);
+        PG_V3 bt = pg_v3(b.x, b.y - 0.15f, b.z), tp = pg_v3(b.x, b.y + h, b.z);
+        PG_V3 p[4] = { pg_v3_sub(bt, pg_v3_scale(dir, hw)), pg_v3_add(bt, pg_v3_scale(dir, hw)), pg_v3_add(tp, pg_v3_scale(dir, hw)), pg_v3_sub(tp, pg_v3_scale(dir, hw)) };
+        PG_Color c4[4] = { cl, cl, cl, cl };
+        br_mb_quad_uv(mb, p, uv, c4, &hint, 1);
+    }
 }
 
 static void emit_bush(BR_MB *mb, float s, int side, uint32_t seed)
@@ -328,7 +321,7 @@ static void emit_bush(BR_MB *mb, float s, int side, uint32_t seed)
     float o = 0.9f + 2.2f * rnd(seed, 1, 3);
     PG_V3 b; place(s, side, o, &b);
     PG_Color cl = shade_at(s, side, o, 1.0f);
-    BR_UV uv = br_uv_scn(BRS_BUSH);
+    BR_UV uv = wp_uv(WP_BUSH);
     float yaw = PG_PI * rnd(seed, 2, 3), w = 1.1f + 0.8f * rnd(seed, 3, 3), hh = 1.1f + 0.5f * rnd(seed, 4, 3);
     for (int k = 0; k < 2; k++) {
         float a = yaw + (float)k * PG_PI * 0.5f;
@@ -427,7 +420,7 @@ static void emit_sign(BR_MB *mb_scn, BR_MB *mb_g, const Sign *sg)
 }
 
 /* ---------------------------------------------------------------- one 6 m window of roadside objects */
-static void emit_window(BR_MB *mb, BR_MB *mbg, float s_lo, float s_hi, int lod)
+static void emit_window(BR_MB *mb, BR_MB *mbg, BR_MB *mbp, float s_lo, float s_hi, int lod)
 {
     BR_TrackPoint t; br_track_at(0.5f * (s_lo + s_hi), &t);
     if (t.flags & BR_TF_TUNNEL) return;
@@ -475,13 +468,13 @@ static void emit_window(BR_MB *mb, BR_MB *mbg, float s_lo, float s_hi, int lod)
                 if (j < 0.22f) continue;
                 if (type == BR_SIDE_ROCKCUT) { if (lod < 2) emit_boulder(mb, s + 3.0f * j, side, seed); continue; }
                 float o0 = type == BR_SIDE_DROP ? 1.0f : 3.5f, o1 = type == BR_SIDE_DROP ? 4.0f : type == BR_SIDE_FOREST ? 9.0f : 14.0f;
-                emit_pine(mb, s + 3.0f * j, side, seed, lod, o0, o1);
+                emit_pine(mbp, s + 3.0f * j, side, seed, lod, o0, o1);
             }
         }
         if (lod == 0 && (type == BR_SIDE_HILL || type == BR_SIDE_FLAT || type == BR_SIDE_FOREST))
             for (float s = ceilf(s_lo / 10.0f) * 10.0f; s < s_hi; s += 10.0f) {
                 uint32_t seed = (uint32_t)(s) * 17u + sd * 313u;
-                if (rnd(seed, 7, 7) < 0.45f) emit_bush(mb, s + 2.0f * rnd(seed, 8, 8), side, seed);
+                if (rnd(seed, 7, 7) < 0.45f) emit_bush(mbp, s + 2.0f * rnd(seed, 8, 8), side, seed);
             }
         if (lod <= 1 && type == BR_SIDE_HILL && region == BR_REGION_COAST)
             for (float s = ceilf(s_lo / 96.0f) * 96.0f; s < s_hi; s += 96.0f) {
@@ -553,6 +546,36 @@ static void gen_lights(int seg, SegScn *sc)
     }
 }
 
+/* warm lamp pools on the asphalt: additive glow quads, one per lamp and side, cut at the segment borders so no seam can show */
+static void emit_pools(BR_MB *mb, float s0, float s1)
+{
+    const WTheme *th = w_theme();
+    if (th->lamp_mode == 0 || w_lamp_count() < 1) return;
+    float k = th->base < 0.5f ? 1.0f : 0.35f;
+    float Lsp = br_track_length() / (float)w_lamp_count(), R = 9.0f;
+    PG_Color c = pg_rgba(th->lamp_col.r, (uint8_t)(th->lamp_col.g * 0.9f), (uint8_t)(th->lamp_col.b * 0.6f), (uint8_t)(235.0f * k));
+    PG_V3 up = pg_v3(0, 1, 0);
+    for (int i = (int)floorf((s0 - R) / Lsp - 0.5f); i <= (int)ceilf((s1 + R) / Lsp); i++) {
+        if (i < 0 || i >= w_lamp_count() || !w_lamp_on(i)) continue;
+        float ls = w_lamp_s(i), a0 = fmaxf(s0, ls - R), a1 = fminf(s1, ls + R);
+        if (a1 <= a0 + 0.05f) continue;
+        for (int side = -1; side <= 1; side += 2) {
+            float d0 = side * -1.0f, d1 = side * 10.0f;
+            float va = (a0 - (ls - R)) / (2 * R), vb = (a1 - (ls - R)) / (2 * R);
+            float ss[4] = { a0, a0, a1, a1 }, dd[4] = { d0, d1, d1, d0 };
+            PG_V3 p[4];
+            for (int q = 0; q < 4; q++) {
+                BR_TrackPoint t; br_track_at(ss[q], &t);
+                p[q] = rowpos(&t, dd[q], 0); p[q].y = br_track_height(ss[q], dd[q]) + 0.05f;
+            }
+            PG_Color cc[4] = { c, c, c, c };
+            float tx[8] = { 0, va, 1, va, 1, vb, 0, vb };
+            br_mb_quad(mb, p, tx, cc, &up, 1);
+            br_mb_block(mb);
+        }
+    }
+}
+
 /* ---------------------------------------------------------------- build / free */
 static void free_segments(void)
 {
@@ -584,10 +607,11 @@ static void build_segments(void)
         for (int lod = 0; lod < 3; lod++) {
             for (int c = 0; c < SC_N; c++) br_mb_reset(mbs[c]);
             for (int w = 0; w < 4; w++) {
-                emit_window(mbs[SC_OBJ], mbs[SC_SGN], s0 + (float)w * 6.0f, s0 + (float)(w + 1) * 6.0f, lod);
-                br_mb_block(mbs[SC_OBJ]); br_mb_block(mbs[SC_SGN]);
+                emit_window(mbs[SC_OBJ], mbs[SC_SGN], mbs[SC_PROP], s0 + (float)w * 6.0f, s0 + (float)(w + 1) * 6.0f, lod);
+                br_mb_block(mbs[SC_OBJ]); br_mb_block(mbs[SC_SGN]); br_mb_block(mbs[SC_PROP]);
             }
             w_walls_segment(mbs, i, lod);
+            emit_pools(mbs[SC_POOL], s0, s0 + BR_SEG_LEN);
             for (int c = 0; c < SC_N; c++)
                 if (br_mb_tris(mbs[c]) > 0) SC[i].m[c][lod][0] = br_mb_finish_pair(mbs[c], SC[i].origin, &SC[i].m[c][lod][1]);
         }
@@ -648,6 +672,7 @@ static PG_Tex cat_tex(int c)
     case SC_LOW: return wt_tex(WT_HEDGE);
     case SC_OBJ: return br_tex()->scenery;
     case SC_PROP: return wp_tex();
+    case SC_POOL: return pg3d_builtin(PG3D_TEX_GLOW);
     default: return w_tex()->sgn;
     }
 }
@@ -665,7 +690,7 @@ void br_scenery_segment(int seg, int lod, int against)
         for (int c = 0; c < SC_N; c++) {
             const PG_Mesh *mesh = sc->m[c][lod][against ? 0 : 1];
             if (!mesh) continue;
-            unsigned fl = PG3D_BG | (c == SC_OBJ ? PG3D_TWOSIDED : c == SC_TREE || c == SC_LOW || c == SC_PROP ? PG3D_UNLIT | PG3D_TWOSIDED : PG3D_UNLIT);
+            unsigned fl = c == SC_POOL ? PG3D_BG | PG3D_UNLIT | PG3D_TWOSIDED | PG3D_NOFOG : PG3D_BG | (c == SC_OBJ ? PG3D_TWOSIDED : c == SC_TREE || c == SC_LOW || c == SC_PROP ? PG3D_UNLIT | PG3D_TWOSIDED : PG3D_UNLIT);
             pg3d_mesh(mesh, cat_tex(c), &m, white, fl);
         }
     }
@@ -690,7 +715,8 @@ void br_scenery_segment(int seg, int lod, int against)
         if (fwdd < 1.0f) continue;
         float fade = 1.0f - smooth_fade(d, maxd);
         float size = l->size * (1.0f + d * (l->kind == BR_LIGHT_REFLECTOR || l->kind == BR_LIGHT_CHEVRON ? 0.012f : 0.012f * 3.5f));
-        float a = 220.0f * k * fade;
+        if (size > 6.0f) size = 6.0f;                           /* halos never grow into a wash over the frame */
+        float a = 190.0f * k * fade;
         pg3d_sprite(glow, l->pos, size, size, 0, pg_rgba(l->col.r, l->col.g, l->col.b, (uint8_t)(a > 255 ? 255 : a)), PG3D_ADDITIVE | PG3D_UNLIT | PG3D_NOFOG);
     }
 }
