@@ -85,7 +85,7 @@ typedef struct {
 } Watch;
 
 static int   ov_laps = -1, ov_rivals = -1, ov_aimode = -1;                  /* event batch: the event's own numbers (-1 = the batch defaults) */
-static float ov_diff = -1.0f;
+static float ov_diff = -9.0f;
 static int   ov_place = -1;
 
 static void run_race(int mode, int track, int route, int rev, int fork, int cls, int skill, int seed, double *F, int full)
@@ -122,7 +122,7 @@ static void run_race(int mode, int track, int route, int rev, int fork, int cls,
     br_traffic_clear();
     br_traffic_set_density(tr->traffic_per_10s);
     br_ai_set_mode(ov_aimode >= 0 ? ov_aimode : mode == 1 ? BR_AIMODE_RAMPAGE : mode == 2 ? BR_AIMODE_DUEL : mode == 3 ? BR_AIMODE_ELIM : BR_AIMODE_RACE);
-    if (ov_diff >= 0) br_ai_set_difficulty(ov_diff);
+    if (ov_diff > -5.0f) br_ai_set_difficulty(ov_diff);
     else if (getenv("BR_AIS_DIFF")) br_ai_set_difficulty((float)atof(getenv("BR_AIS_DIFF")));
     br_race_setup(rivals, laps, place, tr->start_speed * BR_KMH);
     br_auto_set_skill(skill);
@@ -433,7 +433,7 @@ static void run_events(int seeds, int full)
             }
         }
     }
-    ov_laps = ov_rivals = ov_aimode = ov_place = -1; ov_diff = -1.0f;
+    ov_laps = ov_rivals = ov_aimode = ov_place = -1; ov_diff = -9.0f;
     for (int k = 0; k < 3; k++) for (int g = 0; g < 3; g++) {
         const double *t = tot[k][g];
         if (t[6] > 0) pg_log("AIEVSUM skill %d region %d legs %.0f place %.2f gold %.0f%% medal %.0f%% takedowns %.2f taken_by_rivals %.2f player_crashes %.2f spread %.1f", k, g, t[6], t[0] / t[6], 100.0 * t[1] / t[6], 100.0 * t[2] / t[6], t[3] / t[6], t[4] / t[6], t[5] / t[6], t[7] / t[6]);

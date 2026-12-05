@@ -165,10 +165,10 @@ static BR_EventDef EV[] = {
     HOT ("gpinv", "GLACIER INVITATION", GP, LAY(GP), 1, 0, GGI("si4"), BR_CAR_NIMBUS),
     RACE("lk8", "FJORD ROAD",          GP, LK(8), 0, 0, 2, 1, GA("gp2")),
     /* ---- Fjord Shelf: one road */
-    RACE("fs1", "FJORD OPENER",        FS, LAY(FS), 0, 0, 2, 1, GN),
-    RACE("fs2", "FJORD REVERSED",      FS, LAY(FS), 0, 1, 2, 1, GA("fs1")),
+    RACE("fs1", "FJORD OPENER",        FS, LAY(FS), 1, 0, 2, 1, GN),
+    RACE("fs2", "FJORD REVERSED",      FS, LAY(FS), 1, 1, 2, 1, GA("fs1")),
     RAMP("fs3", "SHELF WRECKERS",      FS, LAY(FS), 0, 0, 2, GA("fs1")),
-    DUEL("fs4", "FERRY DUEL",          FS, LAY(FS), 0, 1, 2, 1, GA("fs2"), NO),
+    DUEL("fs4", "FERRY DUEL",          FS, LAY(FS), 1, 1, 2, 1, GA("fs2"), NO),
     HOT ("fs5", "FJORD LOAN",          FS, LAY(FS), 0, 0, GG("fs4"), BR_CAR_NIMBUS),
     RACE("lk8r", "PASS ROAD",          FS, LK(8), 0, 1, 2, 1, GA("fs1")),
     /* ---- Redrock Canyon: short (1) */
@@ -180,10 +180,10 @@ static BR_EventDef EV[] = {
     HOT ("rc6", "CANYON LOAN",         RC, LAY(RC), 0, 0, GG("rc4"), BR_CAR_NIMBUS),
     RACE("lk9", "JUNGLE ROAD",         RC, LK(9), 0, 0, 2, 1, GA("rc2")),
     /* ---- Rainforest Spur: one road */
-    RACE("rs1", "FOREST OPENER",       RS, LAY(RS), 0, 0, 2, 1, GN),
-    RACE("rs2", "FOREST REVERSED",     RS, LAY(RS), 0, 1, 2, 1, GA("rs1")),
+    RACE("rs1", "FOREST OPENER",       RS, LAY(RS), 1, 0, 2, 1, GN),
+    RACE("rs2", "FOREST REVERSED",     RS, LAY(RS), 1, 1, 2, 1, GA("rs1")),
     RAMP("rs3", "WATERFALL WRECKERS",  RS, LAY(RS), 0, 0, 2, GA("rs1")),
-    DUEL("rs4", "TIMBER DUEL",         RS, LAY(RS), 0, 1, 2, 1, GA("rs2"), NO),
+    DUEL("rs4", "TIMBER DUEL",         RS, LAY(RS), 1, 1, 2, 1, GA("rs2"), NO),
     HOT ("rs5", "FOREST LOAN",         RS, LAY(RS), 0, 0, GG("rs4"), BR_CAR_NIMBUS),
     RACE("lk9r", "DESERT ROAD",        RS, LK(9), 0, 1, 2, 1, GA("rs1")),
     /* ---- Cinder Rim: short (1) */
@@ -194,8 +194,8 @@ static BR_EventDef EV[] = {
     ELIM("cr5", "CRATER KNOCKOUT",     CR, LAY(CR), 1, 1, 2, GA("cr3")),
     HOT ("cr6", "CRATER LOAN",         CR, LAY(CR), 0, 0, GG("cr4"), BR_CAR_NIMBUS),
     /* ---- Frost series and the grand series across all three regions */
-    SER("glaciercup", "GLACIER CUP",   FS, 2, GA("gp2"),        LAY(GP), 1, 0, 2,  LK(8), 0, 0, 1,  LAY(FS), 0, 0, 1, NO),
-    SER("redrockcup", "REDROCK CUP",   RS, 2, GA("rc2"),        LAY(RC), 1, 0, 2,  LK(9), 0, 0, 1,  LAY(RS), 0, 0, 1, NO),
+    SER("glaciercup", "GLACIER CUP",   FS, 2, GA("gp2"),        LAY(GP), 1, 0, 2,  LK(8), 0, 0, 1,  LAY(FS), 1, 0, 1, NO),
+    SER("redrockcup", "REDROCK CUP",   RS, 2, GA("rc2"),        LAY(RC), 1, 0, 2,  LK(9), 0, 0, 1,  LAY(RS), 1, 0, 1, NO),
     SER("worldgrand", "WORLD GRAND SERIES", CR, 2, GG("irongrand"), LAY(GH), 0, 0, 1,  LAY(SP), 0, 1, 1,  LAY(CR), 0, 0, 1, NO),
 };
 #define NEV_USED ((int)(sizeof EV / sizeof EV[0]))
@@ -206,6 +206,11 @@ static float DIFF[BR_NEV];
 static const int LOC_MEDALS[BR_NLOC] = { 0, 3, 8, 14, 20,   0, 4, 9, 15, 21,   0, 4, 9, 15, 21 };
 static const int REG_MEDALS[BR_NREG] = { 0, 22, 24 };            /* medals needed in region g-1 */
 
+#ifndef DIFF_COAST
+#define DIFF_COAST (-0.35f)
+#define DIFF_IRON  (-0.12f)
+#define DIFF_FROST 0.0f
+#endif
 static void resolve(void)
 {
     if (resolved) return;
@@ -229,7 +234,8 @@ static void resolve(void)
         float pos = ((float)l + within * 0.9f) / (float)(BR_NLOC - 1);
         int grand = EV[i].name && (strstr(EV[i].name, "GRAND") || strstr(EV[i].name, "CUP") || strstr(EV[i].name, "FINAL"));       /* class finals and the grand series are the hardest of their place */
         float k = 0.10f + 0.80f * pos + (EV[i].mode == EM_SERIES ? 0.03f : 0.0f) + (grand ? 0.06f : 0.0f);
-        DIFF[i] = k > 0.95f ? 0.95f : k;
+        k += (l < 5 ? DIFF_COAST : l < 10 ? DIFF_IRON : DIFF_FROST);          /* the roads of a region are not equally hard to win on: a negative value handicaps the rivals (mistakes, shoving, pace) */
+        DIFF[i] = k > 0.95f ? 0.95f : k < -0.55f ? -0.55f : k;
     }
 }
 int br_ev_count(void) { resolve(); return NEV_USED; }
@@ -506,10 +512,10 @@ void br_prog_reward_hint(int ev, char *b, int n)
 }
 
 /* ---------------------------------------------------------------------------------------------- medal targets */
-/* Rampage (reference 2.3: 1 / 3 / 5 and 3 / 7 / 10 per class): raised to what the autopilots take down in 3 minutes (novice 5-15, average 8-25, expert 9-23), so the novice earns silver and the gold takes hunting. */
+/* Rampage (reference 2.3: 1 / 3 / 5 and 3 / 7 / 10 per class): set to what the autopilots take down in 3 minutes after round 3 (novice 4, average 5, expert 7 on average): the novice earns bronze, the average silver, and the gold takes hunting. */
 int br_target_rampage(int cls, int medal)
 {
-    static const int t[3][3] = { { 4, 8, 13 }, { 6, 11, 17 }, { 7, 13, 19 } };
+    static const int t[3][3] = { { 3, 5, 8 }, { 3, 6, 9 }, { 4, 6, 9 } };
     return t[cls < 0 ? 0 : cls > 2 ? 2 : cls][medal < 1 ? 0 : medal > 3 ? 2 : medal - 1];
 }
 
