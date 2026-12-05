@@ -224,7 +224,7 @@ void ai_drive(BR_Car *c, AiDriver *d, BR_Controls *o, float dt)
         if (!(c->flags & (BR_CF_AIRBORNE | BR_CF_DRIFTING)) && !d->no_boost) {
             float thr = 0.62f - 0.36f * d->boost_k;
             if (d->far_behind && free_road && !limited) { want = 1; if (c->boost < 0.3f) c->boost = 0.3f; }     /* a rival well behind the pack boosts as long as it needs (never past the class cap) */
-            else if (d->force_boost && c->boost > 0.02f && gentle) want = 1;
+            else if (d->force_boost && c->boost > 0.02f && gentle && free_road && !limited) want = 1;
             else if (boosting) want = c->boost > 0.01f && free_road && (straight || (gentle && (d->catching || attack)));
             else if (free_road && straight && frac > thr) want = 1;
             else if (free_road && gentle && frac > 0.97f) want = 1;

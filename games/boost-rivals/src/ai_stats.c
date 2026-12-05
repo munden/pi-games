@@ -48,18 +48,21 @@ static int parse_list(const char *e, int *out, int max)
     return n;
 }
 
-typedef struct { char line[200]; } Snap;
+typedef struct { char line[420]; } Snap;
 static Snap ring[BR_MAX_RACERS][180];
+void br_auto_debug_line(char *buf, int n);
+float br_auto_shove_ago(void);
 static int ring_head, ring_dumped;
 static void ring_push(void)
 {
-    if (!getenv("BR_AIS_TRACE")) return;
-    for (int i = 1; i < BR_MAX_RACERS; i++) ai_debug_line(i, ring[i][ring_head].line, 200);
+    if (!getenv("BR_AIS_TRACE") && !getenv("BR_AIS_PTRACE")) return;
+    for (int i = 1; i < BR_MAX_RACERS; i++) ai_debug_line(i, ring[i][ring_head].line, 400);
+    br_auto_debug_line(ring[0][ring_head].line, 400);
     ring_head = (ring_head + 1) % 180;
 }
 static void ring_dump(int car)
 {
-    if (!getenv("BR_AIS_TRACE") || ring_dumped >= env_int("BR_AIS_TRACE", 4)) return;
+    if (!(getenv("BR_AIS_TRACE") || getenv("BR_AIS_PTRACE")) || ring_dumped >= env_int(getenv("BR_AIS_PTRACE") ? "BR_AIS_PTRACE" : "BR_AIS_TRACE", 4)) return;
     ring_dumped++;
     pg_log("AISTRACE ---- car %d", car);
     for (int k = 150; k >= 0; k -= 15) pg_log("AISTRACE -%.2fs %s", (double)k / 60.0, ring[car][(ring_head + 180 - 1 - k) % 180].line);
@@ -168,6 +171,13 @@ static void run_race(int mode, int track, int route, int rev, int fork, int cls,
                     else rv_oth++;
                 } else if (v == BR_PLAYER) {
                     pcr++;
+                    if (getenv("BR_AIS_PTRACE") && (reason == env_int("BR_AIS_PTR_R", BR_WRECK_TRAFFIC))) ring_dump(0);
+                    if (getenv("BR_AIS_ROWS")) {        /* every wreck of the autopilot: where, why, and the nearest traffic car */
+                        const BR_Car *pp = &cs[BR_PLAYER]; int nt = -1; float nd = 40.0f;
+                        for (int q = 8; q < BR_MAX_CARS; q++) if (cs[q].role == BR_ROLE_TRAFFIC) { float dsq = fabsf(br_track_pdelta(pp->s, cs[q].s)); if (dsq < nd) { nd = dsq; nt = q; } }
+                        pg_log("AISPW t=%.0f s=%.0f d=%.1f v=%.0f reason=%d cul=%d fl=%x air=%d traffic: %s rel_s=%.0f rel_v=%.0f dd=%.1f shv=%.1f cint=%d", br_race_clock(), pp->s, pp->d, pp->speed, reason, cul, (unsigned)pp->flags, (pp->flags & BR_CF_AIRBORNE) != 0,
+                               nt < 0 ? "none" : "near", nt < 0 ? 0.0f : br_track_pdelta(pp->s, cs[nt].s), nt < 0 ? 0.0f : cs[nt].speed * (float)cs[nt].dir - pp->speed, nt < 0 ? 0.0f : cs[nt].d - pp->d, (double)br_auto_shove_ago(), cul >= 1 && cul < BR_MAX_RACERS ? br_ai_intent(cul) : -1);
+                    }
                     if (cul >= 1 && cul < BR_MAX_RACERS) rtp++;
                     else if (reason == BR_WRECK_TRAFFIC) pcr_traf++;
                     else if (reason == BR_WRECK_WALL) pcr_wall++;

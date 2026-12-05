@@ -134,6 +134,8 @@ int br_auto_init(void)
  * then; expert: near the limit, boosts and drifts eagerly, hunts rivals.  BR_AUTO=3/4 (the old risk-taker levels) add the oncoming lane
  * and more appetite for takedowns.  BR_AUTO_SKILL=0|1|2 sets the skill, br_auto_set_skill() does the same. */
 static AiDriver ap;
+static float ap_shove_clk = -99.0f;
+float br_auto_shove_ago(void) { return br_race_clock() - ap_shove_clk; }
 static int      ap_wrecked;
 static float    ap_clock, ap_stot;
 
@@ -156,6 +158,8 @@ static void ap_setup(const BR_Car *c)
     int k = br_auto_skill();
     ai_driver_setup(&ap, 0, 0.5f, 0);
     ap.pace_f = PF[k]; ap.notice_m = NOT[k]; ap.lapse_rate = LAP[k]; ap.mistake_rate = MIS[k];
+    if (k == 0) { ap.lapse_rate *= AI_TUNE("LAPK0", 1.0f); ap.mistake_rate *= AI_TUNE("MISK0", 1.0f); ap.pace_f += AI_TUNE("PFK0", 0.0f); }
+    if (k == 1) { ap.lapse_rate *= AI_TUNE("LAPK1", 1.0f); ap.mistake_rate *= AI_TUNE("MISK1", 1.0f); }
     ap.skill_aggr = AGG[k]; ap.boost_k = BST[k]; ap.drift_p = DRF[k]; ap.risk = RSK[k];
     ap.lat_margin = 1.15f - 0.75f * RSK[k]; ap.head_t = 0.85f - 0.5f * RSK[k];
     ap.allow_oncoming = k >= 1; ap.aggr = ap.aggr_now = AGG[k];
@@ -179,6 +183,7 @@ static void normal_drive(BR_Car *c, BR_Controls *o, int allow_drift, int allow_b
     ap.no_boost = !allow_boost; if (!allow_drift) ap.no_drift = 1;
     ap.pace_mul = 1.0f;
     ai_drive(c, &ap, o, dt);
+    if (ap.intent == AI_I_SHOVE || ap.intent == AI_I_REVENGE) ap_shove_clk = clk;
     {   /* a human who is wedged against a wall reverses out; so does the stand-in.  2 s without moving: back off for 1.4 s steering away from the nearer wall, 6 s: put back */
         static float still_t, back_t, back_dir; static int rev_done;
         if (clk < 3.0f || (c->flags & BR_CF_WRECKED)) { still_t = 0; back_t = 0; rev_done = 0; }
@@ -277,6 +282,19 @@ static void test_corner(BR_Car *c, BR_Controls *o)
 }
 
 /* ---------------------------------------------------------------- hooks */
+/* dev: the stand-in's driver state for the stats harness (what it sees and plans) */
+void br_auto_debug_line(char *buf, int n)
+{
+    const BR_Car *c = &br_cars()[BR_PLAYER];
+    int o = snprintf(buf, (size_t)n, "v=%.0f vt=%.0f allow=%.0f gap=%.0f danger=%.2f d=%.1f goal=%.1f cmd=%.1f wrong=%d lapse=%.1f int=%d bst=%d |", c->speed, ap.v_target, ap.v_allow > 1e8f ? 999.0f : ap.v_allow,
+                     ap.gap_ahead > 1e8f ? 999.0f : ap.gap_ahead, ap.danger, c->d, ap.d_goal, ap.d_cmd, ap.wrong, ap.lapse_t, ap.intent, (c->flags & BR_CF_BOOSTING) != 0);
+    for (int k = 0; k < ap.nob && o < n - 48; k++) {
+        const AiObj *b = &ap.ob[k];
+        if (b->s < -15.0f || b->s > 120.0f) continue;
+        o += snprintf(buf + o, (size_t)(n - o), " [%c%d s%.0f d%.1f v%.0f%s]", b->kind == AI_K_TRAFFIC ? 'T' : b->kind == AI_K_RACER ? 'R' : b->kind == AI_K_PLAYER ? 'P' : 'W', b->idx, b->s, b->d, b->vs, b->t_lc > 0 ? "lc" : "");
+    }
+}
+
 void br_auto_controls(BR_Car *c, BR_Controls *out)
 {
     memset(out, 0, sizeof *out);

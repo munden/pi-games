@@ -96,7 +96,9 @@ static void eval_cand(const AiPlanIn *in, const AiObj *ob, int n, float dk, Cand
         float L = o->hl + in->hl;
         float dgap_now = fabsf(o->d - dk) - hwsum;                                  /* final lateral gap, used for the leader test */
 
-        if (o->s > 0.0f && o->vs > -3.0f && vrel < 0.4f) {
+        /* a slower vehicle ahead is a leader; so is one that is (still) a little faster than we are NOW when we want to go much faster than it does */
+        int lead_wish = !racer && o->vs < in->v_ref - 3.0f && AI_TUNE("LEADW", 1.0f) > 0.5f;
+        if (o->s > 0.0f && o->vs > -3.0f && (vrel < 0.4f || lead_wish)) {
             /* ------ same direction, ahead, not faster than we are: a possible leader.  Test the lateral gap where we will meet it. */
             float bump = o->s - L;                                                    /* bumper gap now */
             float tmeet = vrel < -0.3f ? ai_clampf(bump / -vrel, 0.0f, H) : 0.5f;
