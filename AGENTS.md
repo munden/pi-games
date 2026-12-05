@@ -105,7 +105,7 @@ The reference for the bar is `games/_template` (`make shot GAME=_template`).
 
 | Resource | Limit |
 |---|---|
-| Triangles per frame | <= 6,000 typical, **<= 10,000 peak** (`tris_max` in the smoke output) |
+| Triangles per frame | <= 6,000 typical, **<= 20,000 peak** (`tris_max` in the smoke output) |
 | Your CPU per tick on a dev machine | `update + cpu3d` <= 1.5 ms combined (the Pi is ~8x slower; ~12 ms = the whole frame). Printed by `make smoke` as `update=` and `cpu3d=` |
 | Physics | <= 250 dynamic bodies, shapes >= 10 px (smaller fast ones tunnel) |
 | Textures | each <= 128x128, atlas is 1024x2048 total (a full one costs 8 MB of GPU memory, so stay near half unless the game needs it); aim for <= 24 textures; all painted at init |
