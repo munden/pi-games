@@ -158,6 +158,8 @@ void br_drive_respawn(BR_Car *c, float speed)
     float d;
     float s = br_track_nearest(c->pos.x, c->pos.z, -1.0f, &d);
     {
+        float sr = geo_race_s(s);
+        if (sr != s) { s = sr; d = 0.0f; }                                       /* it came to rest on a cross street / a closed ramp: back to the road the race uses */
         BR_RoadXS x; br_track_xs(s, &x);
         if (d < x.el - 0.5f || d > x.er + 0.5f) s = geo_advance(s, 40.0f);      /* left the road: come back a little further on */
     }
@@ -192,8 +194,7 @@ void br_drive_respawn(BR_Car *c, float speed)
     {   /* the odometer is re-derived from the position: a wreck's own travel is not in it, so adding a delta would make the car lose metres at every respawn */
         float pos = br_track_progress(use_s) - br_track_start_s();
         if (br_track_is_open()) c->s_total = pos;
-        else { float L = br_track_length(); c->s_total = pos + L * roundf((old_total - pos) / L); }
-        (void)old_s;
+        else c->s_total = old_total + geo_total_delta(old_s, use_s);          /* a loop keeps the established accounting: a wreck costs the metres it cost before */
     }
     c->flags &= ~(uint32_t)(BR_CF_WRECKED | BR_CF_DRIFTING | BR_CF_BOOSTING | BR_CF_AIRBORNE | BR_CF_SCRAPING | BR_CF_REVERSE | BR_CF_BRAKING);
     c->flags |= BR_CF_GHOST;

@@ -160,7 +160,7 @@ static void run_race(int mode, int track, int route, int rev, int fork, int cls,
             } else if (e->kind == EV_HIT_CAR) {
                 const BR_Car *A = &cs[e->a], *B = &cs[e->b];
                 if (A->role != BR_ROLE_TRAFFIC && B->role != BR_ROLE_TRAFFIC) { if (e->a == BR_PLAYER || e->b == BR_PLAYER) hits_pr++; else hits_rr++; }
-                if (fabsf(A->pos.y - B->pos.y) > 2.8f) wlvl++;                      /* a contact between two cars that are on different levels */
+                if (fabsf(A->pos.y - B->pos.y) > 2.8f && !((A->flags | B->flags) & BR_CF_GHOST)) { wlvl++; if (getenv("BR_AIS_DBG")) pg_log("AISWLVL t=%.1f a=%d(%d s=%.0f y=%.1f fl=%x) b=%d(%d s=%.0f y=%.1f fl=%x) closing=%.1f", br_race_clock(), e->a, A->role, A->s, A->pos.y, (unsigned)A->flags, e->b, B->role, B->s, B->pos.y, (unsigned)B->flags, e->value); }                      /* a contact between two cars that are on different levels */
             } else if (e->kind == EV_LAP && e->a == BR_PLAYER && mode == 3 && p->lap >= 2 && p->lap <= laps) {
                 int out = br_race_eliminate_last();
                 lap_elim_done++;
@@ -201,10 +201,10 @@ static void run_race(int mode, int track, int route, int rev, int fork, int cls,
             for (float ss = 0; ss < br_track_length() && o < 1100; ss += 120.0f) { BR_TrackPoint tq; br_track_at(ss, &tq); o += snprintf(b2 + o, sizeof b2 - (size_t)o, " %.0f:%.0f/%.4f/%.3f", ss, br_line_speed(0, ss), br_line_k_at(ss), tq.slope); }
             pg_log("AISPROF%s", b2);
         }
-        if (getenv("BR_AIS_DBG") && t % 300 == 0 && t < 3600) {
-            for (int i = 0; i < 2; i++) {
+        if (getenv("BR_AIS_DBG") && t % 300 == 0 && t < 21600) {
+            for (int i = 0; i < 6; i++) {
                 char dl[256]; ai_debug_line(i, dl, sizeof dl);
-                pg_log("AISDBG t=%.0f car%d s=%.1f (strand %d) d=%.1f spd=%.1f yaw=%.2f flags=%x total=%.0f | %s", clock, i, cs[i].s, br_track_strand(cs[i].s), cs[i].d, cs[i].speed, cs[i].heading, (unsigned)cs[i].flags, cs[i].s_total, dl);
+                pg_log("AISDBG t=%.0f car%d s=%.1f (strand %d) d=%.1f spd=%.1f yaw=%.2f flags=%x total=%.0f pos=%.0f,%.0f,%.0f | %s", clock, i, cs[i].s, br_track_strand(cs[i].s), cs[i].d, cs[i].speed, cs[i].heading, (unsigned)cs[i].flags, cs[i].s_total, (double)cs[i].pos.x, (double)cs[i].pos.y, (double)cs[i].pos.z, dl);
             }
         }
         /* faults */

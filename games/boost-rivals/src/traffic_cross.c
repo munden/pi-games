@@ -13,6 +13,14 @@
 #include "ai_priv.h"
 
 #define MAXJ 8
+/* slots of BR_Car.ai / ai_i that a cross vehicle uses (they mirror traffic.c: ai_i[3] = TI_CROSS, ai[0] = T_CRUISE, ai[5] = T_VNOW; ai_i[2] is the
+ * indicator, which a cross vehicle never shows, so the junction and the path live in ai_i[5] and ai_i[6]) */
+#define XI_CROSS 3
+#define XI_JUNC 5
+#define XI_PATH 6
+#define XA_CRUISE 0
+#define XA_VNOW 5
+#define XA_ENTERED 15
 
 static float tnow;
 static BR_CrossStats CS;
@@ -74,17 +82,17 @@ int traffic_cross_spawn(float s_player)
         if (!release_ok(&J, p)) { JS[j].next_t = tnow + 0.4f; continue; }
         /* the entry must be empty */
         int clear = 1;
-        for (int i = 8; i < BR_MAX_CARS; i++) if (cs[i].role == BR_ROLE_TRAFFIC && cs[i].ai_i[3] && br_track_strand(cs[i].s) == p->strand && fabsf(cs[i].s - p->s_enter) < 22.0f) clear = 0;
+        for (int i = 8; i < BR_MAX_CARS; i++) if (cs[i].role == BR_ROLE_TRAFFIC && cs[i].ai_i[XI_CROSS] && br_track_strand(cs[i].s) == p->strand && fabsf(cs[i].s - p->s_enter) < 22.0f) clear = 0;
         if (!clear) { JS[j].next_t = tnow + 0.5f; continue; }
         static const int VC[4] = { BR_VEH_SMALL, BR_VEH_ESTATE, BR_VEH_VAN, BR_VEH_PICKUP };
         int idx = traffic_make_car(p->s_enter, p->d, 11.0f, p->dir, VC[pg_rand_int(0, 3)], 1);
         if (idx < 0) { JS[j].next_t = tnow + 1.0f; continue; }
         BR_Car *c = &br_cars()[idx];
-        c->ai_i[0 + 1] = j;                                          /* TI_LANE: the junction */
-        c->ai_i[2] = (int)(p - paths);                               /* TI_SIG: the path index */
-        c->ai[0] = pg_rand_range(12.0f, 15.0f);                      /* cruise */
-        c->ai[5] = 11.0f;                                            /* current speed */
-        c->ai[12] = 0.0f;                                            /* entered the conflict zone? */
+        c->ai_i[XI_JUNC] = j;
+        c->ai_i[XI_PATH] = (int)(p - paths);
+        c->ai[XA_CRUISE] = pg_rand_range(12.0f, 15.0f);
+        c->ai[XA_VNOW] = 11.0f;
+        c->ai[XA_ENTERED] = 0.0f;                                    /* entered the conflict zone? */
         CS.spawned++; JS[j].left--; JS[j].next_t = tnow + pg_rand_range(0.9f, 1.8f);
         made = idx;
     }
@@ -93,22 +101,22 @@ int traffic_cross_spawn(float s_player)
 
 void traffic_cross_step(BR_Car *c, float dt)
 {
-    int j = c->ai_i[1];
+    int j = c->ai_i[XI_JUNC];
     BR_Junction J;
     BR_XPath paths[8];
     if (j < 0 || j >= br_junction_count() || !br_junction(j, &J)) { br_car_free(c->index); return; }
     int np = br_junction_paths(j, paths, 8);
-    int pi = c->ai_i[2];
+    int pi = c->ai_i[XI_PATH];
     if (pi < 0 || pi >= np) { br_car_free(c->index); return; }
     const BR_XPath *p = &paths[pi];
     float dir = (float)p->dir;
     const BR_Car *cs = br_cars();
     int sig = br_junction_signal(j, tnow);
-    float v = c->ai[5], vt = c->ai[0];
+    float v = c->ai[XA_VNOW], vt = c->ai[XA_CRUISE];
     float stop = p->dir > 0 ? J.stop_a : J.stop_b;
     float to_stop = (stop - c->s) * dir - c->half_len;               /* + = the stop line is still ahead of the nose */
     float conf_in = p->dir > 0 ? J.conflict_a : J.conflict_b;
-    if (to_stop > -1.0f && !c->ai[12]) {
+    if (to_stop > -1.0f && !c->ai[XA_ENTERED]) {
         int go = sig == 2 || (sig == 3 && to_stop < v * 1.2f);
         if (!go) vt = fminf(vt, sqrtf(2.0f * 3.5f * fmaxf(to_stop - 1.0f, 0.0f)));
     }
@@ -126,11 +134,11 @@ void traffic_cross_step(BR_Car *c, float dt)
     }
     float dv = vt - v; v += dv > 0 ? fminf(dv, 3.0f * dt) : fmaxf(dv, -8.0f * dt);
     if (v < 0) v = 0;
-    c->ai[5] = v;
+    c->ai[XA_VNOW] = v;
     c->s += dir * v * dt;
     /* fairness audit: entering the conflict zone while a racer is about to arrive */
-    if (!c->ai[12] && (c->s - conf_in) * dir >= 0) {
-        c->ai[12] = 1;
+    if (!c->ai[XA_ENTERED] && (c->s - conf_in) * dir >= 0) {
+        c->ai[XA_ENTERED] = 1;
         for (int i = 0; i < BR_MAX_RACERS; i++) {
             const BR_Car *r = &cs[i];
             if (!is_racer(r)) continue;
@@ -158,6 +166,6 @@ void traffic_cross_account_events(void)
         const BR_Event *e = &br_events()[i];
         if (e->kind != EV_HIT_CAR) continue;
         const BR_Car *A = &cs[e->a], *B = &cs[e->b];
-        if ((A->role == BR_ROLE_TRAFFIC && A->ai_i[3] && is_racer(B)) || (B->role == BR_ROLE_TRAFFIC && B->ai_i[3] && is_racer(A))) CS.racer_hits++;
+        if ((A->role == BR_ROLE_TRAFFIC && A->ai_i[XI_CROSS] && is_racer(B)) || (B->role == BR_ROLE_TRAFFIC && B->ai_i[XI_CROSS] && is_racer(A))) CS.racer_hits++;
     }
 }

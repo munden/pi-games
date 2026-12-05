@@ -660,7 +660,7 @@ static void retire(Wreck *w)
             const BR_Handling *hd = c->hd;
             float vmax = hd ? hd->top_speed * hd->boost_speed : 80.0f;
             c->susp = 0; c->boost = 0;
-            { float rs = geo_advance(w->b.s, 50.0f); br_car_place(c, rs, br_track_snap_lane(rs, br_lane_centre(1), 1), T.respawn_speed * vmax, 1); }
+            { float rs = geo_advance(geo_race_s(w->b.s), 50.0f); br_car_place(c, rs, br_track_snap_lane(rs, br_lane_centre(1), 1), T.respawn_speed * vmax, 1); }
             c->flags |= BR_CF_GHOST; c->wreck_t = 0;
         }
     }
@@ -815,7 +815,7 @@ static void player_respawn(Wreck *w, BR_Car *p)
     float vmax = hd ? hd->top_speed * hd->boost_speed : 80.0f;
     float s_site = w ? w->b.s : p->s, s, d, frac = T.respawn_speed;
     int off = w && (w->left_road || (w->b.state & RB_OFF_ROAD));
-    s = geo_advance(s_site, off ? T.respawn_ahead_off : T.respawn_ahead);
+    s = geo_advance(geo_race_s(s_site), off ? T.respawn_ahead_off : T.respawn_ahead);
     d = br_track_snap_lane(s, br_lane_centre(1), 1);
     if (hooks.respawn_pose) {
         float hs = s, hd2 = d, hf = frac;
@@ -1016,7 +1016,7 @@ static void hk_reward(BR_Car *p, int victim) { (void)victim; br_boost_wreck_rewa
 static int  hk_pose(float near_s, float *s, float *d, float *frac)
 {
     BR_Respawn r; (void)frac;
-    br_track_respawn(geo_advance(near_s, T.respawn_ahead), &r);               /* T2: the road centre of the player's half, never inside a jump or a crossing */
+    br_track_respawn(geo_advance(geo_race_s(near_s), T.respawn_ahead), &r);               /* T2: the road centre of the player's half, never inside a jump or a crossing */
     {   /* never on a gore: if a fork's divergence is just ahead on the spine, come back a little earlier */
         BR_Branch b;
         if (br_track_strand(r.s) == 0 && br_track_fork_ahead(r.s, 60.0f, &b) && br_track_delta(r.s, b.s_from) < 50.0f && br_track_delta(r.s, b.s_to) > 0.0f) br_track_respawn(geo_advance(r.s, -90.0f), &r);

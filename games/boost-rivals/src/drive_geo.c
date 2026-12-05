@@ -89,3 +89,40 @@ float geo_to_go(const BR_Car *c)
     float done = c->s_total - (float)(c->lap - 1) * lap;
     return lap - done;
 }
+
+/* s on a strand the race uses: a cross street maps to its junction's spine position, a branch that is closed to racing (the wrong-way ramp of a
+ * reversed route) to the spine at its gore.  Anything else is returned unchanged. */
+float geo_race_s(float s)
+{
+    int k = br_track_strand(s);
+    if (k == 0) return s;
+    int kind = br_track_strand_kind(k);
+    if (kind == BR_STRAND_CROSS) {
+        BR_Junction J;
+        for (int i = 0, n = br_junction_count(); i < n; i++) if (br_junction(i, &J) && J.strand == k) return J.s;
+    } else if (kind == BR_STRAND_BRANCH) {
+        BR_Branch b;
+        for (int i = 0, n = br_track_branch_count(); i < n; i++) if (br_track_branch(i, &b) && b.strand == k) return b.closed_race ? b.s_from : s;
+    }
+    return s;
+}
+
+/* A computer driver whose car sits on a cross street (shoved or respawned at a junction mouth) is put back into the spine's frame: a cross street
+ * is not part of any race path, and a driver that believed it was on one would follow it out of the world.  The car does not move, only its
+ * (s, d) reference changes (a linear projection around the junction centre, good over the junction's few tens of metres). */
+int geo_reseat_spine(BR_Car *c)
+{
+    int k = br_track_strand(c->s);
+    if (k == 0 || br_track_strand_kind(k) != BR_STRAND_CROSS) return 0;
+    BR_Junction J;
+    int n = br_junction_count(), found = 0;
+    for (int i = 0; i < n; i++) if (br_junction(i, &J) && J.strand == k) { found = 1; break; }
+    if (!found) return 0;
+    BR_TrackPoint tp;
+    br_track_at(J.s, &tp);
+    float dx = c->pos.x - tp.pos.x, dz = c->pos.z - tp.pos.z;
+    float ds = dx * tp.tan.x + dz * tp.tan.z, dd = dx * tp.right.x + dz * tp.right.z;
+    if (absf(ds) > 60.0f || absf(dd) > 40.0f) return 0;                  /* far from the spine: on the cross street proper, leave it */
+    c->s = br_track_norm(J.s + ds); c->d = dd;
+    return 1;
+}

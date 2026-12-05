@@ -71,6 +71,7 @@ void ai_drive(BR_Car *c, AiDriver *d, BR_Controls *o, float dt)
     br_line_sync();
     memset(o, 0, sizeof *o);
     d->ticks++;
+    geo_reseat_spine(c);
     ai_fork_update(c, d);
     {   int ks = br_track_strand(c->s);                                 /* the road under the car changed strand: its lateral frame changed with it */
         if (ks != d->last_strand) { d->d_cmd = d->d_goal = d->d_prev = c->d; d->d_vel = 0; d->last_strand = ks; }
