@@ -16,6 +16,7 @@ typedef struct {
     PG_Mesh *m[SC_N][3][2];                    /* [category][lod][ascending / descending] */
     PG_V3 origin;
     BR_Light *lt; int nlt;
+    int built;
 } SegScn;
 static SegScn *SC;
 static int nseg_built;
@@ -185,14 +186,14 @@ static void place(float s, int side, float o, PG_V3 *p)
 {
     BR_TrackPoint t; br_track_at(s, &t);
     PG_V3 h = hdir(&t);
-    *p = pg_v3_add(pg_v3(t.pos.x, 0, t.pos.z), pg_v3_scale(h, (float)side * (t.wall + 0.35f + o)));
+    *p = pg_v3_add(pg_v3(t.pos.x, 0, t.pos.z), pg_v3_scale(h, (float)side * ((side < 0 ? t.wall_l : t.wall_r) + 0.35f + o)));
     p->y = br_track_ground(s, side, o);
 }
 
 static PG_Color shade_at(float s, int side, float o, float mul)
 {
     BR_TrackPoint t; br_track_at(s, &t);
-    return w_shade(s, side * (t.wall + 0.35f + o), mul);
+    return w_shade(s, side * ((side < 0 ? t.wall_l : t.wall_r) + 0.35f + o), mul);
 }
 
 static int structure_at(int flags) { return (flags & (BR_TF_BRIDGE | BR_TF_DAM | BR_TF_VIADUCT)) != 0; }
@@ -201,7 +202,7 @@ static void lamp_head(float s, int side, int deck, PG_V3 *base, PG_V3 *head)
 {
     BR_TrackPoint t; br_track_at(s, &t);
     PG_V3 h = hdir(&t);
-    float off = side * (t.wall + (deck ? 0.12f : 0.9f));
+    float off = side * ((side < 0 ? t.wall_l : t.wall_r) + (deck ? 0.12f : 0.9f));
     PG_V3 b = pg_v3_add(pg_v3(t.pos.x, deck ? t.pos.y : br_track_ground(s, side, 0.55f), t.pos.z), pg_v3_scale(h, off));
     if (deck) b.y = t.pos.y - off * sinf(t.bank);
     PG_V3 top = pg_v3(b.x, b.y + 9.0f, b.z);
@@ -487,7 +488,7 @@ static void emit_window(BR_MB *mb, BR_MB *mbg, BR_MB *mbp, float s_lo, float s_h
 /* ---------------------------------------------------------------- the lights of one segment */
 static void gen_lights(int seg, SegScn *sc)
 {
-    float s0 = (float)seg * BR_SEG_LEN, s1 = s0 + BR_SEG_LEN;
+    float s0 = br_track_seg_s0(seg), s1 = s0 + BR_SEG_LEN;
     const WTheme *th = w_theme();
     BR_TrackPoint mid; br_track_at(0.5f * (s0 + s1), &mid);
     float sp = br_track_length() / (float)w_lamp_count();
@@ -576,16 +577,48 @@ static void emit_pools(BR_MB *mb, float s0, float s1)
     }
 }
 
-/* ---------------------------------------------------------------- build / free */
+/* ---------------------------------------------------------------- build / free (segments are built lazily by track.c) */
+static BR_MB *sc_mbs[SC_N];
+
+void br_scenery_free_seg(int i)
+{
+    if (!SC || i < 0 || i >= nseg_built || !SC[i].built) return;
+    for (int c = 0; c < SC_N; c++)
+        for (int l = 0; l < 3; l++) br_mesh_free_pair(SC[i].m[c][l][0], SC[i].m[c][l][1]);
+    free(SC[i].lt);
+    memset(&SC[i], 0, sizeof SC[i]);
+}
+
 static void free_segments(void)
 {
     if (!SC) return;
-    for (int i = 0; i < nseg_built; i++) {
-        for (int c = 0; c < SC_N; c++)
-            for (int l = 0; l < 3; l++) br_mesh_free_pair(SC[i].m[c][l][0], SC[i].m[c][l][1]);
-        free(SC[i].lt);
-    }
+    for (int i = 0; i < nseg_built; i++) br_scenery_free_seg(i);
     free(SC); SC = NULL; nseg_built = 0;
+    for (int c = 0; c < SC_N; c++) if (sc_mbs[c]) { br_mb_free(sc_mbs[c]); sc_mbs[c] = NULL; }
+}
+
+void br_scenery_build_seg(int i)
+{
+    if (!SC || i < 0 || i >= nseg_built || SC[i].built) return;
+    BR_MB **mbs = sc_mbs;
+    float s0 = br_track_seg_s0(i);
+    BR_TrackPoint m; br_track_at(s0 + BR_SEG_LEN * 0.5f, &m);
+    SC[i].origin = m.pos;
+    SC[i].lt = malloc(40 * sizeof(BR_Light));
+    if (!SC[i].lt) pg_fatal("out of memory (lights)");
+    gen_lights(i, &SC[i]);
+    for (int lod = 0; lod < 3; lod++) {
+        for (int c = 0; c < SC_N; c++) br_mb_reset(mbs[c]);
+        for (int w = 0; w < 4; w++) {
+            emit_window(mbs[SC_OBJ], mbs[SC_SGN], mbs[SC_PROP], s0 + (float)w * 6.0f, s0 + (float)(w + 1) * 6.0f, lod);
+            br_mb_block(mbs[SC_OBJ]); br_mb_block(mbs[SC_SGN]); br_mb_block(mbs[SC_PROP]);
+        }
+        w_walls_segment(mbs, i, lod);
+        emit_pools(mbs[SC_POOL], s0, s0 + BR_SEG_LEN);
+        for (int c = 0; c < SC_N; c++)
+            if (br_mb_tris(mbs[c]) > 0) SC[i].m[c][lod][0] = br_mb_finish_pair(mbs[c], SC[i].origin, &SC[i].m[c][lod][1]);
+    }
+    SC[i].built = 1;
 }
 
 static void build_segments(void)
@@ -594,29 +627,8 @@ static void build_segments(void)
     SC = calloc((size_t)n, sizeof *SC);
     if (!SC) pg_fatal("out of memory (scenery)");
     nseg_built = n;
-    BR_MB *mbs[SC_N];
-    for (int c = 0; c < SC_N; c++) mbs[c] = br_mb_new();
+    for (int c = 0; c < SC_N; c++) if (!sc_mbs[c]) sc_mbs[c] = br_mb_new();
     w_gantry_gen();
-    for (int i = 0; i < n; i++) {
-        float s0 = (float)i * BR_SEG_LEN;
-        BR_TrackPoint m; br_track_at(s0 + BR_SEG_LEN * 0.5f, &m);
-        SC[i].origin = m.pos;
-        SC[i].lt = malloc(40 * sizeof(BR_Light));
-        if (!SC[i].lt) pg_fatal("out of memory (lights)");
-        gen_lights(i, &SC[i]);
-        for (int lod = 0; lod < 3; lod++) {
-            for (int c = 0; c < SC_N; c++) br_mb_reset(mbs[c]);
-            for (int w = 0; w < 4; w++) {
-                emit_window(mbs[SC_OBJ], mbs[SC_SGN], mbs[SC_PROP], s0 + (float)w * 6.0f, s0 + (float)(w + 1) * 6.0f, lod);
-                br_mb_block(mbs[SC_OBJ]); br_mb_block(mbs[SC_SGN]); br_mb_block(mbs[SC_PROP]);
-            }
-            w_walls_segment(mbs, i, lod);
-            emit_pools(mbs[SC_POOL], s0, s0 + BR_SEG_LEN);
-            for (int c = 0; c < SC_N; c++)
-                if (br_mb_tris(mbs[c]) > 0) SC[i].m[c][lod][0] = br_mb_finish_pair(mbs[c], SC[i].origin, &SC[i].m[c][lod][1]);
-        }
-    }
-    for (int c = 0; c < SC_N; c++) br_mb_free(mbs[c]);
 }
 
 static void build_backdrop(void)
@@ -681,7 +693,7 @@ void br_scenery_segment(int seg, int lod, int against)
 {
     static int skip_obj = -1, skip_lt = -1;
     if (skip_obj < 0) { skip_obj = env_skip("roadside"); skip_lt = env_skip("glows"); }
-    if (!SC || seg < 0 || seg >= nseg_built) return;
+    if (!SC || seg < 0 || seg >= nseg_built || !SC[seg].built) return;
     const SegScn *sc = &SC[seg];
     const BR_View *v = br_view();
     if (!skip_obj) {
@@ -725,6 +737,7 @@ int br_world_lights(PG_V3 eye, PG_V3 fwd, float max_dist, BR_Light *out, int max
 {
     int n = 0;
     for (int i = 0; i < nseg_built && n < max; i++) {
+        if (!SC[i].built) continue;
         float dx = SC[i].origin.x - eye.x, dz = SC[i].origin.z - eye.z;
         if (dx * dx + dz * dz > (max_dist + 30.0f) * (max_dist + 30.0f)) continue;
         for (int j = 0; j < SC[i].nlt && n < max; j++) {

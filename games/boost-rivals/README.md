@@ -381,6 +381,99 @@ sheets. Roadside enclosure comes from layered alpha-cut walls (pine, broadleaf, 
 canyon (64x128 facade tiles, shop fronts, awnings, set-back towers, neon), overhead gantries, and three hazy backdrop
 rings (ridges or skylines) plus clouds or stars. Files: `world_road.c`, `world_walls.c`, `world_tex_road.c`,
 `world_tex_env.c`. Dev switch `BR_WSKIP=ground,road`.
+## Track engine (T8)
+
+The engine behind `br_track_*` was rebuilt so a location can be authored as data: long roads, road profiles, forks, junctions,
+bridges, routes and scenery kits. The six original layouts are ported unchanged (autopilot lap times identical to the baseline
+within 0.02 s, forward). Sources: `track.c` (load, lazy mesh cache, render), `track_build.c` (polyline, elevation, profiles, kits),
+`track_query.c` (all queries), `track_junc.c` (forks, junctions, crossings), `track_over.c` (overhead structures), `track_dev.c`
+(validator, dump, map), `track_data.c` (the test track, the synthetic long track, chain composition), `track_def.h` (authoring
+types), `track_priv.h` (internals), `world_road.c` (profile driven road meshes).
+
+### Data model
+
+- A track is a set of STRANDS: strand 0 is the spine (closed lap, or open for a link route); every fork branch and every
+  junction cross street is another strand. A position is one float, extended `s = strand * 32768 + local`, plus lateral `d`.
+  Old queries work on any strand; `br_track_nearest` hands a car from strand to strand where they join.
+- The spine is sampled every 1 m (`Smp`, 92 bytes, about 1.5 MB for 16 km) and cut into 24 m segments. Queries are O(1)
+  (sample index) or O(window) (`br_track_nearest` with a hint). Meshes are built lazily for visible segments (3 per frame,
+  all on the first frame), at most 140 cached (LRU), scenery in step: memory and CPU depend on the view, not on the length.
+- Geometry comes from a turtle path (`T_STRAIGHT`, `T_ARC`, closed loops are made exact) or from the legacy B-spline polygon.
+  Elevation: knots with slope, banking: explicit ranges or automatic from curvature.
+- Cross-section per sample: fractional lanes `nl`/`nr` (a lane appears or vanishes with a smooth taper and diagonal markings),
+  lane width, median half width, parking lanes, asphalt edges `el`/`er`, barrier distances `wl`/`wr`. Profiles (`WProfile`) are
+  switched per section (`WPSec`, taper default 70 m). Medians: paint, double, dash, kerb, barrier, trees. Edges: beam, jersey,
+  kerb and pavement, wall, cliff, open, water. Flags: bus lane, tram rails, parking, arrows, roadworks narrowing.
+- Forks (right side): a one-way branch strand hangs off the spine's right edge by an offset curve; the spine gets exit and
+  entry lanes; the gore is open and paved. Junctions: flat box, crosswalks, stop lines, signal poles, kerbs and barriers open,
+  buildings skipped, cross street strand with lane paths. Crossings (`WXing`): the upper deck and the underside are tagged,
+  painter order is fixed per frame from the eye height.
+- Routes: full, `ROUTE_RANGE_LOOP` (a range closed by a connector), `ROUTE_LINK` (point to point: lead-in, start line, finish
+  line, run-out, no laps). `trk_compose` chains ranges of path based definitions into one link route. Reverse is a mirror of the
+  samples (any route, any track); lane directions flip unless `PF_KEEPDIR`.
+- Kits (`WKitSec`) pick terrain sides and props per section; overhead tags (`WOver`: gantry, footbridge, rail bridge, truss,
+  pipe rack, canopy) are drawn with at least 6.2 m clearance and columns outside the barriers.
+
+### Authoring format (see `track_data.c`, the test track uses every table)
+
+```c
+static const TCmd path[]   = { T_STRAIGHT(500), T_ARC(250, 270), T_STRAIGHT(500), T_ARC(250, -270), T_END };
+static const WKnot kn[]    = { { 0, 10, 0 }, { 1500, 10, 0 }, { 1928, 19, 0 } };            /* s, height, slope */
+static const WProfile pr[] = { { 2, 2, 3.6f, 0, MED_DOUBLE, EDGE_AUTO, EDGE_AUTO, 0, 0, 0, 0, 0 },
+                               { 3, 3, 3.6f, 3.0f, MED_BARRIER, EDGE_JERSEY, EDGE_JERSEY, 0, 0, 0, 0, 0 } };
+static const WPSec ps[]    = { { 0, 0, 0 }, { 1000, 1, 70 } };                                /* s0, profile, taper */
+static const WBranch br[]  = { { 560, 960, 5, fk_offs, 3, NULL, 0, BR_SIDE_CITY, BR_SIDE_CITY, 0, 1, 0 } };
+static const WJunc jn[]    = { { 140, 90.0f, 6, 240.0f, 20.0f, 6.0f } };
+static const WXing xg[]    = { { 1928, 250 } };                                               /* over, under */
+static const WKitSec kit[] = { { 0, 400, KIT_TOWN }, { 400, 1000, KIT_FOREST } };
+static const WOver ov[]    = { { 380, 384, OV_GANTRY }, { 1700, 1790, OV_TRUSS } };
+static const WRoute rt[]   = { { "link", ROUTE_LINK, 100, 2900, 0 } };
+```
+
+The load-time validator (`track_dev.c`, runs on every load, logs through `pg_log`) reports non-finite samples, lanes narrower
+than 2.4 m, barriers inside the asphalt, folded curves, steep roads, and plan overlaps of roads that are not a declared
+crossing. `br_track_valid()` tells if it found errors.
+
+### Queries added (T8 block of `br.h`)
+
+`br_track_xs`, `br_track_wall_side`, `br_track_lanes_for`, `br_track_snap_lane`, `br_track_oncoming`, `br_track_parking`,
+`br_track_barrier_between`; strands: `br_track_wrap`, `_norm`, `_delta`, `_pdelta`, `_progress`, `_strand*`; forks:
+`br_track_branch*`, `_fork_ahead`, `_route_prefer`, `_on_branch`; junctions: `br_junction*` (geometry, signal phase, cross
+paths); routes: `br_track_load_route`, `_route_count`, `_is_open`, `_reversed`, `_start_s`, `_finish_s`; `br_track_kit`,
+`br_track_overhead`, `br_track_polyline`, `br_track_bounds`. Old queries keep their meaning on a legacy layout.
+
+### What the other modules must do
+
+- traffic.c, ai.c: use `br_track_lanes_for` / `br_track_snap_lane` instead of fixed lane offsets; keep `d` inside
+  `br_track_xs` edges; skip branches with `closed_race` or `!open_traffic`; at a junction use `br_junction_paths` and
+  `br_junction_signal` for cross traffic; call `br_track_route_prefer(branch, take)` when an AI car picks the branch.
+- race logic: add `br_track_pdelta(prev, now)` to the progress instead of subtracting raw `s`; on a link route
+  (`br_track_is_open`) the race ends at `br_track_finish_s()`, no laps.
+- camera, HUD: use `br_track_polyline` / `br_track_bounds` for the minimap; read `br_track_reversed()`.
+- `car.c`: a median barrier (`br_track_barrier_between`) is not yet a collision wall for the player.
+
+### Developer switches
+
+`BR_TRACKFORCE=n` loads layout n whatever the flow asks (6 = engine test, 7 = synthetic long track, `BR_LONGKM` sets its length,
+8 = chained link route), `BR_ROUTE=n`, `BR_REVERSE=1`, `BR_TRACKDUMP=step` (lap table in the log, nothing written to disk),
+`BR_TRACKMAP=1` (top-down map of the track on screen, `BR_MAPZOOM` zooms), `BR_TRACKSWAP`, `BR_WSKIP`.
+
+### Budgets seen (dev machine)
+
+Six real layouts: `tris_max` 3.3k to 4.3k, `cpu3d` about 0.4 ms (coast-a unchanged against the old engine: 3.6k, 0.45 ms). Synthetic
+16 km loop (`BR_TRACKFORCE=7`): `tris_max` 3.9k to 4.1k, `cpu3d` 0.36 ms, resident 55 MB (52 MB on a 6 km layout, 57 MB for
+32 km). Engine test track: `tris_max` 6.5k at the worst spot (the figure eight lets the camera see three stretches of road
+at once plus a truss and a boulevard; a real layout has no reason to be that dense), 5.7k to 6.3k on its routes.
+Autopilot laps (2 laps, both directions, every layout, the test track, its routes and a chained link route) pass under
+ASan/UBSan with no non-finite state, no fall through the ground and no car on a wrong branch. Reverse of coast-b has one
+wall contact in the autopilot's first lap (the autopilot was tuned for the forward direction).
+
+### Not verified
+
+Nothing was run on the Pi or the touch frame; every figure above is a dev machine figure. Frame time on the device is unknown.
+A reversed fork is a left exit: the stock autopilot keeps its spine lane offset when asked to take it and drives on the verge
+(`BR_TAKEFORK=1 BR_REVERSE=1`); consumers must re-snap with `br_track_snap_lane` after `br_track_route_prefer`.
+
 ## Flow, menus, HUD and save (T7)
 
 Files: `flow.c` (state machine, event modes, per-tick rules), `flow_data.c` (the 36 events, cars, milestones, progress rules, medal targets), `flow.h`

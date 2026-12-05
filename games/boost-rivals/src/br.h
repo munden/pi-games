@@ -34,8 +34,8 @@
 #define BR_WALL_HALF      9.6f                     /* barrier inner face, open road (bridge/tunnel sections are narrower) */
 #define BR_ONCOMING_D     0.6f                     /* d below -this counts as the oncoming half */
 #define BR_SEG_LEN        24.0f                    /* track segment length (the unit of visibility and LOD) */
-#define BR_MAX_SEGS       256
-#define BR_MAX_VIS        72                       /* visible segments per frame, at most */
+#define BR_MAX_SEGS       1400                     /* dense segments over all strands (16 km spine = 667; branches and cross streets add the rest) */
+#define BR_MAX_VIS        96                       /* visible segments per frame, at most */
 #define BR_DRAW_DIST      400.0f                   /* fog hides everything beyond this */
 #define BR_MAX_CARS       24                       /* slot 0 = player, 1..7 rivals, 8..23 traffic (convention, see br_car_alloc) */
 #define BR_PLAYER         0
@@ -271,6 +271,12 @@ typedef struct {
     float wall;       /* half width to the barrier's inner face                                            */
     int   flags;      /* BR_TF_*                                                                            */
     int   side_l, side_r;   /* BR_SIDE_*                                                                    */
+    /* track engine v2 (T8): road profile of this point.  `wall` = max(wall_l, wall_r) (the old symmetric value on all old roads) */
+    float wall_l, wall_r;   /* distance from d = 0 to the barrier / wall inner face on each side (positive)       */
+    float el, er;           /* asphalt edges: el <= 0 <= er (parking lanes included); a one-way road has el = 0   */
+    float med_half;         /* half width of a solid median strip (0 = only painted)                              */
+    int   strand;           /* 0 spine, 1.. branches and cross streets                                            */
+    int   xflags;           /* BR_XF_* : barrier open here, inside a junction box, lane tapering ...              */
 } BR_TrackPoint;
 
 float br_track_length(void);                                  /* total length L in metres, a multiple of BR_SEG_LEN */
@@ -412,7 +418,13 @@ typedef struct {
     float lap_estimate;        /* seconds for a mid-class car at cruise with some boost                                    */
     float length;              /* m                                                                                         */
     int   region;
-    int   junction_free;       /* always 1: no junctions, no side roads, no level crossings anywhere                        */
+    int   junction_free;       /* 1 when there are no junctions and no branches (the six old layouts); 0 otherwise                       */
+    /* T8 */
+    int   lanes_min, lanes_max;/* fewest / most driving lanes anywhere on the spine                                          */
+    int   branches, junctions, crossings;
+    int   reversed;            /* the route is driven backwards                                                              */
+    int   route;               /* index of the route variant that is loaded                                                  */
+    int   open_route;          /* 1: a link (point to point): s does not wrap, the race ends at `length`                    */
 } BR_TrackRules;
 const BR_TrackRules *br_track_rules(void);
 int  br_track_traffic_ok(float s);                   /* 0 where traffic must not spawn (jump landing, underpass, tunnel mouths) */
@@ -423,8 +435,17 @@ int  br_track_grid(int n, BR_GridSlot *out);         /* up to 6 slots, slot 3 is
 typedef struct { float s, d, yaw; PG_V3 pos; int safe; } BR_Respawn;
 void br_track_respawn(float s, BR_Respawn *out);     /* road centre of the player's half (d = 3.6), heading along the track, never inside a jump */
 
-typedef struct { float d[BR_LANES]; int dir[BR_LANES]; } BR_Lanes;
-void br_track_lanes(float s, BR_Lanes *out);         /* lane centre offsets and directions at s (constant today; ask here, not the constants) */
+#define BR_MAX_LANES 8
+typedef struct {
+    int   n;                              /* driving lanes at s (2..6; a lane that is tapering in or out is listed while it is wider than 1 m) */
+    float d[BR_MAX_LANES];                /* lane centre offsets, RIGHTMOST first (largest d first): the old four are 5.4, 1.8, -1.8, -5.4      */
+    int   dir[BR_MAX_LANES];              /* +1 drives with the route, -1 oncoming                                                               */
+    float w[BR_MAX_LANES];                /* width now (less than the lane width while the lane tapers)                                            */
+    float ends[BR_MAX_LANES];             /* metres ahead (in the direction of the route) until this lane ends; 999 if it lasts 200 m              */
+    unsigned char kind[BR_MAX_LANES];     /* BR_LANE_* bits                                                                                      */
+} BR_Lanes;
+enum { BR_LANE_BUS = 1, BR_LANE_TAPER = 2, BR_LANE_WORKS = 4, BR_LANE_TRAM = 8 };
+void br_track_lanes(float s, BR_Lanes *out);         /* the lanes at s.  Ask here, not the constants: counts, widths and directions vary along the road  */
 
 enum { BR_LIGHT_LAMP, BR_LIGHT_TUNNEL, BR_LIGHT_NEON, BR_LIGHT_REFLECTOR, BR_LIGHT_SIGN, BR_LIGHT_CHEVRON };
 typedef struct { PG_V3 pos; PG_Color col; float size; int kind; float s; } BR_Light;
@@ -845,5 +866,115 @@ void br_flow_render_scene(SDL_Renderer *r);   /* the garage scene when scene == 
 int  br_dev_auto_env(void);              /* 1 only when the developer set BR_AUTO (not the attract override)                                */
 void br_auto_pilot(int on);             /* flow: switch the dev autopilot override on / off (title attract flyby)                         */
 /* end of T7 additions */
+
+/* =============================================================== T8 additions: track engine v2 (track*.c, world_*.c)
+ * Strands, extended s.  The track is a set of STRANDS: strand 0 is the SPINE (the lap, closed, s = 0..L); every branch (a fork that
+ * rejoins) and every cross street of a junction is another strand.  A position on the road is still ONE float `s` plus the lateral
+ * offset d: strand k lives at s = k * 32768 + local.  Every old query (br_track_at, br_track_world, br_track_height, br_track_nearest,
+ * br_track_surface ...) therefore works for a car on a branch without change; br_track_nearest() moves a car from one strand to the
+ * next by itself where they join.  What changes for code that did arithmetic on s:
+ *   br_track_wrap(s)  = the RACE coordinate: the spine s that is equivalent to s (a branch maps linearly between its two joints), 0..L.
+ *                       Use it to index tables built on the spine (curvature plans).  It never moves a car.
+ *   br_track_norm(s)  = s normalised inside its own strand (wraps on the spine, clamps on a branch or cross street).
+ *   br_track_delta(a, b) = metres along the strand when a and b are on the same strand, else the difference of the race coordinates.
+ *   br_track_pdelta(a, b) = difference of the race coordinates always (lap and position logic: s_total grows by this).
+ * Lookahead past the end of a strand continues onto the strand it joins (br_track_world(c->s + 40, d) just works), and past a fork
+ * onto the branch if br_track_route_prefer() asked for it. */
+enum { BR_TF_OVER = 256, BR_TF_UNDER = 512, BR_TF_JUNCTION = 1024, BR_TF_WORKS = 2048, BR_TF_FORK = 4096 };      /* more BR_TrackPoint.flags */
+enum { BR_XF_OPEN_L = 1, BR_XF_OPEN_R = 2, BR_XF_JUNC = 4, BR_XF_TAPER_L = 128, BR_XF_TAPER_R = 256 };           /* BR_TrackPoint.xflags */
+enum { BR_MED_DOUBLE, BR_MED_DASH, BR_MED_NONE, BR_MED_KERB, BR_MED_BARRIER, BR_MED_TREES };
+enum { BR_EDGE_AUTO, BR_EDGE_BEAM, BR_EDGE_JERSEY, BR_EDGE_KERB, BR_EDGE_WALL, BR_EDGE_CLIFF, BR_EDGE_OPEN, BR_EDGE_WATER };
+enum { BR_STRAND_MAIN, BR_STRAND_BRANCH, BR_STRAND_CROSS };
+
+typedef struct {
+    float el, er;          /* asphalt edges (parking lanes included)                                                        */
+    float wl, wr;          /* barrier / wall inner faces, positive                                                          */
+    float med_half;        /* half width of the median strip (0: only painted)                                              */
+    int   med;             /* BR_MED_*                                                                                      */
+    int   edge_l, edge_r;  /* BR_EDGE_*                                                                                     */
+    float lane_w;
+    int   lanes_left, lanes_right;   /* lanes (whole or tapering) left / right of the median                                */
+    int   open_l, open_r;  /* 1: no barrier on that side here (fork, merge, junction opening)                              */
+    int   divided;         /* 1: a solid median (kerb strip, barrier, trees) separates the directions at s                  */
+    float park_l, park_r;  /* parking lane widths                                                                           */
+    int   flags;           /* PF_* bits of the profile (bus lane, tram, works ...)                                          */
+    float nl_f, nr_f;      /* fractional lane counts (a lane that is appearing / vanishing counts less than 1)               */
+} BR_RoadXS;
+void  br_track_xs(float s, BR_RoadXS *out);                       /* the whole cross-section at s                           */
+float br_track_wall_side(float s, int side);                      /* barrier distance on one side (-1 left, +1 right)       */
+int   br_track_lanes_for(float s, int dir, int *idx, int max);    /* indices into br_track_lanes() that are legal for traffic direction dir (+1 / -1) */
+float br_track_snap_lane(float s, float d, int dir);              /* centre of the nearest driving lane that is legal for dir (d is returned unchanged if none) */
+int   br_track_oncoming(float s, float d);                        /* 1 if d lies on the surface of a lane that comes towards the route */
+int   br_track_parking(float s, int side, float *d_centre, float *width);   /* parking lane on that side at s: 1 and its centre / width; traffic.c parks cars there (PF_PARKED) */
+int   br_track_barrier_between(float s);                          /* 1 if a median barrier separates the directions at s    */
+
+int   br_track_strand_count(void);
+int   br_track_strand(float s);                                   /* strand index of an extended s                           */
+int   br_track_strand_kind(int strand);                           /* BR_STRAND_*                                             */
+float br_track_strand_len(int strand);
+float br_track_strand_base(int strand);                           /* extended s of local 0                                   */
+float br_track_norm(float s);
+float br_track_progress(float s);                                 /* race coordinate 0..L (see above)                         */
+float br_track_pdelta(float from_s, float to_s);
+int   br_track_seg_count(void);                                   /* dense segments over all strands (br_track_segments() is the same) */
+float br_track_seg_s0(int seg);                                   /* extended s of the start of a dense segment              */
+int   br_track_seg_strand(int seg);
+
+typedef struct {
+    int   strand;          /* the branch's strand index                                                                       */
+    float s_from, s_to;    /* spine s of the diverging gore and of the merge                                                  */
+    float len;             /* metres of the branch                                                                            */
+    int   side;            /* +1 leaves to the right of the direction of play, -1 to the left (a reversed route)              */
+    int   lanes;           /* lanes of the branch                                                                              */
+    int   open_traffic, closed_race;
+    float s_enter, s_exit; /* extended s of local 0 and of the end                                                            */
+    float d_enter;         /* spine lateral offset of the branch's first lane centre at the gore                              */
+} BR_Branch;
+int   br_track_branch_count(void);
+int   br_track_branch(int i, BR_Branch *out);
+int   br_track_fork_ahead(float s, float max_dist, BR_Branch *out);   /* the next fork on the spine within max_dist ahead of s (s on the spine or a branch) */
+void  br_track_route_prefer(int branch_strand, int take);          /* lookahead past that fork follows the branch (1) or the spine (0, default) */
+int   br_track_route_taken(int branch_strand);
+int   br_track_on_branch(float s);                                 /* strand of s if it is a branch, else 0                    */
+
+typedef struct {
+    int   index, strand;   /* junction index, strand of the cross street                                                     */
+    float s;               /* spine s of the crossing                                                                          */
+    PG_V3 pos;             /* world position of the centre                                                                     */
+    float angle;           /* degrees between the spine and the cross street                                                   */
+    float cross_s;         /* extended s of the crossing point on the cross street                                              */
+    float cross_s0, cross_s1;   /* extended s of both ends of the cross street                                                 */
+    float conflict_a, conflict_b;   /* extended s on the cross street between which a car is on the route's asphalt            */
+    float stop_a, stop_b;  /* stop lines on the cross street (extended s), approach from the s0 end / from the s1 end         */
+    int   lanes_a, lanes_b;/* lanes of the cross street that travel in the direction of increasing / decreasing s            */
+    float cycle, cross_green;   /* signal timing: cycle (s), seconds of green for the cross street                             */
+    float half_width;      /* half width of the cross street's asphalt                                                         */
+} BR_Junction;
+int   br_junction_count(void);
+int   br_junction(int i, BR_Junction *out);
+int   br_junction_ahead(float s, float max_dist);                  /* index of the next junction within max_dist ahead of s on the spine, or -1 */
+int   br_junction_signal(int i, float t);                          /* 0 route green, cross red; 1 route amber; 2 cross green, route red; 3 cross amber (t = seconds) */
+typedef struct { float s_enter, s_exit; int dir; float d; float width; int strand; } BR_XPath;
+int   br_junction_paths(int i, BR_XPath *out, int max);            /* every lane of the cross street: a car at s_enter drives dir * speed until s_exit, on lateral offset d */
+
+/* routes: forward / reverse / sub-loops / links of the same location */
+int   br_track_route_count(int track);
+const char *br_track_route_name(int track, int route);
+int   br_track_load_route(int track, int route, int reverse);      /* like br_track_load; returns 0 on success */
+int   br_track_reversed(void);
+int   br_track_route_index(void);
+int   br_track_is_open(void);                                      /* 1 for a link route: s does not wrap and the race ends at br_track_length() */
+
+/* the map: polylines for a minimap or a course preview */
+int   br_track_polyline(int strand, float step, float *xz, int max_pts);   /* x, z pairs (world metres), returns the point count */
+void  br_track_bounds(float *minx, float *minz, float *maxx, float *maxz);
+float br_track_start_s(void);                                      /* spine s of the start line (0 on a loop, after the lead-in on a link route) */
+float br_track_finish_s(void);                                     /* spine s of the finish line of a link route, -1 on a loop (the lap line is the start line) */
+int   br_track_kit(float s);                                       /* scenery kit (KIT_* of track_def.h) at s                    */
+int   br_track_overhead(float s, float *clearance);                /* 1 and the clear height over the road if a structure spans s */
+int   br_track_valid(void);                                        /* 1 if the validator found no error in the loaded track */
+void  br_track_dump(void);                                         /* the lap as a table in the log (also BR_TRACKDUMP=1 at load) */
+
+/* end of T8 additions */
 
 #endif /* BR_H */

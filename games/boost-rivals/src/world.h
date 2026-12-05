@@ -8,11 +8,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "track_def.h"
+
 /* ---------------------------------------------------------------- track tables (world_tracks.c, generated) */
 typedef struct { float s, y, m; } WKnot;                    /* elevation knot: s (m), height above the sea (m), slope dy/ds    */
 typedef struct { int flag; float s0, s1; } WFeat;           /* BR_TF_* range                                                   */
 typedef struct { float s0, s1; int left, right; } WSide;    /* BR_SIDE_* override over a range                                  */
-typedef struct {
+typedef struct WTrackDefS {
     const char *id;                                         /* "coast-a" ...                                                   */
     int region, theme, traffic_class;                       /* BR_REGION_*, index into the themes, 0 rural / 1 city             */
     int ncp; const float (*cp)[2];                          /* closed B-spline control polygon, map metres (x east, y north)    */
@@ -22,6 +24,21 @@ typedef struct {
     int side_l, side_r;                                     /* default sides                                                    */
     float start_off;                                        /* s = 0 is this many metres along the polygon (start line)         */
     float snow_y;                                           /* snow above this height (0 = none)                                 */
+    /* ---- track engine v2 (all optional; NULL / 0 = legacy behaviour) */
+    const TCmd *path; int npath;                            /* turtle path of the closed spine instead of cp (start at the origin heading north) */
+    const WProfile *prof; int nprof;                        /* road profiles (index 0 = the default road)                       */
+    const WPSec *ps; int nps;                               /* profile sections along the spine                                 */
+    const WBank *bk; int nbk;
+    const WBranch *br; int nbr;
+    const WJunc *jn; int njn;
+    const WXing *xg; int nxg;
+    const WWorks *wk; int nwk;
+    const WRoute *routes; int nroutes;
+    const WKitSec *kit; int nkit;                           /* scenery kit per section                                            */
+    const WOver *ov; int nov;                               /* overhead structures                                                */
+    const WLeg *legs; int nlegs;                            /* chained route (instead of a spine of its own)                      */
+    float lead_in, run_out;                                 /* LINK routes: metres before the start line / after the finish line (0 = 60 and 120) */
+    float bank_gain, bank_max;                              /* 0 = legacy 2.5 and 0.07 rad                                      */
 } WTrackDef;
 extern const WTrackDef W_TRACKS[];
 extern const int W_NTRACKS;
@@ -105,6 +122,10 @@ int   w_lamp_on(int k);
 float w_pool(float s, float d);                              /* lamp pool 0..1 at a road position                               */
 PG_Color w_shade(float s, float d, float mul);               /* baked vertex colour = base + pools, times mul                    */
 PG_Color w_shade_paint(float s, float d, float mul);
+
+/* scenery segments are built / freed with the track's lazy segment cache (scenery.c) */
+void br_scenery_build_seg(int seg);
+void br_scenery_free_seg(int seg);
 
 /* ---------------------------------------------------------------- track helpers shared with scenery.c (track.c) */
 int  w_track_theme(void);

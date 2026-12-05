@@ -15,10 +15,10 @@ static void place(float s, int side, float o, PG_V3 *p)
 {
     BR_TrackPoint t; br_track_at(s, &t);
     PG_V3 h = hdir(&t);
-    *p = pg_v3_add(pg_v3(t.pos.x, 0, t.pos.z), pg_v3_scale(h, (float)side * (t.wall + 0.35f + o)));
+    *p = pg_v3_add(pg_v3(t.pos.x, 0, t.pos.z), pg_v3_scale(h, (float)side * ((side < 0 ? t.wall_l : t.wall_r) + 0.35f + o)));
     p->y = br_track_ground(s, side, o);
 }
-static float off_d(float s, int side, float o) { BR_TrackPoint t; br_track_at(s, &t); return (float)side * (t.wall + 0.35f + o); }
+static float off_d(float s, int side, float o) { BR_TrackPoint t; br_track_at(s, &t); return (float)side * ((side < 0 ? t.wall_l : t.wall_r) + 0.35f + o); }
 
 static void blk(BR_MB *mbs[SC_N]) { for (int c = 0; c < SC_N; c++) br_mb_block(mbs[c]); }
 
@@ -60,7 +60,7 @@ static void layers(BR_MB *mbs[SC_N], float s0, float s1, int side, const Layer *
 int w_bld_get(int seg, int side, WBld *b)
 {
     uint32_t sd = (uint32_t)seg * 131u + (uint32_t)(side + 2) * 977u + 5u;
-    b->s = ((float)seg + 0.5f) * BR_SEG_LEN;
+    b->s = br_track_seg_s0(seg) + 0.5f * BR_SEG_LEN;
     float r = rnd(sd, 6, 1);
     b->lot = rnd(sd, 1, 1) < 0.09f;
     float q = rnd(sd, 5, 1);
@@ -110,7 +110,7 @@ void w_bld_neon(int seg, int side, PG_V3 *centre, float *w, float *pw, PG_V3 *to
 
 static void city_side(BR_MB *mbs[SC_N], int seg, int side, int lod)
 {
-    float s0 = (float)seg * BR_SEG_LEN, s1 = s0 + BR_SEG_LEN;
+    float s0 = br_track_seg_s0(seg), s1 = s0 + BR_SEG_LEN;
     WBld b; w_bld_get(seg, side, &b);
     BR_TrackPoint t; br_track_at(b.s, &t);
     if (t.flags & (BR_TF_TUNNEL | BR_TF_BRIDGE | BR_TF_UNDERPASS | BR_TF_DAM)) return;
@@ -194,7 +194,7 @@ static void city_side(BR_MB *mbs[SC_N], int seg, int side, int lod)
 /* ---------------------------------------------------------------- non-city sides */
 static void open_side(BR_MB *mbs[SC_N], int seg, int side, int lod)
 {
-    float s0 = (float)seg * BR_SEG_LEN, s1 = s0 + BR_SEG_LEN;
+    float s0 = br_track_seg_s0(seg), s1 = s0 + BR_SEG_LEN;
     BR_TrackPoint t; br_track_at(s0 + 0.5f * BR_SEG_LEN, &t);
     int type = side < 0 ? t.side_l : t.side_r;
     int region = w_track_region();
@@ -262,7 +262,7 @@ static void gantry(BR_MB *mbs[SC_N], float s)
 {
     BR_TrackPoint t; br_track_at(s, &t);
     PG_V3 ax = hdir(&t), az = fdir(&t), f = az;
-    float hw = t.wall + 0.55f;
+    float hw = fmaxf(t.wall_l, t.wall_r) + 0.55f;
     BR_UV pier = wp_uv(WP_PIER), truss = wp_uv(WP_TRUSS), board = wp_uv(WP_GANTRY);
     for (int side = -1; side <= 1; side += 2) {
         PG_V3 c = pg_v3_add(t.pos, pg_v3_scale(ax, (float)side * hw)); c.y = t.pos.y + 4.1f;
@@ -285,17 +285,27 @@ static void gantry(BR_MB *mbs[SC_N], float s)
 }
 
 /* ---------------------------------------------------------------- one segment */
+/* 1 if the road is open (fork gore, junction cross street) on that side anywhere in the segment: no buildings, hedges or trees there */
+static int seg_open(int seg, int side)
+{
+    float s0 = br_track_seg_s0(seg);
+    for (int k = 0; k <= 4; k++) {
+        BR_TrackPoint p; br_track_at(s0 + BR_SEG_LEN * (float)k / 4.0f, &p);
+        if (p.xflags & (side < 0 ? BR_XF_OPEN_L : BR_XF_OPEN_R)) return 1;
+    }
+    return 0;
+}
+
 void w_walls_segment(BR_MB *mbs[SC_N], int seg, int lod)
 {
-    int city = w_track_region() == BR_REGION_CITY;
+    float s0 = br_track_seg_s0(seg), s1 = s0 + BR_SEG_LEN;
     for (int side = -1; side <= 1; side += 2) {
-        BR_TrackPoint t; br_track_at(((float)seg + 0.5f) * BR_SEG_LEN, &t);
+        BR_TrackPoint t; br_track_at(s0 + 0.5f * BR_SEG_LEN, &t);
         int type = side < 0 ? t.side_l : t.side_r;
+        if (seg_open(seg, side)) continue;
         if (type == BR_SIDE_CITY) city_side(mbs, seg, side, lod);
         else open_side(mbs, seg, side, lod);
     }
-    (void)city;
-    float s0 = (float)seg * BR_SEG_LEN, s1 = s0 + BR_SEG_LEN;
     for (int i = 0; i < ngan; i++)
         if (gan_s[i] >= s0 && gan_s[i] < s1) gantry(mbs, gan_s[i]);
 }
