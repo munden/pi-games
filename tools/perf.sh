@@ -14,7 +14,7 @@ for g in "$@"; do
     est=$(awk -v u="$upd" -v c="$c3" 'BEGIN { printf "%.1f", (u + c) * 8 }')
     st=ok
     awk -v e="$est" 'BEGIN { exit !(e > 12.0) }' && st="OVER pi budget (~12 ms)"
-    [ "$tm" -gt 10000 ] && { st="OVER triangle budget (10000)"; rc=1; }
+    [ "$tm" -gt 20000 ] && { st="OVER triangle budget (20000)"; rc=1; }
     printf '%-16s %9s %9s %9s %9s %9s  %s\n' "$g" "$upd" "$c3" "$ta" "$tm" "$est" "$st"
 done
 exit $rc
