@@ -1242,6 +1242,27 @@ unreadable, lit windows and lamps stay the brightest things at night, the haze n
 Nothing in this module was run on the Pi or the touch frame. Frame time, texture sharpness on the real panel and the loading time are
 measured on a dev machine only.
 
+## Iron Basin
+
+Five locations of the Iron Basin region, each in its own `src/loc_<name>.c` with the extra texture painters in `src/world_ltex_iron.c`
+(declared in `src/kit_iron.h`).  Layout ids 15 to 19.  Lengths and lap times are measured on a dev machine; lap times are the autopilot's
+with five rivals and traffic and run longer than the design target.  Triangle peaks include cars and traffic.
+
+| Id | Location | Length | Shape | Routes | Landmark | Sky |
+|---|---|---|---|---|---|---|
+| 15 | Skyline Loop | 7,058 m | figure eight, flyover | full, reverse, "park cut", fork in a tunnel | neon towers | wet neon night |
+| 16 | Stack Interchange | 7,344 m | stacked ramps, three crossings | full, reverse, "short cut", outer ramp fork | the red mast | wet sodium night, rain |
+| 17 | Refinery Mile | 7,017 m | figure eight, pipe bridge over the road | full, reverse, "tank farm", truck bypass fork | the cooling towers | orange dawn, steam |
+| 18 | Airfield Run | 7,512 m | rounded-rectangle airport loop: terminal bend, fire-station hairpin, runway straight, hangar S-bends and a spiral | full, reverse, "apron cut", hangar-row bypass fork | the control tower | pale dawn, mist |
+| 19 | Silo Plains | 8,688 m | long racetrack with a farm dog-leg | full, reverse, "dog-leg cut" | the grain elevator | stormy dusk, light rain |
+
+* **Airfield Run**: the road crosses itself at 67 degrees; a viaduct carrying runway lights passes over a 300 m runway underpass tunnel at the
+  end of the car-park spiral (R 33 m).  Route 1 skips the spiral and the tunnel.
+* **Silo Plains**: a 2.5 km straight, 20 turbines along the avenue, a red truss bridge over a river, a 1 + 1 main street with a signalled
+  junction, and rail overheads (decks with a train) at the level crossings.  Route 1 skips the farm dog-leg.
+* **Limits**: the SDK keeps 8,000 triangles for the whole background; above that the nearest geometry is dropped, so props near crossings are thin.
+  The rail crossings are overhead decks, not at-grade movers; planes and barges are static.  Never run on the Pi.
+
 ## Sunward Coast
 
 Four built locations and a reworked Marina Mile (files `loc_gull_head.c`, `loc_terracotta_hills.c`, `loc_quarry_run.c`, `loc_old_canal_town.c`,
