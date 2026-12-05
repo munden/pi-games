@@ -241,16 +241,20 @@ static int scan(const TStrand *st, float x, float z, int k0, int k1, int step, f
     return bk;
 }
 
-float br_track_nearest(float x, float z, float hint, float *dout)
+/* race_only: only strands a race car can be on (spine, open branches); a cross street or a closed ramp is never returned, and a hint that lies on
+ * one starts a global search of the race strands instead */
+static float nearest_impl(float x, float z, float hint, float *dout, int race_only)
 {
     if (!isfinite(x) || !isfinite(z)) {                      /* never search with NaN: answer the hint (or 0) on the centre line */
         if (dout) *dout = 0.0f;
         return hint < 0 ? 0.0f : trk_norm(hint);
     }
     Hit h; int hk;
+    if (race_only && hint >= 0) { int own0; trk_local(hint, &own0); if (!trk_strand_race_ok(own0)) hint = -1.0f; }
     if (hint < 0) {                                          /* global search: every strand, coarse then local */
         float best = 1e30f; int bs = 0, bk = 0;
         for (int i = 0; i < NST; i++) {
+            if (race_only && !trk_strand_race_ok(i)) continue;
             float d2; int k = scan(&ST[i], x, z, 0, ST[i].n, ST[i].n > 600 ? 4 : 2, &d2);
             if (k >= 0 && d2 < best) { best = d2; bs = i; bk = k; }
         }
@@ -271,7 +275,7 @@ float br_track_nearest(float x, float z, float hint, float *dout)
         /* other strands that overlap this area: windows of samples around the equivalent place */
         Hit bh = h; int bs = own;
         for (int i = 0; i < NST; i++) {
-            if (i == own) continue;
+            if (i == own || (race_only && !trk_strand_race_ok(i))) continue;
             const TStrand *o = &ST[i];
             int k0, k1;
             if (o->kind == TK_MAIN) {
@@ -292,6 +296,9 @@ float br_track_nearest(float x, float z, float hint, float *dout)
     if (dout) *dout = h.d;
     return ST[hk].base + h.s;
 }
+
+float br_track_nearest(float x, float z, float hint, float *dout) { return nearest_impl(x, z, hint, dout, 0); }
+float br_track_nearest_race(float x, float z, float hint, float *dout) { return nearest_impl(x, z, hint, dout, 1); }
 
 /* ---------------------------------------------------------------- visibility */
 void br_track_visible(PG_V3 eye, float yaw, float fov_deg, float dist, BR_Vis *out)

@@ -14,6 +14,7 @@
  *   5780    Narrows Bridge: 580 m suspension bridge, towers every 140 m
  *   6821    Hairpin Descent: two R60 switchbacks down to the terminal */
 #include "loc.h"
+#include "kit_land.h"
 #include "kit_frost.h"
 
 static const TCmd path[] = {
@@ -177,7 +178,7 @@ static const WRule rules[] = {
 static const WLandmark landmarks[] = {
     { KPX_PEAK, 3500.0f, 760.0f, 1.0f, 0.0f, 210.0f, -48.0f, 0 },
     { KPX_PEAK, 2250.0f, -380.0f, 1.0f, 0.0f, 55.0f, -62.0f, 0 },
-    { KP_LIGHTHOUSE, 2250.0f, -380.0f, 2.0f, 0.0f, 34.0f, -56.0f, 0 },
+    { KPL_LIGHTHOUSE, 3650.0f, 75.0f, 1.0f, 0.0f, 110.0f, -56.0f, 1 },
     { KPX_PEAK, 6900.0f, 800.0f, 1.0f, 0.0f, 180.0f, -48.0f, 3 },
 };
 

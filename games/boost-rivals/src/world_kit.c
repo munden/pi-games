@@ -39,11 +39,15 @@ int w_kit_active_at(float s)
     float lo = T_reverse ? L - r1 : lk_r0, hi = T_reverse ? L - lk_r0 : r1;
     return s >= lo - 1.0f && s <= hi + 1.0f;
 }
-/* extension props (region kits, ids from KPX_FROST0 up) are served by a weak hook so a region file is optional */
+/* extension props (region kits, ids above the shared catalogue) are served by the KIT_EXT descriptors the region files register (world_kit.h) */
+extern const KitExt __start_br_kit_ext[] __attribute__((weak));
+extern const KitExt __stop_br_kit_ext[] __attribute__((weak));
 static const KPropDef *kdef(int p)
 {
     if (p > KP_NONE && p < KP_COUNT) return &K_PROPS[p];
-    if (p >= KPX_FROST0 && p < KPX_FROST0 + KPX_SPAN && kitx_frost) return kitx_frost(p);
+    if (p < KP_COUNT || p >= KP_ID_END) return NULL;
+    for (const KitExt *e = __start_br_kit_ext; e && e < __stop_br_kit_ext; e++)
+        if (p >= e->id0 && p < e->id0 + e->span) return e->lookup(p);
     return NULL;
 }
 const char *w_kit_prop_name(int prop) { const KPropDef *d = kdef(prop); return d ? d->name : "none"; }
@@ -53,6 +57,14 @@ static PG_V3 fdir(const BR_TrackPoint *t) { return pg_v3_norm(pg_v3(t->tan.x, 0,
 
 static void kit_audit(void);
 static int is_tree(int p) { return p == KP_PALM || p == KP_PINE || p == KP_BROAD || p == KP_CYPRESS; }
+static int is_small(int p)
+{
+    switch (p) {
+    case KP_PALM: case KP_PINE: case KP_BROAD: case KP_CYPRESS: case KP_BUSH: case KP_ROCK: case KP_HEDGE: case KP_BIN: case KP_BENCH:
+    case KP_PLANTER: case KP_FLAGS: case KP_BOLLARDS: case KP_CONES: case KP_REEDS: case KP_FENCE: return 1;
+    default: return 0;
+    }
+}
 static int is_lamp(int p) { return p == KP_LAMP_COBRA || p == KP_LAMP_DOUBLE || p == KP_LAMP_GLOBE; }
 
 static void add(float s, int prop, int side, float o, float p, int var, unsigned fl, uint32_t seed)
@@ -128,6 +140,9 @@ static void gen_rules(const WLoc *l)
         if (!kdef(r->prop) || r->spacing < 2.5f) continue;
         if (is_lamp(r->prop)) continue;                          /* lamp rules only pick the style: the theme lamp table places them */
         int idx = 0;
+        float rl = trk_route_len(), cl = br_track_length() - rl;                /* a ranged route is closed by a connector: route s rl .. rl + cl */
+        int conn_rule = (r->flags & RF_CONN) != 0;
+        if (conn_rule && (lk_on || rl <= 0.0f || cl < 8.0f)) continue;
         for (float s = r->s0 + r->spacing * 0.5f; s < r->s1; s += r->spacing, idx++) {
             uint32_t h = w_hsh(base + (uint32_t)i * 7919u + (uint32_t)idx * 104729u);
             for (int sd = 0; sd < 2; sd++) {
@@ -147,17 +162,21 @@ static void gen_rules(const WLoc *l)
                 float o = r->setback + (w_hf(hs + 3u) * 2.0f - 1.0f) * r->jit_o;
                 if (o < 0 && r->side != RS_MEDIAN) o = 0;
                 int skip = 0;
-                if (!lk_on && side > 0 && r->side != RS_MEDIAN && !(r->flags & (RF_ROAD | RF_ANYSIDE)))     /* the fork's road lies on the right: keep clear of it (the gore's own props are ANYSIDE) */
-                    for (int b = 0; b < T->nbr; b++)
-                        if (ss > T->br[b].s_from - 24.0f && ss < T->br[b].s_to + 24.0f && o < 46.0f) skip = 1;
                 for (int j = 0; j < T->njn && !lk_on; j++)                    /* keep clear of cross streets */
                     if (fabsf(ss - T->jn[j].s) < 26.0f && o < 36.0f && !(r->flags & RF_ROAD)) skip = 1;
                 if (skip) continue;
                 float rr;
-                if (!map_s(ss, &rr)) continue;
+                if (conn_rule) {
+                    if (ss < 1.0f || ss > cl - 1.0f) continue;
+                    rr = T_reverse ? br_track_length() - (rl + ss) : rl + ss;
+                } else if (!map_s(ss, &rr)) continue;
                 int rside = T_reverse ? -side : side;
                 float ground = 0.0f;
                 unsigned fl = r->flags;
+                if (r->side != RS_MEDIAN && !(fl & RF_ROAD)) {          /* beside a fork: nothing on the branch's asphalt, big things stand beyond it */
+                    float no, fo;
+                    if (trk_fork_band(rr, rside, &no, &fo) && (!is_small(r->prop) ? o < fo + 1.5f : (o + 1.5f > no && o - 1.5f < fo))) o += fo + 1.5f;
+                }
                 if (r->side == RS_MEDIAN) {
                     BR_RoadXS xs; br_track_xs(rr, &xs);
                     if (xs.med_half < 0.5f && !(fl & RF_ROAD)) continue;
@@ -194,6 +213,10 @@ static void gen_auto(const WLoc *l)
                 int sides = br_track_strand_kind(k) == BR_STRAND_CROSS ? 2 : 1;
                 for (int q = 0; q < sides; q++) {
                     int side = q ? -1 : 1;
+                    if (br_track_strand_kind(k) == BR_STRAND_BRANCH) {       /* the outer side of a fork: right when it leaves right, left in the reverse direction */
+                        BR_Branch bb;
+                        for (int bi = 0; br_track_branch(bi, &bb); bi++) if (bb.strand == k) { side = bb.side; break; }
+                    }
                     float g;
                     uint32_t h = w_hsh(base + 77u + (uint32_t)(k * 1009) + (uint32_t)s * 3u + (uint32_t)q);
                     if (w_hf(h) < 0.25f || !site_ok(b0 + s, side, 5.0f, KF_AUTO, tp, &g)) continue;
@@ -283,6 +306,17 @@ static void build_landmarks(const WLoc *l)
         k.p0 = m->p0; k.scale = m->scale > 0.01f ? m->scale : 1.0f; k.lod = 0;
         k.base = w_shade(rr, lat, 1.0f);
         kdef(m->prop)->build(&k);
+        if (getenv("BR_LMLOG")) {                /* dev: where along the approach does this landmark sit in the view (bearing from the heading, range)? */
+            PG_V3 wp = k.o;
+            for (int back = 100; back <= 700; back += 100) {
+                BR_TrackPoint a; br_track_at(T_reverse ? rr + (float)back : rr - (float)back, &a);
+                float dx = wp.x - a.pos.x, dz = wp.z - a.pos.z, hx = T_reverse ? -a.tan.x : a.tan.x, hz = T_reverse ? -a.tan.z : a.tan.z;
+                float ang = (atan2f(dx, dz) - atan2f(hx, hz)) * 57.2958f;
+                while (ang > 180.0f) ang -= 360.0f;
+                while (ang < -180.0f) ang += 360.0f;
+                pg_log("landmark %d (%s) route s %d: from %d m back bearing %+.0f deg (+ = left of the heading), range %d m", i, kdef(m->prop)->name, (int)rr, back, (double)ang, (int)sqrtf(dx * dx + dz * dz));
+            }
+        }
     }
     for (int c = SC_KA0; c <= SC_KD1; c++) {
         if (br_mb_tris(mbs[c]) > 0) { br_mb_block(mbs[c]); lm_mesh[c] = br_mb_finish(mbs[c], pg_v3(0, 0, 0), 0); }
@@ -290,12 +324,42 @@ static void build_landmarks(const WLoc *l)
     }
 }
 
-void w_kit_backdrop(void)
+/* dev: BR_LMSCAN=s0,s1,v0,v1 prints, for anchors every 100 m of s0..s1 and offsets -250..250, the bearing (+ = left of the heading) and range of the
+ * point as seen from viewers every 100 m of v0..v1 (the approach).  Used to place a landmark where the approach looks at it. */
+static void landmark_scan(void)
+{
+    const char *e = getenv("BR_LMSCAN");
+    if (!e || !cur) return;
+    float s0 = 0, s1 = 0, v0 = 0, v1 = 0;
+    if (sscanf(e, "%f,%f,%f,%f", &s0, &s1, &v0, &v1) != 4) return;
+    static const float OFF[] = { -250, -150, -90, -50, 50, 90, 150, 250 };
+    for (float s = s0; s <= s1; s += 100.0f) {
+        BR_TrackPoint t; br_track_at(s, &t);
+        PG_V3 H = hdir(&t);
+        for (int k = 0; k < 8; k++) {
+            float x = t.pos.x + H.x * OFF[k], z = t.pos.z + H.z * OFF[k];
+            char line[600]; int n = snprintf(line, sizeof line, "scan s %d off %+d:", (int)s, (int)OFF[k]);
+            for (float v = v0; v <= v1; v += 100.0f) {
+                BR_TrackPoint a; br_track_at(v, &a);
+                float dx = x - a.pos.x, dz = z - a.pos.z, hx = T_reverse ? -a.tan.x : a.tan.x, hz = T_reverse ? -a.tan.z : a.tan.z;
+                float ang = (atan2f(dx, dz) - atan2f(hx, hz)) * 57.2958f;
+                while (ang > 180.0f) ang -= 360.0f;
+                while (ang < -180.0f) ang += 360.0f;
+                n += snprintf(line + n, sizeof line - (size_t)n, " v%d:%+.0f/%d", (int)v, (double)ang, (int)sqrtf(dx * dx + dz * dz));
+            }
+            pg_log("%s", line);
+        }
+    }
+}
+
+int w_kit_backdrop(void)
 {
     PG_M4 id = pg_m4_identity();
     PG_Color white = pg_rgb(255, 255, 255);
+    int n = 0;
     for (int c = SC_KA0; c <= SC_KD1; c++)
-        if (lm_mesh[c]) pg3d_mesh(lm_mesh[c], lt_tex(c), &id, white, PG3D_BG | PG3D_UNLIT | PG3D_TWOSIDED);
+        if (lm_mesh[c]) { pg3d_mesh(lm_mesh[c], lt_tex(c), &id, white, PG3D_BG | PG3D_UNLIT | PG3D_TWOSIDED); n += lm_mesh[c]->ni / 3; }
+    return n;
 }
 
 /* ---------------------------------------------------------------- load / free */
@@ -332,13 +396,15 @@ static void kit_load(const WLoc *l)
     gen_auto(l);
     qsort(PL, (size_t)NPL, sizeof *PL, cmp_pl);
     build_landmarks(l);
+    landmark_scan();
     if (!lk_on) kit_audit();
-    int counts[KPX_FROST0 + KPX_SPAN];
+    int counts[KP_ID_END];
     memset(counts, 0, sizeof counts);
     for (int i = 0; i < NPL; i++) counts[PL[i].prop]++;
+    if (trk_route_len() > 0.0f && !lk_on) pg_log("kit: route connector at route s %d..%d (RF_CONN rules use 0..%d)", (int)trk_route_len(), (int)br_track_length(), (int)(br_track_length() - trk_route_len()));
     pg_log("kit: %d placements (%d KB), %d rules, %d landmarks", NPL, (int)(sizeof(KPl) * (size_t)NPL / 1024u), l->nrules, l->nlandmarks);
     if (getenv("BR_KITCOST")) {
-        for (int p = 1; p < KPX_FROST0 + KPX_SPAN; p++) {
+        for (int p = 1; p < KP_ID_END; p++) {
             if (!kdef(p)) continue;
             pg_log("kitcost %-12s lod0 %4d  lod1 %4d  lod2 %4d  placed %d", kdef(p)->name, w_kit_cost(p, 0), w_kit_cost(p, 1), w_kit_cost(p, 2), counts[p]);
         }

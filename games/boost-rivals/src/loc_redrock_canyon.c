@@ -183,6 +183,13 @@ static const WRule rules[] = {
     RULE(7890, 8800, KPX_SCRUB, RS_BOTH, 28, 4.5f, 3, 1.0f, 0.1f, 0.9f, 1.4f, -1, 0),
     RULE(7890, 8800, KPX_SAGUARO, RS_BOTH, 60, 7.0f, 5, 1.5f, 0.2f, 0.9f, 1.4f, -1, 0),
     RULE(7890, 8800, KPX_HOODOO, RS_RIGHT, 130, 26.0f, 8, 6.0f, 0.1f, 0.9f, 1.4f, -1, RF_ANYSIDE),
+    /* ---- the slot canyon's connector (RF_CONN): canyon masses, hoodoos, saguaros and scrub */
+    RULE(0, 360, KPX_MASS, RS_BOTH, 40, 3.0f, 0, 0, 0, 34.0f, 50.0f, -1, RF_CONN),
+    RULE(0, 360, KP_CANYONWALL, RS_BOTH, 80, 8.0f, 2, 0, 0.1f, 0, 0, 0, RF_CONN),
+    RULE(0, 360, KPX_HOODOO, RS_BOTH, 120, 24.0f, 8, 6.0f, 0.1f, 0.9f, 1.3f, -1, RF_CONN | RF_ANYSIDE),
+    RULE(0, 360, KPX_SAGUARO, RS_BOTH, 46, 5.0f, 5, 1.5f, 0.2f, 0.9f, 1.3f, -1, RF_CONN),
+    RULE(0, 360, KPX_SCRUB, RS_BOTH, 28, 4.0f, 3, 1.0f, 0.1f, 0.9f, 1.3f, -1, RF_CONN),
+    RULE(0, 360, KP_ROCK, RS_BOTH, 34, 3.0f, 4, 1.0f, 0.2f, 1.0f, 2.0f, 0, RF_CONN),
 };
 
 static const WLandmark landmarks[] = {
@@ -196,7 +203,7 @@ static const WLandmark landmarks[] = {
 const WLoc LOC_redrock_canyon = {
     .id = "redrock-canyon", .name = "Redrock Canyon", .region = BR_REGION_MOUNTAIN, .built = 1,
     .track = {
-        .id = "redrock-canyon", .region = BR_REGION_MOUNTAIN, .theme = 3, .traffic_class = 1,
+        .id = "redrock-canyon", .region = BR_REGION_MOUNTAIN, .theme = 3, .traffic_class = 1, .inland = 1,
         .nkn = (int)(sizeof r_kn / sizeof r_kn[0]), .kn = r_kn, .nft = (int)(sizeof ft / sizeof ft[0]), .ft = ft,
         .nsd = (int)(sizeof sd / sizeof sd[0]), .sd = sd, .side_l = BR_SIDE_HILL, .side_r = BR_SIDE_HILL, .start_off = 0, .snow_y = 0,
         .path = path, .npath = (int)(sizeof path / sizeof path[0]),

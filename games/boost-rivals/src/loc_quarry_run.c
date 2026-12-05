@@ -15,6 +15,7 @@
  *   5509    Spoil Heaps: rubble hills, rocks, a haul truck park
  *   5849    Weighbridge Yard: containers, sheds, the weighbridge gantry, home to the gate */
 #include "loc.h"
+#include "kit_land.h"
 #include "kit_sunward.h"
 
 static const TCmd path[] = {
@@ -64,6 +65,8 @@ static const WProfile prof[] = {
 static const WPSec ps[] = {
     { 0, 0, 0 }, { 654, 1, 70 }, { 1570, 3, 30 }, { 1720, 1, 30 }, { 2218, 2, 50 }, { 3311, 1, 60 }, { 5849, 6, 70 }, { 6600, 0, 60 },
 };
+static const WKnotF fk_offs[] = { { 0.12f, 9.0f }, { 0.5f, 30.0f }, { 0.88f, 9.0f } };
+static const WBranch br[] = { { 3500, 3950, 5, fk_offs, 3, NULL, 0, BR_SIDE_FLAT, BR_SIDE_ROCKCUT, 0, 1, 0 } };
 static const WJunc q_jn[] = { { 1000, 90.0f, 4, 200.0f, 22.0f, 7.0f } };
 static const WOver ov[] = {
     { 47, 50, OV_GANTRY }, { 150, 154, OV_PIPE }, { 330, 334, OV_PIPE }, { 560, 564, OV_PIPE }, { 1300, 1304, OV_PIPE }, { 6420, 6424, OV_GANTRY },
@@ -176,18 +179,19 @@ static const WRule rules[] = {
 };
 
 static const WLandmark landmarks[] = {
-    { KP_CHIMNEY, 330.0f, 150.0f, 5.0f, 0.0f, 0.0f, 0.0f, 0 },
+    { KPL_CEMENTWORKS, 330.0f, 150.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0 },
+    { KPL_EXCAVATOR, 1500.0f, -70.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0 },
 };
 
 const WLoc LOC_quarry_run = {
     .id = "quarry-run", .name = "Quarry Run", .region = BR_REGION_COAST, .built = 1,
     .track = {
-        .id = "quarry-run", .region = BR_REGION_COAST, .theme = 3, .traffic_class = 2,
+        .id = "quarry-run", .region = BR_REGION_COAST, .theme = 3, .traffic_class = 2, .inland = 1,
         .nkn = (int)(sizeof q_kn / sizeof q_kn[0]), .kn = q_kn, .nft = (int)(sizeof ft / sizeof ft[0]), .ft = ft,
         .nsd = (int)(sizeof sd / sizeof sd[0]), .sd = sd, .side_l = BR_SIDE_ROCKCUT, .side_r = BR_SIDE_FLAT, .start_off = 0, .snow_y = 0,
         .path = path, .npath = (int)(sizeof path / sizeof path[0]),
         .prof = prof, .nprof = (int)(sizeof prof / sizeof prof[0]), .ps = ps, .nps = (int)(sizeof ps / sizeof ps[0]),
-        .br = NULL, .nbr = 0, .jn = q_jn, .njn = 1, .xg = NULL, .nxg = 0,
+        .br = br, .nbr = 1, .jn = q_jn, .njn = 1, .xg = NULL, .nxg = 0,
         .routes = NULL, .nroutes = 0, .kit = NULL, .nkit = 0,
         .ov = ov, .nov = (int)(sizeof ov / sizeof ov[0]),
         .bank_gain = 1.0f, .bank_max = 0.04f, .traffic_per_10s = 1.2f, .lap_estimate = 135.0f,
@@ -212,7 +216,7 @@ const WLoc LOC_quarry_run = {
     },
     .paint = sw_paint_quarry,
     .rules = rules, .nrules = (int)(sizeof rules / sizeof rules[0]),
-    .landmarks = landmarks, .nlandmarks = 1,
+    .landmarks = landmarks, .nlandmarks = (int)(sizeof landmarks / sizeof landmarks[0]),
     .link_out = { 5509, 6921 }, .link_in = { 0, 654 },
     .landmark_name = "the cement stack",
 };

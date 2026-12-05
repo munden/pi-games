@@ -1445,3 +1445,31 @@ Weak points and unverified:
 * Frost and Wild is not built: its 36 events are hidden and untested against real roads (only the dev stand-ins and `BR_TOURTEST_ALL`).
 * Medal targets are autopilot-derived (Old Canal Town is loose); they need playtesting with a controller.  Rival difficulty per tour position is a guess.
 * `cpu3d` was only measured on a loaded dev machine (worst 1.67 ms in the loop); the Pi frame time is unverified.  Rumble cancel and text size at arm's length are unverified on hardware.
+## World engine fixes
+
+Fixes to the shared world engine after the 15 locations were reviewed.  Dev switches added: `BR_LMLOG` (landmark visibility log) and
+`BR_LMSCAN=s0,s1,v0,v1` (scan which landmarks show along a stretch).
+
+- **Fork gore.**  The ground between a branch and the spine is now built from both sides, so the gore no longer shows the sea plane.  Forks are back
+  in Gull Head, Terracotta Hills, Quarry Run and Old Canal Town.
+- **Connector roadsides.**  Kit rules reach route connectors (`RF_CONN`) in Marina, Gull, Terracotta, Airfield, Silo, Redrock and Cinder.
+- **Inland ground.**  Inland locations have far ground shelves out to the horizon instead of the sea plane; seaside locations get a skirt down to the sea.
+- **One prop extension mechanism.**  `KIT_EXT(sym, id0, span, fn)` in `world_kit.h` registers a builder in the linker section `br_kit_ext`; `kdef()`
+  walks it.  The weak `kitx_frost` hook is gone (frost is a `KIT_EXT` user now).  New landmark builders live in `world_kit_land.c` (`kit_land.h`):
+  Gull and Fjord lighthouse, Terracotta windmill and bell tower, Quarry cement works and excavator, Old Canal lock and mill, the four-level Stack.
+  The fence is cheaper (two-sided quads and triangles).
+- **Slabs, fixed at the cause.**  Horizon sheets are cut at the hill edge (Fjord, Redrock); Redrock texel density and the Fjord grey block are fixed;
+  Cinder steam puffs are dithered and soft, and the Cinder ground tiles carry sparse ember veins (0.16 instead of 0.5) so slopes no longer streak.
+- **Engine API (br.h, appended).**  `br_track_nearest_race` (spine and open branches only; `br_drive_respawn` uses it), per-query route preference
+  (`br_track_at_pref`, `br_track_norm_pref`, `br_track_route_mask`; `br_track_route_prefer` only edits the default mask), and cars.c draws traffic
+  indicators from `br_traffic_signal` (`BR_CarDraw.signal`).
+- **World culling.**  The SDK keeps 8000 BG triangles and drops what is submitted last, and the world is drawn far to near, so an overfull frame lost
+  the NEAR road first (baseline Skyline peaked at 8,355 triangles).  `br_track_render` now plans the frame: it counts the essentials (ground, road,
+  walls, structures) and the backdrop (`br_scenery_bg_front`), drops the farthest segments only if those alone do not fit, then gives the roadside
+  objects what is left, near segments first, each at its distance's detail level, else one level coarser, else none.  `tris_max` is 5,271 or less
+  on all 15 layouts (baseline up to 8,355).
+
+Known limits: the Old Canal lock, mill and the Quarry excavator are hard to see from the road (city and pit hide them; the lock is partly under water);
+the Stack is dark at night; the bell tower is small.  The Airfield connector and the reverse fork autopilot were not examined by eye.  On the
+15-layout AI batch, Gull Head (1 stuck + 1 wrong way, with forks on) and Old Canal Town (1 stuck, reverse) show a rare fault that the baseline did not;
+the baseline faults in Fjord, Redrock, Rainforest and Cinder are unchanged.  Nothing here was run on the Pi or the touch frame.

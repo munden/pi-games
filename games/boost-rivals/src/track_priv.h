@@ -121,6 +121,7 @@ void  trk_overhead_cell(BR_MB *mb, float s_a, float cell);
 float trk_overhead_clearance(int i);
 float trk_overhead_min(void);
 int   trk_route_prefer(int k);
+int   trk_strand_race_ok(int k);                                   /* spine, or an open right-way branch; never a cross street */
 void  trk_route_prefer_clear(void);
 float trk_route_off(void);
 const WTrackDef *trk_def_of(int index);
@@ -133,5 +134,7 @@ const WTrackDef *trk_compose(const WLeg *legs, int n, float lead, float run);
 const WTrackDef *trk_chain_test(void);
 int  trk_cp_to_path(const WTrackDef *T, float s0, float s1, TCmd *out, int max);   /* legacy control polygon as turtle commands (link routes) */
 int  trk_chain_leg(int l, float *route_s0, float *src_a, float *src_b);   /* where leg l of the last composed route lies */
+
+int trk_fork_band(float s, int side, float *near_o, float *far_o);   /* the branch's band beside the spine (prop kit), 0 when no fork is beside s */
 
 #endif

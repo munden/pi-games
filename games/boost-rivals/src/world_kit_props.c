@@ -418,11 +418,25 @@ static void st_cones(KCtx *c)
 }
 static void st_fence(KCtx *c)
 {
-    float L = c->p0 > 2 ? c->p0 : 8.0f;                              /* two rails on posts: see-through, reads as a fence from any angle */
-    kbox(c, KR_STEEL, KR_STEEL, 0, 0, 0.03f, L * 0.5f, 0.55f, 0.62f, 0, 0, 0.9f, 1 | 4 | 8 | 16);
-    kbox(c, KR_STEEL, KR_STEEL, 0, 0, 0.03f, L * 0.5f, 1.25f, 1.32f, 0, 0, 0.9f, 1 | 4 | 8 | 16);
-    int np = c->lod == 0 ? 5 : (c->lod == 1 ? 3 : 2);
-    for (int i = 0; i < np; i++) kprismv(c, KR_POLE, 0, -L * 0.5f + (float)i * L / (float)(np - 1), 0, 1.4f, 0.07f, 0.07f, 3, 0.9f, 0);
+    /* two rail ribbons and flat triangular posts, all double sided: a fence from any angle for 14 to 26 triangles a piece (the old box and
+     * prism version cost 46 to 57).  Posts every ~8 m; none at all in the far lod, where the rails alone carry the line. */
+    float L = c->p0 > 2 ? c->p0 : 8.0f;
+    PG_V3 hint = pg_v3_sub(kp(c, -1, 0, 0), kp(c, 0, 0, 0));
+    for (int r = 0; r < 2; r++) {
+        float y = r ? 1.18f : 0.62f;
+        kquad(c, KR_STEEL, kp(c, 0, y, -L * 0.5f), kp(c, 0, y, L * 0.5f), kp(c, 0, y + 0.13f, L * 0.5f), kp(c, 0, y + 0.13f, -L * 0.5f), 0.9f, hint, 1);
+    }
+    if (c->lod == 2) return;
+    int np = c->lod == 0 ? (int)(L / 8.0f) + 2 : 2;
+    if (np < 2) np = 2;
+    BR_UV u = KU(KR_POLE);
+    float t0[6] = { u.u0, u.v1, u.u1, u.v1, 0.5f * (u.u0 + u.u1), u.v0 };
+    PG_V3 side = pg_v3_sub(kp(c, 0, 0, 1), kp(c, 0, 0, 0)), lat = pg_v3_sub(kp(c, 1, 0, 0), kp(c, 0, 0, 0));
+    for (int i = 0; i < np; i++) {
+        float z = -L * 0.5f + (float)i * L / (float)(np - 1);
+        br_mb_tri(kmb(c, KR_POLE), kp(c, 0, 0, z - 0.09f), kp(c, 0, 0, z + 0.09f), kp(c, 0, 1.45f, z), t0, kcol(c, 0.9f), &lat, 1);
+    }
+    (void)side;
 }
 static void st_hedge(KCtx *c)
 {

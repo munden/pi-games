@@ -23,6 +23,7 @@ static SegScn *SC;
 static int nseg_built;
 static PG_Mesh *m_sky, *m_stars, *m_floor, *m_ridge[3], *m_cloud;
 static int floor_mat;
+static int g_bg_front;                       /* BG triangles the backdrop phase submitted this frame (sky, floor, ridges, landmarks) */
 static const float RING_R[3] = { 1230.0f, 1150.0f, 1070.0f };
 
 typedef struct { float s; int side, pict; } Sign;
@@ -102,7 +103,7 @@ static PG_Mesh *build_stars(void)
 static PG_Mesh *build_floor(void)
 {
     const WTheme *th = w_theme();
-    int mat = th->backdrop == 0 ? W2_SEA : th->backdrop == 1 ? W2_CITY : W2_VALLEY;
+    int mat = th->backdrop == 0 && !w_track_inland() ? W2_SEA : th->backdrop == 1 ? W2_CITY : W2_VALLEY;      /* an inland location has land, not sea, to the horizon */
     floor_mat = mat;
     BR_UV uv0 = w2_uv(mat);
     BR_MB *mb = br_mb_new();
@@ -706,14 +707,26 @@ static PG_Tex cat_tex(int c)
     }
 }
 
-void br_scenery_segment(int seg, int lod, int against)
+/* BG triangles the roadside objects of a segment cost at a detail level (the culling budget of track.c counts with these) */
+int br_scenery_segment_tris(int seg, int lod, int against)
+{
+    if (!SC || seg < 0 || seg >= nseg_built || !SC[seg].built || lod < 0 || lod > 2) return 0;
+    int n = 0;
+    for (int c = 0; c < SC_N; c++) { const PG_Mesh *mesh = SC[seg].m[c][lod][against ? 0 : 1]; if (mesh) n += mesh->ni / 3; }
+    return n;
+}
+int br_scenery_bg_front(void) { return g_bg_front; }
+void br_scenery_segment(int seg, int lod, int against) { br_scenery_segment_ex(seg, lod, against); }
+/* olod < 0: draw only the glows (the culling dropped this segment's objects); otherwise the objects at detail level olod */
+void br_scenery_segment_ex(int seg, int olod, int against)
 {
     static int skip_obj = -1, skip_lt = -1;
+    int lod = olod < 0 ? 0 : olod;
     if (skip_obj < 0) { skip_obj = env_skip("roadside"); skip_lt = env_skip("glows"); }
     if (!SC || seg < 0 || seg >= nseg_built || !SC[seg].built) return;
     const SegScn *sc = &SC[seg];
     const BR_View *v = br_view();
-    if (!skip_obj) {
+    if (!skip_obj && olod >= 0) {
         PG_M4 m = pg_m4_translate(sc->origin.x, sc->origin.y, sc->origin.z);
         PG_Color white = pg_rgb(255, 255, 255);
         for (int c = 0; c < SC_N; c++) {
@@ -794,11 +807,13 @@ void br_scenery_render(SDL_Renderer *r, int phase)
     }
     if (m_cloud) pg3d_mesh(m_cloud, wk_tex(WK_CLOUD), &mc, pg_rgb(255, 255, 255), fl);
     PG_M4 ms = pg_m4_translate(v->eye.x, BR_SEA_Y, v->eye.z);
-    unsigned ffl = PG3D_BG | (th->backdrop == 0 ? PG3D_UNLIT : 0);
-    pg3d_mesh(m_floor, w2_tex(floor_mat), &ms, th->backdrop == 0 ? mixc(th->base_tint, pg_rgb(255, 255, 255), 0.3f) : pg_rgb(255, 255, 255), ffl);
+    unsigned ffl = PG3D_BG | (th->backdrop == 0 && !w_track_inland() ? PG3D_UNLIT : 0);
+    pg3d_mesh(m_floor, w2_tex(floor_mat), &ms, th->backdrop == 0 && !w_track_inland() ? mixc(th->base_tint, pg_rgb(255, 255, 255), 0.3f) : pg_rgb(255, 255, 255), ffl);
     for (int r = 0; r < 3; r++)
         if (m_ridge[r]) pg3d_mesh(m_ridge[r], wk_tex(ring_tex_id(r)), &ms, pg_rgb(255, 255, 255), PG3D_BG | PG3D_UNLIT | PG3D_NOFOG | PG3D_TWOSIDED);
-    w_kit_backdrop();                                           /* the location's landmarks */
+    g_bg_front = m_sky->ni / 3 + (th->stars && m_stars ? m_stars->ni / 3 : 0) + (m_cloud ? m_cloud->ni / 3 : 0) + m_floor->ni / 3 + (th->orb_size > 0 ? 4 : 0);
+    for (int r = 0; r < 3; r++) if (m_ridge[r]) g_bg_front += m_ridge[r]->ni / 3;
+    g_bg_front += w_kit_backdrop();                             /* the location's landmarks */
 }
 
 void br_scenery_shutdown(void)

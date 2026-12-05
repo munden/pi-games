@@ -96,7 +96,8 @@ enum { RF_DECK = 1,       /* stands on the road deck at the barrier line (bridge
        RF_ANYSIDE = 4,    /* ignore the terrain side type: stand even where the engine has no ground                                       */
        RF_FLIP = 8,       /* face away from the road                                                                                       */
        RF_ROAD = 16,      /* centred on the road (overheads): setback ignored                                                              */
-       RF_WATER = 32 };   /* stands in water (setback is measured from the quay): boats, buoys, piers                                      */
+       RF_WATER = 32,     /* stands in water (setback is measured from the quay): boats, buoys, piers                                      */
+       RF_CONN = 64 };    /* CONNECTOR rule: s0..s1 are metres along the route connector (0 = where the range ends), only on routes that have one */
 
 /* one placement rule: from s0 to s1 (metres on the SPINE of this definition) one instance every `spacing` metres.
  * p0..p1: size parameter (floors, height or scale; see the catalogue).  var: variant / palette (-1 = random per instance) */
@@ -179,7 +180,7 @@ int   w_kit_active(void);
 int   w_kit_active_at(float s);                                    /* kit mode at route s (a link route has the kit on its first leg only) */
 void  w_kit_load_leg(const WLoc *loc, float src_a, float src_b, float route_s0);   /* the kit of the first leg of a link route */
 void  w_kit_segment(BR_MB *mbs[SC_N], int seg, int lod);          /* emit the props of one dense segment                                    */
-void  w_kit_backdrop(void);                                       /* landmarks                                                              */
+int   w_kit_backdrop(void);                                       /* landmarks; returns the BG triangles it submitted                       */
 int   w_kit_lamp(BR_MB *mbs[SC_N], float s, int side, int deck, int lod);   /* the style of the spine's lamps (1 = built)           */
 int   w_kit_lights(int seg, PG_V3 *pos, int max);                 /* glow positions of lamps on branches / cross streets                    */
 const char *w_kit_prop_name(int prop);

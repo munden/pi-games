@@ -118,6 +118,13 @@ static const WRule rules[] = {
     RULE(6154, 6887, KPX_LAVAROCK, RS_BOTH, 34, 5.0f, 5, 1.5f, 0.2f, 0.8f, 1.5f, -1, 0),
     RULE(6154, 6887, KPX_STEAM, RS_LEFT, 70, 7.0f, 8, 2.0f, 0.1f, 1.0f, 1.5f, 0, 0),
     RULE(6154, 6887, KP_FENCE, RS_RIGHT, 30, 1.0f, 0, 0, 0.1f, 14, 14, 0, 0),
+    /* ---- the lava-field skip's connector (RF_CONN): cinder mass, lava rock, steam and delineators */
+    RULE(0, 360, KPX_MASS, RS_LEFT, 40, 3.0f, 0, 0, 0, 26.0f, 40.0f, 1, RF_CONN),
+    RULE(0, 360, KPX_LAVAROCK, RS_BOTH, 30, 5.0f, 5, 1.5f, 0.2f, 0.8f, 1.5f, -1, RF_CONN),
+    RULE(0, 360, KPX_STEAM, RS_LEFT, 80, 7.0f, 8, 2.0f, 0.1f, 1.0f, 1.5f, 0, RF_CONN),
+    RULE(0, 360, KP_SCREE, RS_BOTH, 60, 6.0f, 6, 2.0f, 0.2f, 0, 0, 0, RF_CONN),
+    RULE(0, 360, KPX_DELIN, RS_BOTH, 60, 0.9f, 0, 0, 0.1f, 0, 0, 0, RF_CONN),
+    RULE(0, 360, KP_FENCE, RS_RIGHT, 30, 1.0f, 0, 0, 0.1f, 14, 14, 0, RF_CONN),
 };
 
 static const WLandmark landmarks[] = {
@@ -129,7 +136,7 @@ static const WLandmark landmarks[] = {
 const WLoc LOC_cinder_rim = {
     .id = "cinder-rim", .name = "Cinder Rim", .region = BR_REGION_MOUNTAIN, .built = 1,
     .track = {
-        .id = "cinder-rim", .region = BR_REGION_MOUNTAIN, .theme = 4, .traffic_class = 1,
+        .id = "cinder-rim", .region = BR_REGION_MOUNTAIN, .theme = 4, .traffic_class = 1, .inland = 1,
         .nkn = (int)(sizeof c_kn / sizeof c_kn[0]), .kn = c_kn, .nft = (int)(sizeof ft / sizeof ft[0]), .ft = ft,
         .nsd = (int)(sizeof sd / sizeof sd[0]), .sd = sd, .side_l = BR_SIDE_ROCKCUT, .side_r = BR_SIDE_DROP, .start_off = 0, .snow_y = 0,
         .path = path, .npath = (int)(sizeof path / sizeof path[0]),

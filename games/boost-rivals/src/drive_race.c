@@ -156,7 +156,7 @@ void br_drive_respawn(BR_Car *c, float speed)
 {
     int i = c->index;
     float d;
-    float s = br_track_nearest(c->pos.x, c->pos.z, -1.0f, &d);
+    float s = br_track_nearest_race(c->pos.x, c->pos.z, -1.0f, &d);                 /* a race strand only: never a cross street or a closed ramp */
     {
         float sr = geo_race_s(s);
         if (sr != s) { s = sr; d = 0.0f; }                                       /* it came to rest on a cross street / a closed ramp: back to the road the race uses */

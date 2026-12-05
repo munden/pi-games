@@ -1,6 +1,6 @@
 /* kit_frost.h - the extension kit of region C, "Frost and Wild" (world_kit_frost.c, world_kit_frost2.c) and the painters of its five
- * locations (world_ltex_frost.c).  Prop ids live above the shared catalogue (KPX_FROST0 and up) and are served to world_kit.c through the weak
- * hook kitx_frost(); a build without these files simply has no such props.
+ * locations (world_ltex_frost.c).  Prop ids live above the shared catalogue (KPX_FROST0 and up) and are served to world_kit.c through the KIT_EXT
+ * descriptor of world_kit_frost.c; a build without these files simply has no such props.
  *
  * Volumetric builders: every tree is a stack of cones or lobes (no flat cards), every rock mass is a stepped, ledged wall.  Textures are the
  * shared kit roles repainted by each location's paint hook (world_ltex_frost.c): for the five locations the roles that a wilderness does
@@ -54,8 +54,8 @@ enum {
     KPX_FROST_END
 };
 
-/* the hook (weak in world_kit.c) */
-const KPropDef *kitx_frost(int id) __attribute__((weak));
+/* registered with KIT_EXT in world_kit_frost.c (see world_kit.h) */
+const KPropDef *kitx_frost(int id);
 const KPropDef *kitx_frost2(int id);
 
 /* painters (world_ltex_frost.c): installed as WLoc.paint */
