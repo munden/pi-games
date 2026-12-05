@@ -471,12 +471,15 @@
   };
   G.toggleFullscreen = function () {
     const d = document;
-    if (d.fullscreenElement || d.webkitFullscreenElement) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
-    else {
+    try {
+      if (d.fullscreenElement || d.webkitFullscreenElement) { const pr = (d.exitFullscreen || d.webkitExitFullscreen).call(d); if (pr && pr.catch) pr.catch(() => {}); return; }
+    } catch (e) { return; }
+    {
       const el = d.documentElement;
       const req = el.requestFullscreen || el.webkitRequestFullscreen;
       if (req) {
-        const pr = req.call(el);
+        let pr = null;
+        try { pr = req.call(el); } catch (e) { return; }
         if (pr && pr.then) pr.then(() => { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {}); }).catch(() => {});
       }
     }
