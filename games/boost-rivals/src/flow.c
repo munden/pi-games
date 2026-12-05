@@ -14,6 +14,7 @@
  * BR_AUTO_ONCE=1 (quit when the map is reached again), BR_AUTO_EVENTS=a,b,c (play these events one after the other), BR_CAR / BR_PAINT. */
 #include "flow.h"
 #include "drive_priv.h"
+#include "loc.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -24,7 +25,6 @@ static int lost;                       /* the controller went away */
 static int dev_screen_hold;            /* BR_SCREEN: do not auto-advance */
 static float load_delay;
 static int auto_events[16], auto_n, auto_i, auto_once;
-static int rumble_stop_pad = -1;
 static int title_ready;
 static int boost_unlimited_on;
 static int race_serial;
@@ -105,7 +105,17 @@ void flow_goto(int screen)
 }
 
 /* ---------------------------------------------------------------------------------------------- the world for an event */
-static const float NIGHT[6] = { 0.30f, 1.00f, 1.00f, 0.45f, 0.50f, 0.30f };
+/* how dark the car lights should be: the location's own palette says how late in the day it is (a link route: the mean of its two ends) */
+static float night_of_layout(int layout)
+{
+    int a = -1, b = -1;
+    if (layout >= BR_LINK_FIRST && layout < BR_LINK_FIRST + BR_LINK_N) br_loc_link_ends(layout - BR_LINK_FIRST, &a, &b);
+    else if (layout >= BR_LOC_FIRST && layout < BR_LOC_FIRST + BR_LOC_N) a = layout - BR_LOC_FIRST;
+    float s = 0; int n = 0;
+    if (a >= 0 && w_loc(a) && w_loc(a)->built) { s += w_loc(a)->pal.dusk; n++; }
+    if (b >= 0 && w_loc(b) && w_loc(b)->built) { s += w_loc(b)->pal.dusk; n++; }
+    return n ? s / (float)n : 0.5f;
+}
 
 static int class_of_event(const BR_EventDef *e) { return e->mode == EM_HOTLAP ? BR_CLASS_SUPER : e->cls; }
 
@@ -114,8 +124,8 @@ static void setup_race(void)
 {
     const BR_EventDef *e = br_ev(F.ev);
     BR_Car *p = br_player();
-    int track = e->mode == EM_SERIES ? e->leg_track[F.leg] : e->track;
-    int laps = e->mode == EM_SERIES ? e->leg_laps[F.leg] : e->laps;
+    int track = br_ev_layout(e, F.leg);
+    int laps = br_ev_laps(e, F.leg);
     int cls = class_of_event(e);
     const BR_TrackRules *tr = br_track_rules();
     int model = F.car >= 0 ? br_cardef(F.car)->model : BR_CAR_ROOK;
@@ -130,7 +140,7 @@ static void setup_race(void)
     br_fx_clear();
     br_traffic_clear();
     br_traffic_set_density(br_dev_traffic() >= 0 ? br_dev_traffic() : tr->traffic_per_10s);
-    if (!getenv("BR_NIGHT")) br_cars_set_night(NIGHT[track < 0 ? 0 : track % 6]);
+    if (!getenv("BR_NIGHT")) br_cars_set_night(night_of_layout(track));
     p->model = model; p->paint = paint;
     p->flags &= ~(uint32_t)(BR_CF_WRECKED | BR_CF_GHOST);
     br_car_set_class(p, cls);
@@ -138,8 +148,7 @@ static void setup_race(void)
     int place = e->mode == EM_DUEL ? 1 : e->mode == EM_HOTLAP ? 1 : 4;
     {   /* the rivals' driving: the event's mode, and a difficulty that rises over the events (a function of the event only, so a retry is the same race) */
         static const int AIMODE[EM_COUNT] = { BR_AIMODE_RACE, BR_AIMODE_RAMPAGE, BR_AIMODE_DUEL, BR_AIMODE_HOTLAP, BR_AIMODE_ELIM, BR_AIMODE_SERIES };
-        int nev = br_ev_count();
-        float k = 0.12f + 0.76f * (nev > 1 ? (float)F.ev / (float)(nev - 1) : 0.5f) + (e->mode == EM_SERIES ? 0.02f * (float)F.leg : 0.0f);
+        float k = br_ev_difficulty(F.ev) + (e->mode == EM_SERIES ? 0.02f * (float)F.leg : 0.0f);
         br_ai_set_mode(AIMODE[e->mode < 0 || e->mode >= EM_COUNT ? 0 : e->mode]);
         br_ai_set_difficulty(k > 1.0f ? 1.0f : k);
     }
@@ -159,18 +168,21 @@ static void setup_race(void)
 static void load_event_world(void)
 {
     const BR_EventDef *e = br_ev(F.ev);
-    int track = e->mode == EM_SERIES ? e->leg_track[F.leg] : e->track;
-    {   /* the road shape: layout + route + direction (flow_route.c); the default (route 0, forward) is the plain layout */
-        int r, v;
-        br_flow_event_route(F.ev, &r, &v);
-        if (track != br_track_index() || r != br_track_route_index() || v != br_track_reversed()) br_flow_load_for_event(F.ev, track, e->mode);
+    int track = br_ev_layout(e, F.leg), route = br_ev_route(e, F.leg), rev = br_ev_rev(e, F.leg);
+    {   /* the road: layout + route + direction from the table (flow_route.c loads it safely; BR_ROUTE / BR_REVERSE / BR_TRACKFORCE are the dev overrides) */
+        if (e->mode != EM_SERIES) br_flow_event_route(F.ev, &route, &rev);
+        int want_route = route;
+        if (track >= BR_LINK_FIRST) want_route = 1;                  /* the engine runs a link as its route 1 */
+        if (getenv("BR_TRACKFORCE") || track != br_track_index() || want_route != br_track_route_index() || rev != br_track_reversed()) br_flow_load_road(track, route, rev, e->mode);
     }
     setup_race();
     F.loaded = 1;
-    int reg = br_track_region(track);
-    (void)reg;
-    pg_log("FLOW event %d '%s' mode %s track %s laps %d rivals %d class %s car %s", F.ev + 1, e->name, br_mode_name(e->mode), br_track_id(track), br_race_lap_count(), br_dev_rivals() != 5 ? br_dev_rivals() : e->rivals,
-           br_class_title(class_of_event(e)), F.loaned ? "LOAN" : br_cardef(F.car)->name);
+    {
+        char road[96]; br_tour_describe(e, F.leg, road, sizeof road);
+        pg_log("FLOW event %d '%s' mode %s road [%s] layout %d route %d%s track %s laps %d rivals %d class %s car %s diff %.2f", F.ev + 1, e->name, br_mode_name(e->mode), road, track, route, rev ? " reversed" : "",
+               br_track_id(br_track_index()), br_race_lap_count(), br_dev_rivals() != 5 ? br_dev_rivals() : e->rivals,
+               br_class_title(class_of_event(e)), F.loaned ? "LOAN" : br_cardef(F.car)->name, (double)br_ai_difficulty());
+    }
 }
 
 static int region_music(int track)
@@ -182,7 +194,7 @@ static int region_music(int track)
 static void enter_title_world(void)
 {
     /* attract mode: the coast track, three rivals, light traffic, the autopilot driving */
-    if (br_track_index() != 0) br_track_load(0);
+    if (br_track_index() != BR_LOC_FIRST || br_track_route_index() != 0) br_flow_load_road(BR_LOC_FIRST, 0, 0, EM_RACE);
     BR_Car *p = br_player();
     br_set_timescale(1.0f);
     br_boost_unlimited(p, 0);
@@ -289,11 +301,9 @@ static void count_unlocks(BR_Result *R)
     for (int e = 0; e < br_ev_count(); e++)
         if (br_prog_event_open(e, NULL, 0) && !(s->events_seen[e >> 5] & (1u << (e & 31)))) R->new_events++;
     for (int c = 1; c < 3; c++) if (br_prog_class_open(c) && !(s->classes_seen & (1u << c))) R->new_class = c;
-    for (int g = 0; g < 3; g++) {
-        int open = br_prog_region_open(g), seen = 0;
-        for (int e = 0; e < br_ev_count(); e++) if (br_ev(e)->track / 2 == g && (s->events_seen[e >> 5] & (1u << (e & 31)))) seen = 1;
-        if (open && !seen) R->new_region = g;
-    }
+    R->new_locs = 0;
+    for (int g = 0; g < 3; g++) if (br_prog_region_open(g) && !(s->regions_seen & (1u << g))) R->new_region = g;
+    for (int l = 0; l < BR_LOC_N; l++) if (br_tour_loc_open(l, NULL, 0) && br_loc_built(l) && !(s->locs_seen & (1u << l))) R->new_locs |= 1u << l;
 }
 static void mark_unlocks_seen(void)
 {
@@ -305,6 +315,8 @@ static void mark_unlocks_seen(void)
     }
     for (int e = 0; e < br_ev_count(); e++) if (br_prog_event_open(e, NULL, 0)) s->events_seen[e >> 5] |= 1u << (e & 31);
     for (int c = 0; c < 3; c++) if (br_prog_class_open(c)) s->classes_seen |= 1u << c;
+    for (int g = 0; g < 3; g++) if (br_prog_region_open(g)) s->regions_seen |= 1u << g;
+    for (int l = 0; l < BR_LOC_N; l++) if (br_tour_loc_open(l, NULL, 0)) s->locs_seen |= 1u << l;
 }
 
 static int medal_count(void)
@@ -385,15 +397,15 @@ static void build_result(int kind)
     R->career_points_before = (int)s->career_points; R->career_wrecks_before = (int)s->career_wrecks;
     s->career_points += (uint32_t)R->pts_total; s->career_wrecks += (uint32_t)R->wrecks;
     R->career_points_after = (int)s->career_points; R->career_wrecks_after = (int)s->career_wrecks;
-    if (R->best_lap > 0 && br_track_index() >= 0 && br_track_index() < BR_NTRACKS) {
-        uint32_t ms = (uint32_t)(R->best_lap * 1000.0f);
-        if (s->best_lap_ms[br_track_index()] == 0 || ms < s->best_lap_ms[br_track_index()]) { s->best_lap_ms[br_track_index()] = ms; R->new_record = 1; }
+    {   /* the road's record: best lap of a closed road, best finish of a link route (never a lap time that a crash made absurd) */
+        int lay = br_track_index(), rt = br_track_is_open() ? 0 : br_track_route_index(), rv = br_track_reversed();
+        if (br_track_is_open()) rt = 0;
+        if (br_track_is_open()) { if (kind == 0 && br_race_finish_time(BR_PLAYER) > 0 && br_route_record(lay, rt, rv, br_race_finish_time(BR_PLAYER))) R->new_record = 1; }
+        else if (R->best_lap > 0 && br_route_record(lay, rt, rv, R->best_lap)) R->new_record = 1;
     }
-    if (br_track_is_open() && kind == 0 && br_race_finish_time(BR_PLAYER) > 0 && br_track_index() >= 0 && br_track_index() < 12)
-        if (br_route_record(br_track_index(), br_track_route_index(), br_track_reversed(), br_race_finish_time(BR_PLAYER))) R->new_record = 1;
     if (R->longest_drift > (float)s->best_drift_m) { s->best_drift_m = (uint32_t)R->longest_drift; R->new_record = 1; }
     if (R->longest_oncoming > (float)s->best_oncoming_m) { s->best_oncoming_m = (uint32_t)R->longest_oncoming; R->new_record = 1; }
-    if (e->mode == EM_HOTLAP && kind == 0) { uint32_t ms = (uint32_t)(R->hot_time * 1000.0f); if (s->hot_ms[F.ev] == 0 || ms < s->hot_ms[F.ev]) s->hot_ms[F.ev] = ms; }
+    if ((e->mode == EM_HOTLAP && kind == 0) || (e->mode == EM_RACE && kind == 0)) { float tsec = e->mode == EM_HOTLAP ? R->hot_time : br_race_finish_time(BR_PLAYER); uint32_t ms = (uint32_t)(tsec * 1000.0f); if (ms > 1000 && (s->hot_ms[F.ev] == 0 || ms < s->hot_ms[F.ev])) s->hot_ms[F.ev] = ms; }
     if (medal > s->medal[F.ev]) s->medal[F.ev] = (uint8_t)medal;
     count_unlocks(R);
     /* stay within the leg: the unlock parade belongs to the end of a series, not to its middle legs */
@@ -428,18 +440,24 @@ static void race_over(int kind)
 void br_flow_tick(void)
 {
     BR_Game *g = (BR_Game *)br_game();
-    if (!rumble_stop_pad) rumble_stop_pad = 0;
+    /* the rumble setting (pause menu) governs every rumble the crash module starts: with it off, cancel the pulse as soon as an event that
+     * starts one has fired (crash.c rumbles on a wreck start and end, a wall hit, a boost start and a landing, on the pad the game uses).
+     * This runs before the early returns below so a wreck in the crash camera (another game mode) is covered as well. */
+    if (!br_sd()->rumble) {
+        for (int i = 0; i < br_event_count(); i++) {
+            int k = br_events()[i].kind;
+            if (k == EV_CRASH_START || k == EV_CRASH_END || k == EV_CRASH_IMPACT || k == EV_HIT_WALL || k == EV_BOOST_START || k == EV_LAND) {
+                int pad = g->pad >= 0 ? g->pad : 0;
+                pg_pad_rumble(pad, 0, 0, 1);
+                if (br_nav_pad() >= 0 && br_nav_pad() != pad) pg_pad_rumble(br_nav_pad(), 0, 0, 1);
+                break;
+            }
+        }
+    }
     if (F.screen != SC_RACE || F.paused || lost || g->mode != BR_MODE_DRIVE) return;
     const BR_EventDef *e = br_ev(F.ev);
     BR_Car *p = br_player();
     if (F.phase == RP_FINISH) return;
-    /* the dev wreck-rumble gate: with rumble off, cancel what the crash module just started */
-    if (!br_sd()->rumble) {
-        for (int i = 0; i < br_event_count(); i++) {
-            int k = br_events()[i].kind;
-            if (k == EV_CRASH_START || k == EV_HIT_WALL || k == EV_CRASH_IMPACT || k == EV_LAND || k == EV_HIT_CAR) { if (br_nav_pad() >= 0) pg_pad_rumble(br_nav_pad(), 0, 0, 1); break; }
-        }
-    }
     if (e->mode == EM_HOTLAP && !boost_unlimited_on && br_race_clock() > 4.0f) { br_boost_unlimited(p, 1); boost_unlimited_on = 1; }
     /* the first use of boost ends the hint */
     if ((p->flags & BR_CF_BOOSTING) && !br_sd()->boost_hint_seen) br_sd()->boost_hint_seen = 1;
@@ -538,7 +556,7 @@ static void update_card(void)
         flow_goto(SC_RACE);
         F.phase = RP_INTRO; F.phase_t = 0;
         F.paused = 0;
-        br_music_play(region_music(br_ev(F.ev)->mode == EM_SERIES ? br_ev(F.ev)->leg_track[F.leg] : br_ev(F.ev)->track));
+        br_music_play(region_music(br_ev_layout(br_ev(F.ev), F.leg)));
         set_mode_for_screen();
         pg_log("FLOW race start (serial %d)", race_serial);
         return;
@@ -605,7 +623,7 @@ static void fake_results(int kind, int medal)
     R->pts_wreck = 6050; R->pts_aggr = 610; R->pts_crash = 40; R->pts_skill = 1160; R->pts_total = 7860;
     R->medal = medal; R->prev_medal = 0; R->new_record = 1;
     R->career_points_before = 7600; R->career_points_after = 15460; R->career_wrecks_before = 11; R->career_wrecks_after = 18;
-    R->new_cars = 1u << 2; R->new_events = 3; R->new_class = 1; R->new_region = -1; R->continue_ok = kind != 2;
+    R->new_cars = 1u << 2; R->new_events = 3; R->new_class = 1; R->new_region = 1; R->new_locs = (1u << 5) | (1u << 6); R->new_ms = 1u; R->continue_ok = kind != 2;
     R->eliminated = kind == 2; R->timeup = kind == 1;
     for (int i = 0; i < 8; i++) { R->series_pts[i] = br_series_points(i + 1); R->series_total[i] = 6 + (7 - i) * 2; R->series_rank[i] = i + 1; }
     R->series_final = 1;
@@ -628,6 +646,9 @@ int br_flow_init(void)
 void br_flow_start(void)
 {
     BR_SaveData *s = br_sd();
+    if (getenv("BR_TOURDUMP")) { tour_dump_routes(); pg_quit(); return; }
+    if (getenv("BR_TOURMEASURE")) { tour_measure(); pg_quit(); return; }
+    if (getenv("BR_TOURTEST")) { tour_selftest(); pg_quit(); return; }
     br_music_set_enabled(s->music);
     F.car = s->sel_car < BR_NCARS && br_prog_car_open(s->sel_car) ? s->sel_car : 0;
     F.paint = s->sel_paint[F.car];
@@ -654,12 +675,13 @@ void br_flow_start(void)
     if (!strcmp(scr, "nopad")) { flow_goto(SC_NOPAD); return; }
     if (!strcmp(scr, "title")) { enter_title_world(); br_music_play(BR_TRK_MENU); menu_title_enter(); flow_goto(SC_TITLE); return; }
     if (!strcmp(scr, "map") || !strcmp(scr, "events") || !strcmp(scr, "regions")) {
-        menu_map_enter(); if (ev >= 0) menu_map_select(br_ev(ev)->track / 2, br_ev(ev)->track, ev);
-        menu_map_screen_level(!strcmp(scr, "regions") ? 0 : !strcmp(scr, "map") ? 1 : 2);
+        menu_map_enter(); if (ev >= 0) menu_map_select(br_loc_region(br_ev(ev)->loc), br_ev(ev)->loc, ev);
+        menu_map_screen_level(!strcmp(scr, "events") ? 1 : 0);                  /* map / regions = the world, events = the location of the selected event */
+        if (getenv("BR_MAPSEL")) { int a = 0, b = 0; if (sscanf(getenv("BR_MAPSEL"), "%d,%d", &a, &b) >= 1) menu_map_dev(a, b); }
         flow_goto(SC_MAP); return;
     }
     if (!strcmp(scr, "car")) { menu_car_enter(); flow_goto(SC_CAR); return; }
-    if (!strcmp(scr, "unlock") || !strcmp(scr, "class") || !strcmp(scr, "points") || !strcmp(scr, "medal") || !strcmp(scr, "results") || !strcmp(scr, "end") || !strcmp(scr, "standings") || !strcmp(scr, "fail")) {
+    if (!strcmp(scr, "unlock") || !strcmp(scr, "class") || !strcmp(scr, "points") || !strcmp(scr, "medal") || !strcmp(scr, "results") || !strcmp(scr, "end") || !strcmp(scr, "standings") || !strcmp(scr, "fail") || !strcmp(scr, "misc")) {
         if (ev < 0) F.ev = !strcmp(scr, "standings") ? 3 : 0;
         enter_title_world(); pilot_set(0); sfx_bus(1.0f);
         br_race_setup(5, 2, 4, 80.0f);
