@@ -348,11 +348,11 @@ void kx_scree(KCtx *c)
 void kx_canyonwall(KCtx *c)
 {
     float L = 48.0f, h = sz(c, 34.0f);
-    kwall(c, KR_CANYON, 0, L * 0.5f, 0, -L * 0.5f, -1.0f, h * 0.4f, 24.0f, 14.0f, 1.0f, 0);
+    kwall(c, KR_CANYON, 0, L * 0.5f, 0, -L * 0.5f, -1.0f, h * 0.4f, 12.0f, 8.0f, 1.0f, 0);
     kroof_flat(c, KR_ROCK, 2.5f, 0, 2.5f, L * 0.5f, h * 0.4f, 0.9f);
-    kwall(c, KR_CANYON, 5.0f, L * 0.45f, 5.0f, -L * 0.5f, h * 0.4f, h * 0.75f, 24.0f, 14.0f, 0.9f, 0);
+    kwall(c, KR_CANYON, 5.0f, L * 0.45f, 5.0f, -L * 0.5f, h * 0.4f, h * 0.75f, 12.0f, 8.0f, 0.9f, 0);
     kroof_flat(c, KR_ROCK, 8.0f, 0, 3.0f, L * 0.5f, h * 0.75f, 0.85f);
-    kwall(c, KR_CANYON, 11.0f, L * 0.4f, 11.0f, -L * 0.45f, h * 0.75f, h, 24.0f, 14.0f, 0.8f, 0);
+    kwall(c, KR_CANYON, 11.0f, L * 0.4f, 11.0f, -L * 0.45f, h * 0.75f, h, 12.0f, 8.0f, 0.8f, 0);
     if (c->lod == 0) kwall(c, KR_CANYON, 0, -L * 0.5f, 5.0f, -L * 0.5f, 0, h * 0.4f, 0, 0, 0.7f, 1);
 }
 void kx_snowbank(KCtx *c)

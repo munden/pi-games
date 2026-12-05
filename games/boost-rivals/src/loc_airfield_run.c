@@ -104,6 +104,9 @@ static const WRule rules[] = {
     RULE(441, 2280, KP_WINDSOCK, RS_BOTH, 170, 9.0f, 20, 2.0f, 0.0f, 0, 0, 0, 0),
     RULE(441, 2280, KP_MAST, RS_LEFT, 140, 8.0f, 12, 2.0f, 0.0f, 0, 0, 0, 0),
     RULE(441, 2280, KP_LIGHTTOWER, RS_RIGHT, 130, 5.0f, 4, 0, 0.0f, 22, 26, 0, 0),
+    RULE(441, 2280, KP_HANGAR, RS_LEFT, 120, 62.0f, 10, 3.0f, 0.0f, 0, 0, -1, 0),
+    RULE(441, 2280, KP_LIGHTTOWER, RS_LEFT, 130, 6.0f, 4, 0, 0.0f, 22, 26, 0, 0),
+    RULE(441, 2280, KP_TANK, RS_LEFT, 240, 90.0f, 12, 3.0f, 0.0f, 0, 0, -1, 0),
 
     /* ---- Control tower bend 2280..2546 */
     RULE(2280, 2546, KP_HOTEL, RS_RIGHT, 70, 14.0f, 3, 1.0f, 0.0f, 3, 5, -1, 0),

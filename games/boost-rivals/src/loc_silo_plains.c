@@ -83,6 +83,10 @@ static const WRule rules[] = {
     /* ---- Turbine avenue 500..1950: 20 turbines, one every 72 m, alternating sides */
     RULE(500, 1950, KP_TURBINE, RS_ALT, 72, 28.0f, 0, 0, 0.0f, 40, 50, 0, 0),
     RULE(500, 1950, KP_BUSH, RS_BOTH, 50, 9.0f, 4, 2.0f, 0.3f, 1.0f, 1.3f, 0, 0),
+    RULE(500, 1950, KP_PINE, RS_BOTH, 30, 13.0f, 6, 3.0f, 0.15f, 1.0f, 1.5f, 0, 0),           /* windbreak rows along the avenue */
+    RULE(500, 1950, KP_BARN, RS_RIGHT, 190, 34.0f, 8, 3.0f, 0.0f, 0, 0, -1, 0),
+    RULE(500, 1950, KP_HOUSE, RS_LEFT, 170, 36.0f, 8, 3.0f, 0.0f, 0, 0, -1, 0),
+    RULE(500, 1950, KP_PYLON, RS_LEFT, 260, 30.0f, 10, 3.0f, 0.0f, 0, 0, 0, 0),
 
     /* ---- Level crossing and railway 1950..2500 */
     RULE(1950, 2500, KP_RAILTRACK, RS_RIGHT, 30, 14.0f, 0, 0, 0.0f, 0, 0, 0, 0),
@@ -95,6 +99,8 @@ static const WRule rules[] = {
     RULE(2500, 2900, KP_PYLON, RS_RIGHT, 140, 26.0f, 10, 3.0f, 0.0f, 0, 0, 0, 0),
     RULE(2500, 2900, KP_TURBINE, RS_LEFT, 110, 60.0f, 10, 8.0f, 0.0f, 44, 52, 0, 0),
     RULE(2500, 2900, KP_BROAD, RS_RIGHT, 50, 14.0f, 6, 3.0f, 0.2f, 1.0f, 1.4f, -1, 0),
+    RULE(2500, 2900, KP_PINE, RS_LEFT, 36, 14.0f, 6, 3.0f, 0.15f, 1.0f, 1.5f, 0, 0),
+    RULE(2500, 2900, KP_BARN, RS_LEFT, 150, 40.0f, 8, 3.0f, 0.0f, 0, 0, -1, 0),
 
     /* ---- River bridge 2900..3400: barge below, trusses above */
     RULE(2950, 3350, KP_LIGHTTOWER, RS_BOTH, 130, 1.0f, 4, 0, 0.0f, 20, 24, 0, RF_DECK),
@@ -106,6 +112,8 @@ static const WRule rules[] = {
     RULE(3400, 4650, KP_BARN, RS_RIGHT, 220, 36.0f, 8, 3.0f, 0.0f, 0, 0, -1, 0),
     RULE(3400, 4650, KP_SILO, RS_RIGHT, 100, 30.0f, 6, 2.0f, 0.0f, 0, 0, -1, 0),
     RULE(3400, 4650, KP_BROAD, RS_BOTH, 60, 12.0f, 6, 3.0f, 0.2f, 1.0f, 1.4f, -1, 0),
+    RULE(3400, 4650, KP_PINE, RS_BOTH, 34, 14.0f, 6, 3.0f, 0.15f, 1.0f, 1.5f, 0, 0),
+    RULE(3400, 4650, KP_HOUSE, RS_LEFT, 190, 34.0f, 8, 3.0f, 0.0f, 0, 0, -1, 0),
     RULE(3400, 4650, KP_PYLON, RS_LEFT, 240, 28.0f, 10, 3.0f, 0.0f, 0, 0, 0, 0),
 
     /* ---- Small-town main street 4650..5330 */
@@ -128,6 +136,9 @@ static const WRule rules[] = {
     RULE(6330, 7900, KP_PYLON, RS_RIGHT, 200, 24.0f, 10, 3.0f, 0.0f, 0, 0, 0, 0),
     RULE(6330, 7900, KP_BARN, RS_LEFT, 240, 36.0f, 8, 3.0f, 0.0f, 0, 0, -1, 0),
     RULE(6330, 7900, KP_BROAD, RS_BOTH, 60, 12.0f, 6, 3.0f, 0.2f, 1.0f, 1.4f, -1, 0),
+    RULE(6330, 7900, KP_PINE, RS_BOTH, 36, 14.0f, 6, 3.0f, 0.15f, 1.0f, 1.5f, 0, 0),
+    RULE(6330, 7900, KP_SILO, RS_RIGHT, 150, 40.0f, 8, 3.0f, 0.0f, 0, 0, -1, 0),
+    RULE(6330, 7900, KP_HOUSE, RS_LEFT, 200, 34.0f, 8, 3.0f, 0.0f, 0, 0, -1, 0),
     RULE(7350, 7480, KP_RAILTRACK, RS_BOTH, 30, 14.0f, 0, 0, 0.0f, 0, 0, 0, 0),
     RULE(7400, 7430, KP_TRAIN, RS_MEDIAN, 40, 0, 0, 0, 0.0f, 0, 0, -1, RF_ROAD | RF_INTUNNEL | RF_ANYSIDE),
 
