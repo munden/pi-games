@@ -197,6 +197,15 @@ static void kl_lock(KCtx *c)
         bx(c, KR_BRICK, KR_BRICK, hx, -cl * 0.35f, 4.2f * s, 5.0f * s, 0, 4.4f * s, 5.0f, 3.0f, 0.97f);
         kroof_gable(c, KR_ROOF_TILE, KR_BRICK, hx, -cl * 0.35f, 4.7f * s, 5.5f * s, 4.4f * s, 2.4f * s, 1.0f);
         bx(c, KR_BRICK, KR_CONC, hx + 2.0f * s, -cl * 0.35f + 2.0f * s, 0.6f * s, 0.6f * s, 4.4f * s, 8.0f * s, 3.0f, 3.0f, 0.95f);
+        for (int k = 0; k < 2; k++) {                                                                        /* two lit windows towards the road */
+            float zc = -cl * 0.35f + (k ? 2.6f : -2.6f) * s;
+            lamp(c, KR_GLASS, kp(c, hx - 4.25f * s, 2.3f * s, zc), kp(c, hx - 4.05f * s, 2.3f * s, zc), 0.95f * s, 0.95f * s, 4, 1);
+        }
+        for (int k = 0; k < 4; k++) {                                                                        /* lantern posts along the chamber, bright heads */
+            float zz = -cl + (float)k * cl * 0.66f, xx = x - cw - 3.6f * s;
+            rod(c, KR_STEEL, kp(c, xx, wh - 1.0f, zz), kp(c, xx, wh + 4.6f * s, zz), 0.16f * s, 5);
+            lamp(c, KR_GLASS, kp(c, xx, wh + 4.6f * s, zz), kp(c, xx, wh + 5.6f * s, zz), 0.5f * s, 0.3f * s, 6, 1);
+        }
     }
 }
 
@@ -220,6 +229,12 @@ static void kl_mill(KCtx *c)
         }
     }
     if (c->lod < 2) bx(c, KR_BRICK, KR_ROOF_TILE, x + hx + 4.5f * s, hz * 0.4f, 3.6f * s, 4.5f * s, 0, 4.2f * s, 5.0f, 3.0f, 0.97f);   /* a store */
+    for (int f = 0; f < 3; f++)                                                                              /* lit windows up the road face */
+        for (int k = 0; k < 3; k++) {
+            float zc = (float)(k - 1) * hz * 0.55f, yc = h * (0.2f + 0.26f * (float)f);
+            if (f == 0 && k == 1) continue;
+            lamp(c, KR_GLASS, kp(c, x - hx - 0.1f, yc, zc), kp(c, x - hx + 0.1f, yc, zc), 1.0f * s, 1.0f * s, 4, 1);
+        }
 }
 
 /* ---------------------------------------------------------------- the stack interchange: four crossing decks on piers and loop ramps */
@@ -235,6 +250,13 @@ static void kl_stack(KCtx *c)
             rbox(c, KR_NEON1, KR_CONC, -z * sinf(yw), z * cosf(yw), l, 0.45f, h, h + 1.6f, yw, 32.0f, 1.6f, 2.4f, 1);   /* a lit fascia: the deck edges read at night */
         }
         float ca = cosf(yw), sa = sinf(yw);
+        for (int k = 0; k < 2; k++) {                                                                        /* glowing lamp rails along both deck edges, and a lit sign bar: the stack reads at night */
+            float z = (k ? 1.0f : -1.0f) * (hw - 0.5f), t0 = -0.96f * l, t1 = 0.96f * l;
+            int role = (d + k) & 1 ? KR_NEON1 : KR_NEON2;
+            lamp(c, role, kp(c, -z * sa + t0 * ca, h + 1.1f, z * ca + t0 * sa), kp(c, -z * sa + t1 * ca, h + 1.1f, z * ca + t1 * sa), 0.9f, 0.9f, 4, 1);
+            float tt = (k ? 0.42f : -0.3f) * l, tl = 0.18f * l;
+            lamp(c, KR_NEON3, kp(c, -z * sa + (tt - tl) * ca, h + 6.0f, z * ca + (tt - tl) * sa), kp(c, -z * sa + (tt + tl) * ca, h + 6.0f, z * ca + (tt + tl) * sa), 2.0f, 2.0f, 4, 1);
+        }
         for (int k = 0; k < 2; k++) {                                                                        /* two piers per deck */
             float t = (k ? 0.62f : -0.62f) * l;
             kprismv(c, KR_CONC, t * ca, t * sa, -6.0f, h - 2.4f, 2.0f, 1.7f, 6, 0.9f, 0);

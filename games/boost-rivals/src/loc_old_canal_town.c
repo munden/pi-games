@@ -205,7 +205,7 @@ static const WRule rules[] = {
 };
 
 static const WLandmark landmarks[] = {
-    { KPL_LOCK, 3330.0f, 30.0f, 1.6f, 0.0f, 0.0f, 3.5f, 0 },
+    { KPL_LOCK, 3330.0f, 14.0f, 2.0f, 0.0f, 0.0f, 3.5f, 0 },
     { KPL_MILL, 2600.0f, -45.0f, 2.1f, 0.0f, 0.0f, 0.0f, 0 },
 };
 
