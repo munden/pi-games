@@ -59,7 +59,7 @@ static const WProfile prof[] = {
 static const WPSec ps[] = {
     { 0, 0, 0 }, { 2940, 3, 20 }, { 3360, 0, 20 }, { 4650, 2, 40 }, { 5330, 0, 40 }, { 5560, 1, 40 }, { 6330, 0, 50 },
 };
-static const WJunc sp_jn[] = { { 5000, 90.0f, 4, 200.0f, 22.0f, 7.0f } };
+static const WJunc sp_jn[] = { { 5000, 90.0f, 4, 160.0f, 30.0f, 4.0f } };
 static const WKitSec kit[] = { { 4650, 5330, KIT_TOWN } };
 static const WOver ov[] = {
     { 20, 24, OV_GANTRY }, { 2100, 2126, OV_RAIL }, { 3010, 3290, OV_TRUSS }, { 7400, 7426, OV_RAIL }, { 8100, 8126, OV_RAIL },
@@ -70,8 +70,8 @@ static const WRoute routes[] = { { "dog-leg cut", ROUTE_RANGE_LOOP, 6280, 5600, 
 #define RULE(s0, s1, prop, side, spc, setb, js, jo, skip, p0, p1, var, fl) { s0, s1, prop, side, spc, setb, js, jo, skip, p0, p1, var, fl }
 static const WRule rules[] = {
     RULE(0, 8700, KP_LAMP_DOUBLE, RS_BOTH, 60, 0.9f, 0, 0, 0, 9.0f, 9.0f, 0, 0),
-    RULE(0, 8700, KP_FARMFENCE, RS_BOTH, 14, 6.0f, 0, 0, 0.0f, 12, 12, 0, 0),
-    RULE(0, 8700, KP_FIELD, RS_BOTH, 40, 12.0f, 3, 1.0f, 0.0f, 30, 44, -1, 0),
+    RULE(0, 8700, KP_FARMFENCE, RS_BOTH, 22, 6.0f, 0, 0, 0.0f, 12, 12, 0, 0),
+    RULE(0, 8700, KP_FIELD, RS_BOTH, 60, 12.0f, 3, 1.0f, 0.0f, 30, 44, -1, 0),
 
     /* ---- Grain elevator start 0..500 */
     RULE(10, 500, KP_GRAINELEV, RS_LEFT, 150, 26.0f, 6, 3.0f, 0.0f, 0, 0, -1, 0),
@@ -120,7 +120,7 @@ static const WRule rules[] = {
 
     /* ---- Farm dog-leg 5330..6330: hay bales, barns, fences */
     RULE(5330, 6330, KP_BARN, RS_BOTH, 120, 26.0f, 8, 3.0f, 0.0f, 0, 0, -1, 0),
-    RULE(5330, 6330, KP_ROCK, RS_BOTH, 40, 8.0f, 4, 1.0f, 0.1f, 0.8f, 1.1f, 0, 0),
+    RULE(5330, 6330, KP_ROCK, RS_BOTH, 22, 6.5f, 3, 1.0f, 0.1f, 0.7f, 1.0f, 0, 0),
     RULE(5330, 6330, KP_BUSH, RS_BOTH, 40, 8.0f, 4, 2.0f, 0.3f, 1.0f, 1.3f, 0, 0),
 
     /* ---- Second straight 6330..7900 */
@@ -167,7 +167,7 @@ const WLoc LOC_silo_plains = {
         .tun_key = { 0x80, 0x68, 0x50, 255 }, .tun_up = { 0xC0, 0xA0, 0x78, 255 }, .tun_dn = { 0x78, 0x68, 0x60, 255 }, .tun_fog = { 0x20, 0x18, 0x1C, 255 },
         .base = 0.60f, .base_tint = { 0xFF, 0xD8, 0xB0, 255 }, .lamp_col = { 0xFF, 0xC8, 0x80, 255 }, .lamp_mode = 1, .lamp_sp = 60,
         .stars = 0, .orb_dir = { -0.55f, 0.10f, 0.60f }, .orb_col = { 0xFF, 0xC8, 0x90, 255 }, .orb_glow = { 0xFF, 0x90, 0x58, 255 }, .orb_size = 300,
-        .backdrop = 1, .ridge_tint = { 0x58, 0x44, 0x68, 255 }, .floor_tint = { 255, 255, 255, 255 }, .ridge_h = 70,
+        .backdrop = 2, .ridge_tint = { 0x58, 0x44, 0x68, 255 }, .floor_tint = { 255, 255, 255, 255 }, .ridge_h = 70,
         .wet = 0.45f, .weather = WW_RAIN, .weather_amt = 0.40f,
         .tun_pitch = 9.0f, .tun_amp = 0.5f, .tun_wall = { 210, 190, 170, 255 },
         .haze = { 0x84, 0x60, 0x70, 255 },

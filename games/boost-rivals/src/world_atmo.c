@@ -11,7 +11,7 @@
 #define N_RAIN 150
 #define N_SNOW 110
 #define N_GLINT 56
-#define N_ANIM 6
+#define N_ANIM 24
 
 static float frac(float x) { return x - floorf(x); }
 static float hf(uint32_t i) { return w_hf(i * 2654435761u + 77u); }

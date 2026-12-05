@@ -67,7 +67,7 @@ static const WXing xg[] = { { 6162, 2654 } };
 static const WKitSec kit[] = { { 0, 440, KIT_PORT }, { 5300, 5900, KIT_PORT } };
 static const WOver ov[] = {
     { 20, 24, OV_GANTRY }, { 1200, 1500, OV_PIPE }, { 1700, 1726, OV_RAIL }, { 2120, 2144, OV_PIPE }, { 3000, 3004, OV_GANTRY },
-    { 4600, 4604, OV_GANTRY }, { 5700, 5704, OV_GANTRY }, { 6700, 6740, OV_PIPE }, { 6900, 6904, OV_GANTRY },
+    { 4600, 4604, OV_GANTRY }, { 5700, 5704, OV_GANTRY }, { 6700, 6740, OV_PIPE }, { 560, 580, OV_PIPE }, { 900, 920, OV_PIPE }, { 3330, 3350, OV_PIPE }, { 4560, 4580, OV_PIPE }, { 5260, 5280, OV_PIPE }, { 5840, 5860, OV_PIPE }, { 6900, 6904, OV_GANTRY },
 };
 static const WRoute routes[] = { { "tank farm", ROUTE_RANGE_LOOP, 6352, 2464, 150.0f } };
 
@@ -119,7 +119,7 @@ static const WRule rules[] = {
     RULE(2100, 2700, KP_CONES, RS_RIGHT, 110, 0.7f, 6, 0.2f, 0.3f, 0, 0, 0, 0),
 
     /* ---- Cooling tower plaza 2700..3300 */
-    RULE(2700, 3300, KP_CTOWER, RS_BOTH, 130, 48.0f, 6, 8.0f, 0.0f, 0, 0, -1, 0),
+    RULE(2700, 3300, KP_CTOWER, RS_BOTH, 110, 30.0f, 6, 8.0f, 0.0f, 0, 0, -1, 0),
     RULE(2700, 3300, KP_WATERTOWER, RS_LEFT, 280, 34.0f, 8, 4.0f, 0.0f, 0, 0, 0, 0),
     RULE(2700, 3300, KP_PIPERACK, RS_RIGHT, 140, 10.0f, 4, 0, 0.0f, 30, 30, -1, 0),
     RULE(2700, 3300, KP_BROAD, RS_BOTH, 40, 8.0f, 4, 2.0f, 0.2f, 1.0f, 1.3f, -1, 0),
@@ -178,6 +178,11 @@ static const WLandmark landmarks[] = {
     { KP_CTOWER, 3000.0f, -220.0f, 1.0f, 0.0f, 0, 0, 0 },
     { KP_CTOWER, 3140.0f, -260.0f, 1.0f, 25.0f, 0, 0, 0 },
     { KP_FLARE, 4200.0f, 150.0f, 1.0f, 0.0f, 0, 0, 0 },
+    { KP_CTOWER, 2900.0f, -120.0f, 1.3f, 10.0f, 0, 0, 0 },
+    { KP_CTOWER, 3080.0f, -140.0f, 1.3f, 40.0f, 0, 0, 0 },
+    { KP_CTOWER, 3250.0f, -110.0f, 1.2f, 70.0f, 0, 0, 0 },
+    { KP_FLARE, 1800.0f, -140.0f, 1.2f, 0.0f, 0, 0, 0 },
+    { KP_FLARE, 5500.0f, 130.0f, 1.2f, 0.0f, 0, 0, 0 },
 };
 
 const WLoc LOC_refinery_mile = {
@@ -191,7 +196,7 @@ const WLoc LOC_refinery_mile = {
         .br = br, .nbr = 1, .jn = rf_jn, .njn = 1, .xg = xg, .nxg = 1,
         .routes = routes, .nroutes = 1, .kit = kit, .nkit = (int)(sizeof kit / sizeof kit[0]),
         .ov = ov, .nov = (int)(sizeof ov / sizeof ov[0]),
-        .bank_gain = 1.0f, .bank_max = 0.035f, .traffic_per_10s = 4.0f, .lap_estimate = 125.0f,
+        .bank_gain = 1.0f, .bank_max = 0.035f, .traffic_per_10s = 3.0f, .lap_estimate = 125.0f,
     },
     .theme = {
         .sky_zen = { 0x2A, 0x38, 0x6A, 255 }, .sky_mid = { 0xA4, 0x6C, 0x78, 255 }, .sky_hor = { 0xFF, 0xA8, 0x58, 255 },
@@ -200,7 +205,7 @@ const WLoc LOC_refinery_mile = {
         .tun_key = { 0x80, 0x68, 0x50, 255 }, .tun_up = { 0xD0, 0xA0, 0x70, 255 }, .tun_dn = { 0x80, 0x68, 0x58, 255 }, .tun_fog = { 0x24, 0x1C, 0x18, 255 },
         .base = 0.72f, .base_tint = { 0xFF, 0xE0, 0xC8, 255 }, .lamp_col = { 0xFF, 0xC8, 0x80, 255 }, .lamp_mode = 1, .lamp_sp = 44,
         .stars = 0, .orb_dir = { -0.70f, 0.18f, 0.55f }, .orb_col = { 0xFF, 0xE0, 0xA8, 255 }, .orb_glow = { 0xFF, 0x98, 0x50, 255 }, .orb_size = 340,
-        .backdrop = 1, .ridge_tint = { 0x9A, 0x70, 0x68, 255 }, .floor_tint = { 255, 255, 255, 255 }, .ridge_h = 120,
+        .backdrop = 1, .ridge_tint = { 0x9A, 0x70, 0x68, 255 }, .floor_tint = { 0xFF, 0xC8, 0xA0, 255 }, .ridge_h = 120,
         .wet = 0.15f, .weather = WW_FOG, .weather_amt = 0.35f,
         .tun_pitch = 9.0f, .tun_amp = 0.5f, .tun_wall = { 220, 200, 170, 255 },
         .haze = { 0xC8, 0x98, 0x78, 255 },

@@ -1,44 +1,46 @@
 /* loc_airfield_run.c - AIRFIELD RUN, Iron Basin.  A regional airport at first light: pale mist lying on the apron, a low sun, runway lights in white,
- * green and blue, hangars with big dark doors, a control tower that you see from half the lap, a fuel farm and, at the end, a spiral
- * ramp round a car park that drops under a runway.
+ * green and blue, glazed terminals, airliners parked close enough to tower over the road, hangars with big dark doors, a control tower, a fuel farm and,
+ * at the end, a spiral ramp round a car park that drops under a runway.
  *
- * SHAPE: a loop with one inner twist, 7,500 m (lap about 130 s).  The big outer lobe is a long, fast, nearly straight perimeter road
- * (radius 800 to 1,400 m); the inner twist is the car-park spiral (radius down to 33 m).  The road crosses itself once, at 67 degrees:
- * the runway viaduct (s = 6,447, 13.5 m up, carrying a row of runway lights) passes over the runway underpass tunnel (s = 7,033, 4 m).
- * Route 1 "apron cut" skips the spiral and the tunnel: 7,150 over the line and round to 6,150, closed by a 150 m connector.
+ * SHAPE: a rounded rectangle of 7,513 m (lap about 130 s) with a hairpin and a spiral:
+ *   - the long edge is the runway straight (1,590 m, then the tower bend);
+ *   - the west end has the fire-station hairpin (R 38) and the hangar S-bends;
+ *   - the south edge is the fuel run (1,750 m);
+ *   - the east end is the car-park spiral (R 33 m), which crosses itself once at 67 degrees: the runway viaduct (s = 6,400, 13.5 m up, carrying a
+ *     row of runway lights) passes over the runway underpass tunnel (s = 6,985, 4 m).
+ * Route 1 "apron cut" skips the spiral and the tunnel: 7,102 over the line and round to 6,103, closed by a 150 m connector.
  *
  *   s       set piece
- *   0       terminal forecourt: 3 + 3 approach, a canopy over the road, flags, the glass terminal, a car-park deck, start
- *   330     perimeter fence straight beside the main runway: 2 + 2, runway lights on the left, a plane rolling out beyond the fence
- *   1150    taxiway crossing: a signalled junction, aircraft held on either side, blue taxiway lights
- *   1700    hangar row (s = 1,700 to 2,600): apron road 1 + 1 with huge doors and light spill; fork: the right branch skips the apron
- *   2600    control tower bend: the tower (landmark), terminal two and a long gentle left
- *   3300    main runway straight (3,300 to 4,500): 2 + 2, approach lights, windsocks, a plane at the threshold
- *   4500    fuel farm: round tanks and pipe racks, a petrol depot, a fire-service road bend (5,500 to 6,000)
- *   6150    ramp up to the runway viaduct (6,350 to 6,560), runway lights on the deck
- *   6620    the car-park spiral: R 33 to R 360 left-hander round the deck, falling to the tunnel
- *   6990    runway underpass: a 300 m tunnel, then back to the forecourt */
+ *   0       terminal forecourt: 3 + 3 approach, a canopy and a jet-bridge footbridge over the road, glazed terminal, car-park deck, start
+ *   300     terminal bend (R 90) and the perimeter fence along the runway
+ *   691     runway straight (to 2,280): runway lights on the inside, approach-light gantries over the road, cargo sheds, parked airliners, radar tower
+ *   2280    control tower bend (R 170): the tower (landmark), terminal two on a rise
+ *   2546    taxiway crossing: a signalled junction at 2,800, airliners held on both sides, blue taxiway lights
+ *   3146    fire-station hairpin (R 38) with the station, foam tanks and a gate
+ *   3455    hangar S-bends: huge doors both sides, jets nosing out, light spill; apron road 1 + 1
+ *   4120    fuel run: tanks and pipe racks, fuel trucks, cargo sheds and jets on the far apron; fork 4,400 to 5,000 (the right branch is a service road)
+ *   6042    the car-park spiral: ramp up to the runway viaduct (6,300 to 6,510), round the car park, down under the runway
+ *   6945    runway underpass: a 300 m tunnel, then the run back to the forecourt */
 #include "loc.h"
 #include "kit_iron.h"
 
 static const TCmd path[] = {
-    T_ARC(587.6f, -28.3f), T_ARC(838.1f, -19.8f), T_ARC(1092.3f, -15.2f), T_ARC(1281.6f, -13.0f), T_ARC(1374.0f, -12.1f),
-    T_ARC(1366.2f, -12.2f), T_ARC(1276.3f, -13.0f), T_ARC(1138.6f, -14.6f), T_ARC(997.2f, -16.7f),
-    T_ARC(897.2f, -18.5f), T_ARC(871.2f, -19.1f), T_ARC(927.8f, -17.9f), T_ARC(1048.4f, -15.9f), T_ARC(1193.9f, -13.9f),
-    T_ARC(1318.3f, -12.6f), T_ARC(1380.2f, -12.0f), T_ARC(1351.1f, -12.3f), T_ARC(1220.1f, -13.6f), T_ARC(1000.5f, -16.6f),
-    T_ARC(737.5f, -22.5f), T_ARC(513.0f, -32.4f), T_ARC(400.4f, -41.5f), T_STRAIGHT(5.7f), T_ARC(325.4f, -37.0f),
-    T_ARC(183.1f, -25.0f), T_ARC(82.6f, -27.8f), T_ARC(41.4f, -27.7f), T_ARC(33.0f, -52.1f), T_ARC(59.8f, -28.7f),
-    T_ARC(127.2f, -22.5f), T_ARC(240.5f, -23.8f), T_ARC(361.6f, -45.9f), T_ARC(432.8f, -35.7f),
+    T_STRAIGHT(300.0f), T_ARC(90.0f, -90.0f), T_STRAIGHT(250.0f), T_STRAIGHT(1588.3f), T_ARC(170.0f, -90.0f), T_STRAIGHT(600.0f),
+    T_ARC(38.0f, -180.0f), T_STRAIGHT(70.0f), T_ARC(38.0f, 180.0f), T_STRAIGHT(60.0f), T_ARC(280.0f, 32.0f), T_ARC(280.0f, -32.0f),
+    T_STRAIGHT(87.4f), T_ARC(130.0f, -90.0f), T_STRAIGHT(1750.0f), T_ARC(110.0f, -90.0f), T_ARC(400.0f, -41.5f),
+    T_ARC(325.0f, -37.0f), T_ARC(183.0f, -25.0f), T_ARC(83.0f, -27.8f), T_ARC(41.0f, -27.7f), T_ARC(33.0f, -52.1f),
+    T_ARC(60.0f, -28.7f), T_ARC(127.0f, -22.5f), T_ARC(240.0f, -23.8f), T_ARC(362.0f, -45.9f), T_ARC(433.0f, -28.0f),
+    T_STRAIGHT(120.0f),
     T_END
 };
 
 static const WKnot kn[] = {
-    { 0, 5.0f, 0 }, { 1700, 5.0f, 0 }, { 2300, 9.0f, 0 }, { 3000, 9.0f, 0 }, { 3700, 5.0f, 0 }, { 6000, 5.0f, 0 },
-    { 6350, 13.5f, 0 }, { 6560, 13.5f, 0 }, { 6960, 4.0f, 0 }, { 7240, 4.0f, 0 }, { 7400, 5.0f, 0 }, { 7511, 5.0f, 0 },
+    { 0, 5.0f, 0 }, { 2150, 5.0f, 0 }, { 2420, 9.0f, 0 }, { 2900, 9.0f, 0 }, { 3150, 5.0f, 0 }, { 6000, 5.0f, 0 },
+    { 6300, 13.5f, 0 }, { 6510, 13.5f, 0 }, { 6910, 4.0f, 0 }, { 7245, 4.0f, 0 }, { 7400, 5.0f, 0 }, { 7512, 5.0f, 0 },
 };
 static const WFeat ft[] = {
-    { BR_TF_BRIDGE, 6350, 6560 }, { BR_TF_VIADUCT, 6350, 6560 },
-    { BR_TF_TUNNEL, 6990, 7290 },
+    { BR_TF_BRIDGE, 6300, 6510 }, { BR_TF_VIADUCT, 6300, 6510 },
+    { BR_TF_TUNNEL, 6945, 7245 },
 };
 static const WProfile prof[] = {
     /* 0 terminal approach: 3 + 3 with a kerbed verge */
@@ -51,117 +53,126 @@ static const WProfile prof[] = {
     { 2, 2, 3.6f, 0, MED_DOUBLE, EDGE_JERSEY, EDGE_JERSEY, 0, 0, 0, 0, 0 },
     /* 4 runway underpass */
     { 2, 2, 3.6f, 0, MED_DOUBLE, EDGE_WALL, EDGE_WALL, 0, 0, 0, 0, 0 },
-    /* 5 apron bypass (one way, two lanes) */
+    /* 5 service road bypass (one way, two lanes) */
     { 0, 2, 3.5f, 0, MED_NONE, EDGE_JERSEY, EDGE_JERSEY, 0, 0, 0, 0, PF_NOARROWS },
     /* 6 the taxiway street */
     { 1, 1, 3.3f, 0, MED_DOUBLE, EDGE_KERB, EDGE_KERB, 2.0f, 2.0f, 0, 0, PF_NOARROWS },
-    /* 7 fuel farm road */
-    { 2, 2, 3.5f, 0, MED_DOUBLE, EDGE_KERB, EDGE_KERB, 2.5f, 2.5f, 0, 0, 0 },
+    /* 7 fuel run: 2 + 2 with a kerbed median (fork zone) */
+    { 2, 2, 3.5f, 1.5f, MED_KERB, EDGE_KERB, EDGE_KERB, 2.5f, 2.5f, 0, 0, 0 },
     /* 8 the car-park spiral: 1 + 1 */
     { 1, 1, 4.0f, 0, MED_DOUBLE, EDGE_KERB, EDGE_KERB, 2.0f, 2.0f, 0, 0, PF_NOARROWS },
 };
 static const WPSec ps[] = {
-    { 0, 0, 0 }, { 330, 1, 80 }, { 1180, 1, 0 }, { 1700, 2, 50 }, { 2600, 1, 60 }, { 3300, 1, 0 }, { 4500, 7, 60 }, { 6000, 1, 60 },
-    { 6340, 3, 20 }, { 6570, 8, 40 }, { 6990, 4, 20 }, { 7300, 1, 50 }, { 7420, 0, 60 },
+    { 0, 0, 0 }, { 330, 1, 80 }, { 3060, 2, 40 }, { 3930, 1, 60 }, { 4120, 7, 60 }, { 5900, 1, 60 },
+    { 6290, 3, 20 }, { 6520, 8, 40 }, { 6930, 4, 20 }, { 7260, 1, 50 }, { 7380, 0, 60 },
 };
 static const WKnotF fk_offs[] = { { 0.12f, 10.0f }, { 0.5f, 38.0f }, { 0.88f, 10.0f } };
-static const WBranch br[] = { { 1700, 2600, 5, fk_offs, 3, NULL, 0, BR_SIDE_CITY, BR_SIDE_CITY, 0, 1, 0 } };
-static const WJunc af_jn[] = { { 1420, 90.0f, 6, 200.0f, 22.0f, 7.0f } };
-static const WXing xg[] = { { 6447, 7033 } };
-static const WKitSec kit[] = { { 0, 330, KIT_BOULEVARD }, { 4500, 6000, KIT_PORT } };
+static const WBranch br[] = { { 4400, 5000, 5, fk_offs, 3, NULL, 0, BR_SIDE_CITY, BR_SIDE_CITY, 0, 1, 0 } };
+static const WJunc af_jn[] = { { 2800, 90.0f, 6, 200.0f, 22.0f, 7.0f } };
+static const WXing xg[] = { { 6400, 6985 } };
+static const WKitSec kit[] = { { 0, 330, KIT_BOULEVARD } };
 static const WOver ov[] = {
-    { 40, 90, OV_CANOPY }, { 20, 24, OV_GANTRY }, { 600, 604, OV_GANTRY }, { 2640, 2644, OV_GANTRY }, { 3400, 3404, OV_GANTRY },
-    { 4500, 4504, OV_GANTRY }, { 5400, 5404, OV_GANTRY }, { 7340, 7344, OV_GANTRY },
+    { 40, 110, OV_CANOPY }, { 180, 184, OV_FOOTBRIDGE }, { 20, 24, OV_GANTRY }, { 800, 804, OV_GANTRY }, { 1050, 1054, OV_GANTRY },
+    { 1300, 1304, OV_GANTRY }, { 1550, 1554, OV_GANTRY }, { 1800, 1804, OV_GANTRY }, { 2050, 2054, OV_GANTRY },
+    { 3500, 3504, OV_GANTRY }, { 4200, 4204, OV_GANTRY }, { 5300, 5304, OV_GANTRY }, { 7440, 7444, OV_GANTRY },
 };
-static const WRoute routes[] = { { "apron cut", ROUTE_RANGE_LOOP, 7150, 6150, 150.0f } };
+static const WRoute routes[] = { { "apron cut", ROUTE_RANGE_LOOP, 7102, 6103, 150.0f } };
 
 #define RULE(s0, s1, prop, side, spc, setb, js, jo, skip, p0, p1, var, fl) { s0, s1, prop, side, spc, setb, js, jo, skip, p0, p1, var, fl }
 static const WRule rules[] = {
-    RULE(0, 7511, KP_LAMP_DOUBLE, RS_BOTH, 42, 0.9f, 0, 0, 0, 9.0f, 9.0f, 0, 0),
+    RULE(0, 7512, KP_LAMP_DOUBLE, RS_BOTH, 42, 0.9f, 0, 0, 0, 9.0f, 9.0f, 0, 0),
 
-    /* ---- Terminal forecourt 0..330 */
-    RULE(10, 330, KP_HOTEL, RS_LEFT, 64, 18.0f, 3, 1.0f, 0.0f, 5, 7, -1, 0),
-    RULE(10, 330, KP_PARKDECK, RS_RIGHT, 90, 26.0f, 3, 1.0f, 0.0f, 0, 0, -1, 0),
-    RULE(10, 330, KP_FLAGS, RS_BOTH, 30, 4.2f, 0, 0, 0.0f, 0, 0, 0, 0),
-    RULE(10, 330, KP_PLANTER, RS_BOTH, 26, 3.0f, 2, 0.2f, 0.2f, 0, 0, 0, 0),
-    RULE(10, 330, KP_BUSSTOP, RS_LEFT, 80, 5.0f, 4, 0, 0.2f, 0, 0, 0, 0),
-    RULE(10, 330, KP_KIOSK, RS_RIGHT, 100, 7.0f, 4, 0, 0.3f, 0, 0, 0, 0),
-    RULE(10, 330, KP_BUSH, RS_BOTH, 24, 6.0f, 3, 1.0f, 0.3f, 1.0f, 1.2f, 0, 0),
+    /* ---- Terminal forecourt and bend 0..441: glazed terminal right, car-park deck left, airliners at the gates */
+    RULE(10, 441, KP_HOTEL, RS_RIGHT, 58, 13.0f, 2, 0.5f, 0.0f, 4, 6, -1, 0),
+    RULE(10, 441, KP_PARKDECK, RS_LEFT, 90, 22.0f, 3, 1.0f, 0.0f, 0, 0, -1, 0),
+    RULE(10, 441, KP_FLAGS, RS_BOTH, 30, 4.2f, 0, 0, 0.0f, 0, 0, 0, 0),
+    RULE(10, 441, KP_PLANTER, RS_BOTH, 26, 3.0f, 2, 0.2f, 0.2f, 0, 0, 0, 0),
+    RULE(10, 441, KP_BUSSTOP, RS_RIGHT, 80, 5.0f, 4, 0, 0.2f, 0, 0, 0, 0),
+    RULE(10, 441, KP_KIOSK, RS_LEFT, 100, 7.0f, 4, 0, 0.3f, 0, 0, 0, 0),
+    RULE(10, 441, KP_AIRCRAFT, RS_RIGHT, 150, 40.0f, 4, 2.0f, 0.0f, 1.7f, 1.7f, -1, 0),
+    RULE(10, 441, KP_BUSH, RS_LEFT, 24, 6.0f, 3, 1.0f, 0.3f, 1.0f, 1.2f, 0, 0),
 
-    /* ---- Perimeter fence straight 330..1150: runway lights and a plane beyond the fence */
-    RULE(330, 1150, KP_FENCE, RS_BOTH, 32, 3.5f, 0, 0, 0.0f, 32, 32, 0, 0),
-    RULE(330, 1150, KP_RUNWAYLIGHTS, RS_LEFT, 36, 12.0f, 0, 0, 0.0f, 0, 0, -1, 0),
-    RULE(330, 1150, KP_AIRCRAFT, RS_LEFT, 120, 30.0f, 8, 4.0f, 0.0f, 0, 0, -1, 0),
-    RULE(330, 1150, KP_HANGAR, RS_RIGHT, 56, 15.0f, 4, 2.0f, 0.0f, 0, 0, -1, 0),
-    RULE(330, 1150, KP_WINDSOCK, RS_BOTH, 140, 9.0f, 20, 2.0f, 0.0f, 0, 0, 0, 0),
-    RULE(330, 1150, KP_LIGHTTOWER, RS_RIGHT, 130, 5.0f, 4, 0, 0.0f, 22, 26, 0, 0),
-    RULE(330, 1150, KP_BUSH, RS_RIGHT, 36, 8.0f, 4, 2.0f, 0.2f, 1.0f, 1.3f, 0, 0),
+    /* ---- Runway straight 441..2280: runway on the left, cargo sheds and airliners on the right */
+    RULE(441, 2280, KP_FENCE, RS_BOTH, 32, 3.5f, 0, 0, 0.0f, 32, 32, 0, 0),
+    RULE(441, 2280, KP_RUNWAYLIGHTS, RS_LEFT, 36, 11.0f, 0, 0, 0.0f, 0, 0, -1, 0),
+    RULE(441, 2280, KP_AIRCRAFT, RS_LEFT, 300, 26.0f, 8, 4.0f, 0.0f, 1.5f, 1.5f, -1, 0),
+    RULE(441, 2280, KP_WAREHOUSE, RS_RIGHT, 64, 12.0f, 3, 1.0f, 0.0f, 8, 12, -1, 0),
+    RULE(441, 2280, KP_AIRCRAFT, RS_RIGHT, 210, 36.0f, 8, 3.0f, 0.2f, 1.6f, 1.6f, -1, 0),
+    RULE(441, 2280, KP_REEFERS, RS_RIGHT, 70, 24.0f, 4, 2.0f, 0.2f, 0, 0, -1, 0),
+    RULE(441, 2280, KP_HANGAR, RS_RIGHT, 110, 30.0f, 4, 2.0f, 0.2f, 0, 0, -1, 0),
+    RULE(441, 2280, KP_WATERTOWER, RS_RIGHT, 480, 28.0f, 20, 2.0f, 0.0f, 0, 0, 0, 0),
+    RULE(441, 2280, KP_WINDSOCK, RS_BOTH, 170, 9.0f, 20, 2.0f, 0.0f, 0, 0, 0, 0),
+    RULE(441, 2280, KP_MAST, RS_LEFT, 140, 8.0f, 12, 2.0f, 0.0f, 0, 0, 0, 0),
+    RULE(441, 2280, KP_LIGHTTOWER, RS_RIGHT, 130, 5.0f, 4, 0, 0.0f, 22, 26, 0, 0),
 
-    /* ---- Taxiway crossing 1150..1700 */
-    RULE(1150, 1700, KP_FENCE, RS_BOTH, 32, 3.5f, 0, 0, 0.0f, 32, 32, 0, 0),
-    RULE(1150, 1700, KP_AIRCRAFT, RS_BOTH, 120, 24.0f, 8, 3.0f, 0.0f, 0, 0, -1, 0),
-    RULE(1150, 1700, KP_RUNWAYLIGHTS, RS_BOTH, 36, 12.0f, 0, 0, 0.0f, 0, 0, -1, 0),
-    RULE(1150, 1700, KP_LIGHTTOWER, RS_BOTH, 110, 6.0f, 4, 0, 0.0f, 22, 26, 0, 0),
-    RULE(1150, 1700, KP_CONES, RS_BOTH, 90, 0.7f, 4, 0.2f, 0.3f, 0, 0, 0, 0),
-    RULE(1150, 1700, KP_WINDSOCK, RS_LEFT, 300, 10.0f, 20, 2.0f, 0.0f, 0, 0, 0, 0),
+    /* ---- Control tower bend 2280..2546 */
+    RULE(2280, 2546, KP_HOTEL, RS_RIGHT, 70, 14.0f, 3, 1.0f, 0.0f, 3, 5, -1, 0),
+    RULE(2280, 2546, KP_AIRCRAFT, RS_LEFT, 120, 22.0f, 6, 3.0f, 0.0f, 1.5f, 1.5f, -1, 0),
+    RULE(2280, 2546, KP_RUNWAYLIGHTS, RS_LEFT, 36, 10.0f, 0, 0, 0.0f, 0, 0, -1, 0),
+    RULE(2280, 2546, KP_FENCE, RS_BOTH, 32, 3.5f, 0, 0, 0.0f, 32, 32, 0, 0),
+    RULE(2280, 2546, KP_LIGHTTOWER, RS_BOTH, 110, 6.0f, 4, 0, 0.0f, 24, 28, 0, 0),
 
-    /* ---- Hangar row 1700..2600: doors on the left, parked jets beyond the bypass on the right */
-    RULE(1700, 2600, KP_HANGAR, RS_LEFT, 40, 13.0f, 2, 1.0f, 0.0f, 0, 0, -1, 0),
-    RULE(1700, 2600, KP_AIRCRAFT, RS_RIGHT, 80, 56.0f, 6, 3.0f, 0.0f, 0, 0, -1, 0),
-    RULE(1700, 2600, KP_LIGHTTOWER, RS_BOTH, 90, 6.0f, 4, 0, 0.0f, 24, 28, 0, 0),
-    RULE(1700, 2600, KP_CONES, RS_LEFT, 70, 0.7f, 4, 0.2f, 0.3f, 0, 0, 0, 0),
-    RULE(1700, 2600, KP_FENCE, RS_BOTH, 32, 3.0f, 0, 0, 0.0f, 32, 32, 0, 0),
-    RULE(1700, 2600, KP_BUSH, RS_LEFT, 30, 6.0f, 3, 1.0f, 0.5f, 1.0f, 1.2f, 0, 0),
+    /* ---- Taxiway crossing 2546..3146: airliners held on both sides, taxi lights */
+    RULE(2546, 3146, KP_AIRCRAFT, RS_BOTH, 110, 10.0f, 6, 3.0f, 0.1f, 1.8f, 1.8f, -1, 0),
+    RULE(2546, 3146, KP_RUNWAYLIGHTS, RS_BOTH, 36, 7.0f, 0, 0, 0.0f, 0, 0, -1, 0),
+    RULE(2546, 3146, KP_FENCE, RS_BOTH, 32, 3.5f, 0, 0, 0.0f, 32, 32, 0, 0),
+    RULE(2546, 3146, KP_HANGAR, RS_RIGHT, 80, 46.0f, 4, 2.0f, 0.0f, 0, 0, -1, 0),
+    RULE(2546, 3146, KP_LIGHTTOWER, RS_BOTH, 110, 6.0f, 4, 0, 0.0f, 22, 26, 0, 0),
+    RULE(2546, 3146, KP_CONES, RS_BOTH, 90, 0.7f, 4, 0.2f, 0.3f, 0, 0, 0, 0),
+    RULE(2546, 3146, KP_WINDSOCK, RS_LEFT, 300, 10.0f, 20, 2.0f, 0.0f, 0, 0, 0, 0),
 
-    /* ---- Control tower bend 2600..3300 */
-    RULE(2600, 3300, KP_HOTEL, RS_LEFT, 80, 30.0f, 3, 2.0f, 0.0f, 4, 6, -1, 0),
-    RULE(2600, 3300, KP_PARKDECK, RS_LEFT, 150, 42.0f, 4, 2.0f, 0.0f, 0, 0, -1, 0),
-    RULE(2600, 3300, KP_AIRCRAFT, RS_RIGHT, 100, 30.0f, 6, 3.0f, 0.0f, 0, 0, -1, 0),
-    RULE(2600, 3300, KP_RUNWAYLIGHTS, RS_RIGHT, 36, 12.0f, 0, 0, 0.0f, 0, 0, -1, 0),
-    RULE(2600, 3300, KP_FENCE, RS_BOTH, 32, 3.5f, 0, 0, 0.0f, 32, 32, 0, 0),
-    RULE(2600, 3300, KP_BROAD, RS_LEFT, 34, 9.0f, 4, 2.0f, 0.2f, 1.0f, 1.3f, -1, 0),
-    RULE(2600, 3300, KP_LIGHTTOWER, RS_BOTH, 110, 6.0f, 4, 0, 0.0f, 24, 28, 0, 0),
+    /* ---- Fire-station hairpin 3146..3455 */
+    RULE(3146, 3455, KP_WAREHOUSE, RS_BOTH, 58, 10.0f, 2, 1.0f, 0.0f, 5, 7, -1, 0),
+    RULE(3146, 3455, KP_TANK, RS_BOTH, 74, 22.0f, 3, 2.0f, 0.0f, 0, 0, -1, 0),
+    RULE(3146, 3455, KP_CONES, RS_BOTH, 40, 0.7f, 3, 0.2f, 0.2f, 0, 0, 0, 0),
+    RULE(3146, 3455, KP_BOLLARDS, RS_BOTH, 30, 2.2f, 0, 0, 0.2f, 0, 0, 0, 0),
+    RULE(3146, 3455, KP_FLAGS, RS_BOTH, 90, 4.2f, 0, 0, 0.0f, 0, 0, 0, 0),
+    RULE(3146, 3455, KP_LIGHTTOWER, RS_BOTH, 90, 5.0f, 4, 0, 0.0f, 22, 26, 0, 0),
 
-    /* ---- Main runway straight 3300..4500 */
-    RULE(3300, 4500, KP_RUNWAYLIGHTS, RS_BOTH, 36, 12.0f, 0, 0, 0.0f, 0, 0, -1, 0),
-    RULE(3300, 4500, KP_FENCE, RS_BOTH, 32, 3.5f, 0, 0, 0.0f, 32, 32, 0, 0),
-    RULE(3300, 4500, KP_AIRCRAFT, RS_LEFT, 170, 32.0f, 10, 4.0f, 0.0f, 0, 0, -1, 0),
-    RULE(3300, 4500, KP_WINDSOCK, RS_BOTH, 200, 10.0f, 20, 2.0f, 0.0f, 0, 0, 0, 0),
-    RULE(3300, 4500, KP_MAST, RS_BOTH, 120, 8.0f, 12, 2.0f, 0.0f, 0, 0, 0, 0),
-    RULE(3300, 4500, KP_HANGAR, RS_RIGHT, 60, 16.0f, 4, 2.0f, 0.0f, 0, 0, -1, 0),
-    RULE(3300, 4500, KP_BUSH, RS_RIGHT, 40, 10.0f, 4, 2.0f, 0.2f, 1.0f, 1.3f, 0, 0),
+    /* ---- Hangar S-bends 3455..3930: doors both sides, jets nosing out */
+    RULE(3455, 3930, KP_HANGAR, RS_BOTH, 36, 11.0f, 2, 1.0f, 0.0f, 0, 0, -1, 0),
+    RULE(3455, 3930, KP_AIRCRAFT, RS_BOTH, 150, 40.0f, 4, 2.0f, 0.2f, 1.4f, 1.4f, -1, 0),
+    RULE(3455, 3930, KP_LIGHTTOWER, RS_BOTH, 90, 6.0f, 4, 0, 0.0f, 24, 28, 0, 0),
+    RULE(3455, 3930, KP_CONES, RS_BOTH, 60, 0.7f, 4, 0.2f, 0.3f, 0, 0, 0, 0),
 
-    /* ---- Fuel farm 4500..6000 */
-    RULE(4500, 6000, KP_TANK, RS_BOTH, 46, 14.0f, 3, 2.0f, 0.0f, 0, 0, -1, 0),
-    RULE(4500, 6000, KP_PIPERACK, RS_LEFT, 120, 9.0f, 4, 0, 0.0f, 30, 30, -1, 0),
-    RULE(4500, 6000, KP_PETROL, RS_RIGHT, 220, 12.0f, 10, 2.0f, 0.0f, 0, 0, 0, 0),
-    RULE(4500, 6000, KP_REEFERS, RS_RIGHT, 80, 34.0f, 3, 2.0f, 0.0f, 0, 0, -1, 0),
-    RULE(4500, 6000, KP_FENCE, RS_BOTH, 32, 3.0f, 0, 0, 0.0f, 32, 32, 0, 0),
-    RULE(4500, 6000, KP_LIGHTTOWER, RS_BOTH, 100, 6.0f, 4, 0, 0.0f, 22, 26, 0, 0),
-    RULE(4500, 6000, KP_CONES, RS_RIGHT, 90, 0.7f, 6, 0.2f, 0.3f, 0, 0, 0, 0),
+    /* ---- Fuel run 3930..5900: tanks, racks, trucks, sheds and jets (the fork at 4,400 to 5,000 keeps the right side clear of props near the road) */
+    RULE(3930, 5900, KP_TANK, RS_LEFT, 44, 14.0f, 3, 2.0f, 0.0f, 0, 0, -1, 0),
+    RULE(3930, 4400, KP_TANK, RS_RIGHT, 44, 14.0f, 3, 2.0f, 0.0f, 0, 0, -1, 0),
+    RULE(5000, 5900, KP_TANK, RS_RIGHT, 44, 14.0f, 3, 2.0f, 0.0f, 0, 0, -1, 0),
+    RULE(3930, 5900, KP_PIPERACK, RS_LEFT, 100, 8.0f, 4, 0, 0.0f, 30, 30, -1, 0),
+    RULE(3930, 5900, KP_REEFERS, RS_LEFT, 60, 24.0f, 3, 2.0f, 0.0f, 0, 0, -1, 0),
+    RULE(3930, 4400, KP_PETROL, RS_RIGHT, 190, 12.0f, 10, 2.0f, 0.0f, 0, 0, 0, 0),
+    RULE(5000, 5900, KP_PETROL, RS_RIGHT, 190, 12.0f, 10, 2.0f, 0.0f, 0, 0, 0, 0),
+    RULE(4400, 5000, KP_AIRCRAFT, RS_RIGHT, 160, 64.0f, 8, 3.0f, 0.0f, 1.7f, 1.7f, -1, 0),
+    RULE(3930, 5900, KP_WAREHOUSE, RS_LEFT, 120, 40.0f, 4, 2.0f, 0.0f, 8, 12, -1, 0),
+    RULE(3930, 5900, KP_FENCE, RS_BOTH, 32, 3.0f, 0, 0, 0.0f, 32, 32, 0, 0),
+    RULE(3930, 5900, KP_LIGHTTOWER, RS_LEFT, 100, 6.0f, 4, 0, 0.0f, 22, 26, 0, 0),
+    RULE(3930, 4400, KP_CONES, RS_RIGHT, 90, 0.7f, 6, 0.2f, 0.3f, 0, 0, 0, 0),
+    RULE(3930, 5900, KP_CRANE, RS_LEFT, 360, 34.0f, 10, 4.0f, 0.0f, 24, 30, 0, 0),
 
-    /* ---- Ramp to the viaduct 6000..6350 and the deck 6350..6560 */
-    RULE(6000, 6340, KP_TANK, RS_RIGHT, 90, 20.0f, 3, 2.0f, 0.0f, 0, 0, -1, 0),
-    RULE(6000, 6340, KP_LIGHTTOWER, RS_BOTH, 120, 6.0f, 4, 0, 0.0f, 22, 26, 0, 0),
-    RULE(6350, 6560, KP_RUNWAYLIGHTS, RS_BOTH, 36, 2.0f, 0, 0, 0.0f, 0, 0, -1, RF_DECK),
+    /* ---- Ramp to the viaduct 5900..6300 and the deck 6300..6510 */
+    RULE(5900, 6290, KP_TANK, RS_RIGHT, 80, 18.0f, 3, 2.0f, 0.0f, 0, 0, -1, 0),
+    RULE(5900, 6290, KP_AIRCRAFT, RS_LEFT, 200, 30.0f, 6, 3.0f, 0.0f, 1.5f, 1.5f, -1, 0),
+    RULE(5900, 6290, KP_LIGHTTOWER, RS_BOTH, 120, 6.0f, 4, 0, 0.0f, 22, 26, 0, 0),
+    RULE(6300, 6510, KP_RUNWAYLIGHTS, RS_BOTH, 36, 2.0f, 0, 0, 0.0f, 0, 0, -1, RF_DECK),
 
-    /* ---- The car-park spiral 6560..6990 */
-    RULE(6570, 6990, KP_PARKDECK, RS_RIGHT, 110, 22.0f, 3, 1.0f, 0.0f, 0, 0, -1, 0),
-    RULE(6570, 6990, KP_PLANTER, RS_LEFT, 26, 2.5f, 2, 0.2f, 0.2f, 0, 0, 0, 0),
-    RULE(6570, 6990, KP_BOLLARDS, RS_RIGHT, 24, 2.2f, 0, 0, 0.1f, 0, 0, 0, 0),
-    RULE(6570, 6990, KP_LIGHTTOWER, RS_RIGHT, 90, 5.0f, 4, 0, 0.0f, 22, 26, 0, 0),
+    /* ---- The car-park spiral 6520..6930 */
+    RULE(6520, 6930, KP_PARKDECK, RS_RIGHT, 110, 20.0f, 3, 1.0f, 0.0f, 0, 0, -1, 0),
+    RULE(6520, 6930, KP_PLANTER, RS_LEFT, 26, 2.5f, 2, 0.2f, 0.2f, 0, 0, 0, 0),
+    RULE(6520, 6930, KP_BOLLARDS, RS_RIGHT, 24, 2.2f, 0, 0, 0.1f, 0, 0, 0, 0),
+    RULE(6520, 6930, KP_LIGHTTOWER, RS_RIGHT, 90, 5.0f, 4, 0, 0.0f, 22, 26, 0, 0),
 
-    /* ---- Runway underpass and the run back to the forecourt 7300..7511 */
-    RULE(7300, 7511, KP_HOTEL, RS_LEFT, 70, 20.0f, 3, 1.0f, 0.0f, 5, 7, -1, 0),
-    RULE(7300, 7511, KP_PARKDECK, RS_RIGHT, 100, 28.0f, 3, 1.0f, 0.0f, 0, 0, -1, 0),
-    RULE(7300, 7511, KP_FLAGS, RS_BOTH, 36, 4.2f, 0, 0, 0.0f, 0, 0, 0, 0),
-    RULE(7300, 7511, KP_PLANTER, RS_BOTH, 30, 3.0f, 2, 0.2f, 0.2f, 0, 0, 0, 0),
+    /* ---- Run back to the forecourt 7260..7512 */
+    RULE(7260, 7512, KP_HOTEL, RS_RIGHT, 58, 14.0f, 2, 0.5f, 0.0f, 4, 6, -1, 0),
+    RULE(7260, 7512, KP_PARKDECK, RS_LEFT, 100, 24.0f, 3, 1.0f, 0.0f, 0, 0, -1, 0),
+    RULE(7260, 7512, KP_FLAGS, RS_BOTH, 36, 4.2f, 0, 0, 0.0f, 0, 0, 0, 0),
+    RULE(7260, 7512, KP_PLANTER, RS_BOTH, 30, 3.0f, 2, 0.2f, 0.2f, 0, 0, 0, 0),
 };
 
-/* the control tower, tall and white with a beacon: visible from the far end of the perimeter */
+/* the control tower, tall and white with a beacon: visible from the far end of the runway straight */
 static const WLandmark landmarks[] = {
-    { KP_LIGHTHOUSE, 2900.0f, -80.0f, 3.2f, 0.0f, 0, 0, 0 },
-    { KP_LIGHTHOUSE, 2960.0f, -120.0f, 1.8f, 30.0f, 0, 0, 0 },
+    { KP_LIGHTHOUSE, 2420.0f, -58.0f, 3.2f, 0.0f, 0, 0, 0 },
+    { KP_LIGHTHOUSE, 1700.0f, -170.0f, 1.8f, 30.0f, 0, 0, 0 },
 };
 
 const WLoc LOC_airfield_run = {
@@ -184,7 +195,7 @@ const WLoc LOC_airfield_run = {
         .tun_key = { 0x90, 0x98, 0xA0, 255 }, .tun_up = { 0xC8, 0xD0, 0xD8, 255 }, .tun_dn = { 0x88, 0x90, 0x98, 255 }, .tun_fog = { 0x30, 0x34, 0x3C, 255 },
         .base = 0.80f, .base_tint = { 0xF4, 0xF0, 0xF4, 255 }, .lamp_col = { 0xFF, 0xE8, 0xC0, 255 }, .lamp_mode = 1, .lamp_sp = 42,
         .stars = 0, .orb_dir = { -0.75f, 0.12f, 0.50f }, .orb_col = { 0xFF, 0xF0, 0xD0, 255 }, .orb_glow = { 0xFF, 0xC8, 0x98, 255 }, .orb_size = 360,
-        .backdrop = 1, .ridge_tint = { 0xA8, 0xA8, 0xC0, 255 }, .floor_tint = { 255, 255, 255, 255 }, .ridge_h = 90,
+        .backdrop = 2, .ridge_tint = { 0xA8, 0xA8, 0xC0, 255 }, .floor_tint = { 255, 255, 255, 255 }, .ridge_h = 90,
         .wet = 0.10f, .weather = WW_FOG, .weather_amt = 0.60f,
         .tun_pitch = 8.0f, .tun_amp = 0.4f, .tun_wall = { 200, 204, 208, 255 },
         .haze = { 0xE0, 0xDC, 0xE4, 255 },
@@ -200,6 +211,6 @@ const WLoc LOC_airfield_run = {
     .rules = rules, .nrules = (int)(sizeof rules / sizeof rules[0]),
     .landmarks = landmarks, .nlandmarks = (int)(sizeof landmarks / sizeof landmarks[0]),
     .paint = iron_paint_airfield,
-    .link_out = { 4900, 6000 }, .link_in = { 0, 900 },
+    .link_out = { 4300, 5800 }, .link_in = { 0, 900 },
     .landmark_name = "the control tower",
 };

@@ -48,6 +48,9 @@ static const WFeat ft[] = {
     { BR_TF_TUNNEL, 4880, 5450 },
     { BR_TF_BRIDGE, 6350, 6700 }, { BR_TF_VIADUCT, 6350, 6700 },
 };
+static const WSide sd[] = {
+    { 1600, 1930, BR_SIDE_DROP, BR_SIDE_DROP }, { 4050, 4450, BR_SIDE_DROP, BR_SIDE_DROP }, { 6300, 6760, BR_SIDE_DROP, BR_SIDE_DROP },
+};
 static const WProfile prof[] = {
     /* 0 motorway: barrier-divided 3 + 3 with hard shoulders */
     { 3, 3, 3.6f, 3.0f, MED_BARRIER, EDGE_JERSEY, EDGE_JERSEY, 0, 0, 0, 0, 0 },
@@ -104,22 +107,20 @@ static const WRule rules[] = {
     RULE(420, 960, KP_PYLON, RS_RIGHT, 210, 24.0f, 6, 3.0f, 0.0f, 0, 0, 0, 0),
 
     /* ---- Under three decks 960..1130: columns, ramp decks overhead, the lower road lit only by lamps */
-    RULE(930, 1070, KP_COLUMN, RS_BOTH, 36, 6.0f, 0, 0, 0.0f, 0, 0, 0, 0),
-    RULE(950, 1140, KP_INTERCHANGE, RS_BOTH, 100, 10.0f, 0, 0, 0.0f, 0, 0, 0, 0),
+//    RULE(930, 1070, KP_COLUMN, RS_BOTH, 36, 6.0f, 0, 0, 0.0f, 0, 0, 0, 0),
+//    RULE(950, 1140, KP_INTERCHANGE, RS_BOTH, 100, 10.0f, 0, 0, 0.0f, 0, 0, 0, 0),
     RULE(950, 1140, KP_CONES, RS_RIGHT, 30, 0.6f, 3, 0.2f, 0.2f, 0, 0, 0, 0),
 
     /* ---- Gantry forest 1140..1650: ramp decks on both sides climbing with the road, towers and pylons behind */
-    RULE(1140, 1650, KP_INTERCHANGE, RS_BOTH, 255, 12.0f, 3, 0, 0.0f, 0, 0, 0, 0),
+//    RULE(1140, 1650, KP_INTERCHANGE, RS_BOTH, 255, 12.0f, 3, 0, 0.0f, 0, 0, 0, 0),
     RULE(1140, 1650, KP_TOWER, RS_BOTH, 135, 34.0f, 3, 3.0f, 0.0f, 18, 36, -1, 0),
-    RULE(1140, 1650, KP_PYLON, RS_BOTH, 285, 20.0f, 6, 3.0f, 0.0f, 0, 0, 0, 0),
+//    RULE(1140, 1650, KP_PYLON, RS_BOTH, 285, 20.0f, 6, 3.0f, 0.0f, 0, 0, 0, 0),
     RULE(1140, 1650, KP_HOARDING, RS_BOTH, 135, 3.0f, 4, 0, 0.3f, 3.6f, 3.6f, -1, 0),
     RULE(1140, 1650, KP_CONES, RS_RIGHT, 105, 0.6f, 6, 0.2f, 0.3f, 0, 0, 0, 0),
 
     /* ---- Top deck 1650..1900: the city below the viaduct, light towers on the deck */
-    RULE(1650, 1900, KP_TOWER, RS_BOTH, 180, 26.0f, 3, 3.0f, 0.0f, 10, 22, -1, RF_ANYSIDE),
-    RULE(1650, 1900, KP_WAREHOUSE, RS_BOTH, 330, 30.0f, 3, 3.0f, 0.0f, 8, 12, -1, RF_ANYSIDE),
     RULE(1650, 1900, KP_LIGHTTOWER, RS_BOTH, 120, 1.0f, 4, 0, 0.0f, 24, 30, 0, RF_DECK),
-    RULE(1650, 1900, KP_FLAGS, RS_BOTH, 60, 0.2f, 0, 0, 0.0f, 7, 8, -1, RF_DECK),
+    RULE(1650, 1900, KP_FLAGS, RS_BOTH, 60, 0.2f, 0, 0, 0.0f, 2.5f, 3, -1, RF_DECK),
 
     /* ---- Descent and service station 1900..2300 */
     RULE(1900, 1980, KP_TOWER, RS_BOTH, 66, 14.0f, 3, 2.0f, 0.0f, 10, 22, -1, 0),
@@ -139,10 +140,15 @@ static const WRule rules[] = {
     RULE(2320, 3300, KP_HOARDING, RS_BOTH, 110, 3.0f, 4, 0, 0.3f, 3.6f, 3.6f, -1, 0),
     RULE(2320, 3300, KP_CHIMNEY, RS_LEFT, 280, 80.0f, 12, 6.0f, 0.0f, 0, 0, 0, 0),
     RULE(2320, 3300, KP_BROAD, RS_BOTH, 34, 6.0f, 2, 2.0f, 0.2f, 1.0f, 1.4f, -1, 0),
+    RULE(2320, 3300, KP_TOWER, RS_BOTH, 58, 16.0f, 3, 2.0f, 0.0f, 10, 24, -1, 0),
+    RULE(2320, 3300, KP_TERRACE, RS_RIGHT, 40, 14.0f, 0, 0.6f, 0.0f, 5, 8, 1, 0),
+    RULE(2320, 3300, KP_INTERCHANGE, RS_BOTH, 130, 22.0f, 3, 0, 0.0f, 14, 14, 0, 0),
+    RULE(2320, 3300, KP_SHOPROW, RS_BOTH, 90, 12.0f, 3, 2.0f, 0.3f, 2, 3, -1, 0),
+    RULE(2320, 3300, KP_CONES, RS_RIGHT, 70, 0.6f, 6, 0.2f, 0.3f, 0, 0, 0, 0),
 
     /* ---- Under the second deck 3300..3700 and the stack climb */
-    RULE(3400, 3550, KP_COLUMN, RS_BOTH, 36, 6.0f, 0, 0, 0.0f, 0, 0, 0, 0),
-    RULE(3380, 3640, KP_INTERCHANGE, RS_BOTH, 100, 10.0f, 0, 0, 0.0f, 0, 0, 0, 0),
+//    RULE(3400, 3550, KP_COLUMN, RS_BOTH, 36, 6.0f, 0, 0, 0.0f, 0, 0, 0, 0),
+//    RULE(3380, 3640, KP_INTERCHANGE, RS_BOTH, 100, 10.0f, 0, 0, 0.0f, 0, 0, 0, 0),
     RULE(3300, 3700, KP_TOWER, RS_BOTH, 180, 36.0f, 3, 3.0f, 0.0f, 18, 34, -1, 0),
     RULE(3700, 4100, KP_INTERCHANGE, RS_BOTH, 150, 12.0f, 3, 0, 0.0f, 0, 0, 0, 0),
     RULE(3700, 4100, KP_TOWER, RS_BOTH, 90, 32.0f, 3, 3.0f, 0.0f, 18, 38, -1, 0),
@@ -151,10 +157,8 @@ static const WRule rules[] = {
     RULE(3300, 4100, KP_CONES, RS_RIGHT, 80, 0.6f, 6, 0.2f, 0.3f, 0, 0, 0, 0),
 
     /* ---- Third top deck 4100..4400 */
-    RULE(4100, 4420, KP_TOWER, RS_BOTH, 120, 26.0f, 3, 3.0f, 0.0f, 10, 22, -1, RF_ANYSIDE),
-    RULE(4100, 4420, KP_WAREHOUSE, RS_BOTH, 220, 30.0f, 3, 3.0f, 0.0f, 8, 12, -1, RF_ANYSIDE),
     RULE(4100, 4420, KP_LIGHTTOWER, RS_BOTH, 120, 1.0f, 4, 0, 0.0f, 24, 30, 0, RF_DECK),
-    RULE(4100, 4420, KP_FLAGS, RS_BOTH, 60, 0.2f, 0, 0, 0.0f, 7, 8, -1, RF_DECK),
+    RULE(4100, 4420, KP_FLAGS, RS_BOTH, 60, 0.2f, 0, 0, 0.0f, 2.5f, 3, -1, RF_DECK),
 
     /* ---- Descent 4400..4880: towers and car decks, then the tunnel mouth */
     RULE(4420, 4880, KP_TOWER, RS_BOTH, 50, 24.0f, 3, 3.0f, 0.0f, 14, 30, -1, 0),
@@ -168,8 +172,8 @@ static const WRule rules[] = {
     RULE(5450, 5700, KP_TOLL, RS_RIGHT, 300, 7.0f, 0, 0, 0.0f, 0, 0, -1, 0),
 
     /* ---- Under the deck at 5754, ring road south 5700..6350: container yards, warehouses, hoardings */
-    RULE(5690, 5830, KP_COLUMN, RS_BOTH, 36, 6.0f, 0, 0, 0.0f, 0, 0, 0, 0),
-    RULE(5700, 5850, KP_INTERCHANGE, RS_BOTH, 100, 10.0f, 0, 0, 0.0f, 0, 0, 0, 0),
+//    RULE(5690, 5830, KP_COLUMN, RS_BOTH, 36, 6.0f, 0, 0, 0.0f, 0, 0, 0, 0),
+//    RULE(5700, 5850, KP_INTERCHANGE, RS_BOTH, 100, 10.0f, 0, 0, 0.0f, 0, 0, 0, 0),
     RULE(5850, 6340, KP_CONTAINERS, RS_BOTH, 60, 14.0f, 3, 2.0f, 0.0f, 0, 0, -1, 0),
     RULE(5850, 6340, KP_WAREHOUSE, RS_BOTH, 190, 26.0f, 3, 2.0f, 0.0f, 8, 12, -1, 0),
     RULE(5850, 6340, KP_CRANE, RS_RIGHT, 260, 30.0f, 12, 6.0f, 0.0f, 24, 30, 0, 0),
@@ -178,10 +182,8 @@ static const WRule rules[] = {
     RULE(5700, 6340, KP_PYLON, RS_LEFT, 220, 24.0f, 6, 3.0f, 0.0f, 0, 0, 0, 0),
 
     /* ---- Last top deck 6350..6700 */
-    RULE(6350, 6720, KP_TOWER, RS_BOTH, 120, 26.0f, 3, 3.0f, 0.0f, 10, 22, -1, RF_ANYSIDE),
-    RULE(6350, 6720, KP_WAREHOUSE, RS_BOTH, 220, 30.0f, 3, 3.0f, 0.0f, 8, 12, -1, RF_ANYSIDE),
     RULE(6350, 6720, KP_LIGHTTOWER, RS_BOTH, 120, 1.0f, 4, 0, 0.0f, 24, 30, 0, RF_DECK),
-    RULE(6350, 6720, KP_FLAGS, RS_BOTH, 60, 0.2f, 0, 0, 0.0f, 7, 8, -1, RF_DECK),
+    RULE(6350, 6720, KP_FLAGS, RS_BOTH, 60, 0.2f, 0, 0, 0.0f, 2.5f, 3, -1, RF_DECK),
 
     /* ---- The run home 6720..7342: toll plaza, housing, towers, a petrol forecourt */
     RULE(6720, 7342, KP_TERRACE, RS_BOTH, 26, 12.0f, 0, 0.5f, 0.0f, 5, 8, 1, 0),
@@ -196,6 +198,11 @@ static const WRule rules[] = {
 static const WLandmark landmarks[] = {
     { KP_MAST, 2800.0f, -230.0f, 1.0f, 0.0f, 150.0f, 0, 0 },
     { KP_TOWER, 2900.0f, -300.0f, 1.0f, 20.0f, 60.0f, 0, 0 },
+    /* the stack itself: three ramp decks piled at different heights and yaws inside the loop, seen from the whole lap */
+    { KP_INTERCHANGE, 2650.0f, -110.0f, 1.0f, 0.0f, 10.0f, 0, 0 },
+    { KP_INTERCHANGE, 2660.0f, -120.0f, 1.0f, 55.0f, 18.0f, 0, 0 },
+    { KP_INTERCHANGE, 2670.0f, -105.0f, 1.0f, 115.0f, 26.0f, 0, 0 },
+    { KP_INTERCHANGE, 2680.0f, -125.0f, 1.0f, 170.0f, 34.0f, 0, 0 },
 };
 
 const WLoc LOC_stack_interchange = {
@@ -203,7 +210,7 @@ const WLoc LOC_stack_interchange = {
     .track = {
         .id = "stack-interchange", .region = BR_REGION_CITY, .theme = 2, .traffic_class = 1,
         .nkn = (int)(sizeof kn / sizeof kn[0]), .kn = kn, .nft = (int)(sizeof ft / sizeof ft[0]), .ft = ft,
-        .nsd = 0, .sd = NULL, .side_l = BR_SIDE_CITY, .side_r = BR_SIDE_CITY, .start_off = 0, .snow_y = 0,
+        .nsd = (int)(sizeof sd / sizeof sd[0]), .sd = sd, .side_l = BR_SIDE_CITY, .side_r = BR_SIDE_CITY, .start_off = 0, .snow_y = 0,
         .path = path, .npath = (int)(sizeof path / sizeof path[0]),
         .prof = prof, .nprof = (int)(sizeof prof / sizeof prof[0]), .ps = ps, .nps = (int)(sizeof ps / sizeof ps[0]),
         .br = br, .nbr = 1, .jn = NULL, .njn = 0, .xg = xg, .nxg = 3,
