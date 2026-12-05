@@ -53,6 +53,7 @@ static int  chime_n; static struct { int t, step; float vol; } chimes[12];
 static float picked_total;
 static bool dbg_bot; static float bot_tx, bot_tz; static int bot_cd;
 static float last_cpu_budget;
+static int  clump_tris, clump_full, clump_n;          /* last frame: clump mesh triangles, items at full detail, items drawn (bot log) */
 
 /* ---------------------------------------------------------------- math */
 static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -661,7 +662,7 @@ static void update(void)
         if (--chimes[i].t <= 0) { pg_sfx_chime(chimes[i].step, chimes[i].vol); chimes[i] = chimes[--chime_n]; } else i++;
     }
 
-    if (dbg_bot && (pg_ticks() % 300) == 0) pg_log("bot t=%d R=%.2f pos=(%.0f,%.0f) v=%.1f target=(%.0f,%.0f) picked=%.0f", (int)pg_ticks(), (double)B.R, (double)B.x, (double)B.z, (double)sp, (double)bot_tx, (double)bot_tz, (double)picked_total);
+    if (dbg_bot && (pg_ticks() % 300) == 0) pg_log("bot t=%d R=%.2f pos=(%.0f,%.0f) v=%.1f target=(%.0f,%.0f) picked=%.0f att=%d clump=%d tris (%d of %d full)", (int)pg_ticks(), (double)B.R, (double)B.x, (double)B.z, (double)sp, (double)bot_tx, (double)bot_tz, (double)picked_total, att_n, clump_tris, clump_full, clump_n);
     /* milestones and finale */
     if (state == ST_PLAY) {
         if (goal < GOALS && B.Rt >= GOAL_R[goal]) milestone();
@@ -971,13 +972,16 @@ static void draw_ball(float U)
     float A[9];
     m3_mul(A, sw, B.rot);
     PG_M4 m = m4_from(A, Rc, pos);
-    if (goal >= 1) pg3d_mesh(g_mesh_ball, g_tex_junk, &m, pg_rgb(214, 206, 200), 0);   /* covered: darker, so gaps read as depth between things */
+    if (goal >= 1) pg3d_mesh(g_mesh_ball_lo, g_tex_junk, &m, pg_rgb(214, 206, 200), 0);  /* covered: coarser and darker, gaps read as depth */
     else pg3d_mesh(g_mesh_ball, g_tex_ball, &m, WHITE, 0);
     pg3d_shine(pos, Rc, 0.35f);
     if (state == ST_PLAY || B.lift < 1) pg3d_blob_shadow(B.x, 0.02f, B.z, B.R * 1.35f, 0.55f);
 
-    /* stuck things: recent ones first so they always get triangles; buried ones are skipped */
-    int budget = 7000, used = 0;
+    /* stuck things: recent ones first so they always get triangles; buried ones are skipped. They simplify as the run goes
+     * on: a new pickup shows its full mesh for 3 s, then the coarse version, and a box once it has sunk into the clump; the
+     * clump's allowance also shrinks with every goal, so the ball costs less the bigger it gets. */
+    int budget = (int)(7000.0f * (1.0f - 0.06f * (float)goal)), used = 0;
+    clump_full = clump_n = 0;
     float t = pg_time();
     PG_V3 tcam = pg_v3_norm(pg_v3_sub(C.eye, pos));
     for (int pass = 0; pass < 2; pass++)
@@ -998,13 +1002,18 @@ static void draw_ball(float U)
         PG_V3 d = pg_v3_sub(wp, C.eye);
         float dist = sqrtf(pg_v3_dot(d, d)), px = a->s * C.focal / (dist > a->s ? dist : a->s);
         if (px < 2.5f) continue;
-        int lod = px >= fmaxf(tri_t0 * 0.8f, 8.0f) ? 0 : 1;
-        int tr = lod == 0 ? ti->tris[a->var] : 12;
-        if (used + tr > budget) { if (lod == 0 && used + 12 <= budget) { lod = 1; tr = 12; } else continue; }
-        used += tr;
+        bool sunk = att_buried(a) < 0.3f * a->s;
+        int lod = sunk || px < 6.0f ? 2 : ((a->age < 3.0f && px >= 8.0f) || px >= 110.0f) ? 0 : 1;    /* 0 full, 1 coarse, 2 box */
+        const int tri_of[3] = { ti->tris[a->var], ti->midtris[a->var], 12 };
+        while (lod < 2 && used + tri_of[lod] > budget) lod++;                                        /* over budget: simpler */
+        if (used + tri_of[lod] > budget) continue;
+        used += tri_of[lod];
         PG_M4 pm = m4_from(rw, a->s * pop, wp);
-        pg3d_mesh(lod == 0 ? ti->mesh[a->var] : ti->lod[a->var], g_sheet[ti->sheet], &pm, WHITE, 0);
+        PG_Mesh *mesh = lod == 0 ? ti->mesh[a->var] : lod == 1 ? ti->mid[a->var] : ti->lod[a->var];
+        pg3d_mesh(mesh, g_sheet[ti->sheet], &pm, WHITE, 0);
+        clump_full += lod == 0; clump_n++;
     }
+    clump_tris = used;
     /* glints and pickup flashes ride on the ball */
     PG_Tex glow = pg3d_builtin(PG3D_TEX_GLOW), star = pg3d_builtin(PG3D_TEX_STAR);
     for (int i = 0; i < MAXGL; i++) {

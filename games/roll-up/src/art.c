@@ -10,7 +10,7 @@ int      g_ntypes;
 PG_Tex   g_sheet[3];
 PG_Tex   g_ground[NZONES];
 PG_Tex   g_tex_ball, g_tex_junk, g_tex_arrow, g_tex_ring;
-PG_Mesh *g_mesh_ball, *g_mesh_cell, *g_mesh_hill, *g_mesh_torus_ring;
+PG_Mesh *g_mesh_ball, *g_mesh_ball_lo, *g_mesh_cell, *g_mesh_hill, *g_mesh_torus_ring;
 static SDL_Texture *icons[9];
 
 /* ------------------------------------------------------------ painting */
@@ -547,6 +547,27 @@ SDL_Texture *art_icon(int i) { return icons[i < 0 ? 0 : i > 8 ? 8 : i]; }
 
 /* ------------------------------------------------------------ mesh builder */
 static PG_Mesh *P_SPH_MINI, *P_SPH_LO, *P_SPH_HI, *P_CYL8, *P_CYL12, *P_CONE8, *P_CONE12, *P_TORUS, *P_BEVEL, *P_BOX;
+/* two sets of primitives: full detail, and a coarse set for the simplified ("mid") version of every object */
+typedef struct { PG_Mesh *sph_mini, *sph_lo, *sph_hi, *cyl8, *cyl12, *cone8, *cone12, *torus; int tcyl_sub; } Prims;
+static Prims prim_full, prim_mid;
+static int tcyl_sub = 2;
+static void use_prims(const Prims *p)
+{
+    P_SPH_MINI = p->sph_mini; P_SPH_LO = p->sph_lo; P_SPH_HI = p->sph_hi; P_CYL8 = p->cyl8; P_CYL12 = p->cyl12;
+    P_CONE8 = p->cone8; P_CONE12 = p->cone12; P_TORUS = p->torus; tcyl_sub = p->tcyl_sub;
+}
+static Prims prims_make(int sm, int sl, int sh, int c8, int c12, int ts, int tr, int sub)
+{
+    return (Prims){ pg_mesh_sphere(1, sm, sm * 2 / 3 + 1), pg_mesh_sphere(1, sl, sl * 2 / 3 + 1), pg_mesh_sphere(1, sh, sh * 2 / 3 + 1),
+                    pg_mesh_cylinder(1, 1, c8), pg_mesh_cylinder(1, 1, c12), pg_mesh_cone(1, 1, c8), pg_mesh_cone(1, 1, c12),
+                    pg_mesh_torus(1, .2f, ts, tr), sub };
+}
+static void prims_free(Prims *p)
+{
+    PG_Mesh *m[] = { p->sph_mini, p->sph_lo, p->sph_hi, p->cyl8, p->cyl12, p->cone8, p->cone12, p->torus };
+    for (size_t i = 0; i < sizeof m / sizeof m[0]; i++) pg_mesh_free(m[i]);
+    memset(p, 0, sizeof *p);
+}
 
 #define BV_MAX 16000
 #define BI_MAX 60000
@@ -646,15 +667,14 @@ static void b_tbox(float cx, float cy, float cz, float hx, float hy, float hz, i
 }
 
 /* tapered tiled cylinder (axis y): bottom radius r0, top radius r1, tile repeated every `unit` going up and once per segment
- * around. Each tile column is split into TCYL_SUB facets, so the shape is rounder while the texture layout stays the same. */
-#define TCYL_SUB 2
+ * around. Each tile column is split into tcyl_sub facets, so the shape is rounder while the texture layout stays the same. */
 static void b_tcyl(float cx, float cy, float cz, float r0, float r1, float hh, int segs, int tile, float unit, PG_Color tint, int capped)
 {
     int nv = reps(2 * hh, unit);
     float slope = (r0 - r1) / (2 * hh);
-    for (int i = 0; i < segs * TCYL_SUB; i++) {
-        float a0 = PG_TAU * (float)i / (float)(segs * TCYL_SUB), a1 = PG_TAU * (float)(i + 1) / (float)(segs * TCYL_SUB);
-        float u0 = (float)(i % TCYL_SUB) / (float)TCYL_SUB, u1 = (float)(i % TCYL_SUB + 1) / (float)TCYL_SUB;
+    for (int i = 0; i < segs * tcyl_sub; i++) {
+        float a0 = PG_TAU * (float)i / (float)(segs * tcyl_sub), a1 = PG_TAU * (float)(i + 1) / (float)(segs * tcyl_sub);
+        float u0 = (float)(i % tcyl_sub) / (float)tcyl_sub, u1 = (float)(i % tcyl_sub + 1) / (float)tcyl_sub;
         for (int j = 0; j < nv; j++) {
             float t0 = (float)j / (float)nv, t1 = (float)(j + 1) / (float)nv;
             float ra = r0 + (r1 - r0) * t0, rb = r0 + (r1 - r0) * t1, ya = cy - hh + 2 * hh * t0, yb = cy - hh + 2 * hh * t1;
@@ -1122,6 +1142,14 @@ static void build_type(int t)
             if (ti->foot > 1) ti->foot = 1;
             ti->tallness = hy;
         }
+        /* the simplified version: same builder with coarse primitives, placed and scaled exactly like the full one */
+        use_prims(&prim_mid);
+        b_begin();
+        d->build(v);
+        for (int i = 0; i < bnv; i++) { bvs[i].x = (bvs[i].x - cx) * inv; bvs[i].y = (bvs[i].y - cy) * inv; bvs[i].z = (bvs[i].z - cz) * inv; }
+        ti->mid[v] = pg_mesh_build(bvs, bnv, bis, bni);
+        ti->midtris[v] = bni / 3;
+        use_prims(&prim_full);
     }
 }
 
@@ -1132,16 +1160,17 @@ void art_init(SDL_Renderer *r)
     g_tex_ball = paint_ball(); g_tex_junk = paint_junk(); g_tex_arrow = paint_arrow(); g_tex_ring = paint_ring();
     icon_paint(r);
 
-    P_SPH_MINI = pg_mesh_sphere(1, 10, 7); P_SPH_LO = pg_mesh_sphere(1, 14, 10); P_SPH_HI = pg_mesh_sphere(1, 20, 14);
-    P_CYL8 = pg_mesh_cylinder(1, 1, 10); P_CYL12 = pg_mesh_cylinder(1, 1, 18);
-    P_CONE8 = pg_mesh_cone(1, 1, 10); P_CONE12 = pg_mesh_cone(1, 1, 18);
-    P_TORUS = pg_mesh_torus(1, .2f, 20, 8); P_BEVEL = pg_mesh_bevel_box(1, 1, 1, .2f); P_BOX = pg_mesh_box(1, 1, 1);
+    prim_full = prims_make(10, 14, 20, 10, 18, 20, 8, 2);      /* spheres 10x7, 14x10, 20x14; cylinders 10/18; torus 20x8 */
+    prim_mid  = prims_make(6, 8, 11, 6, 9, 10, 4, 1);          /* spheres 6x5, 8x6, 11x8; cylinders 6/9; torus 10x4 */
+    use_prims(&prim_full);
+    P_BEVEL = pg_mesh_bevel_box(1, 1, 1, .2f); P_BOX = pg_mesh_box(1, 1, 1);
 
     g_ntypes = NDEFS;
     if (g_ntypes > MAX_TYPES) pg_fatal("too many types");
     for (int t = 0; t < g_ntypes; t++) build_type(t);
 
     g_mesh_ball = pg_mesh_sphere(1, 34, 24);
+    g_mesh_ball_lo = pg_mesh_sphere(1, 16, 11);               /* the core once it is covered in things */
     g_mesh_cell = pg_mesh_floor(0.5f, 0.5f, 1, 1);
     g_mesh_hill = pg_mesh_sphere(1, 18, 9);
     for (int i = 0; i < g_mesh_hill->nv; i++) tuv(10, g_mesh_hill->v[i].u, g_mesh_hill->v[i].v, &g_mesh_hill->v[i].u, &g_mesh_hill->v[i].v);
@@ -1150,8 +1179,11 @@ void art_init(SDL_Renderer *r)
 
 void art_shutdown(void)
 {
-    for (int t = 0; t < g_ntypes; t++) for (int v = 0; v < g_types[t].variants; v++) { pg_mesh_free(g_types[t].mesh[v]); pg_mesh_free(g_types[t].lod[v]); }
-    PG_Mesh *prims[] = { P_SPH_MINI, P_SPH_LO, P_SPH_HI, P_CYL8, P_CYL12, P_CONE8, P_CONE12, P_TORUS, P_BEVEL, P_BOX, g_mesh_ball, g_mesh_cell, g_mesh_hill, g_mesh_torus_ring };
+    for (int t = 0; t < g_ntypes; t++) for (int v = 0; v < g_types[t].variants; v++) {
+        pg_mesh_free(g_types[t].mesh[v]); pg_mesh_free(g_types[t].lod[v]); pg_mesh_free(g_types[t].mid[v]);
+    }
+    prims_free(&prim_full); prims_free(&prim_mid);
+    PG_Mesh *prims[] = { P_BEVEL, P_BOX, g_mesh_ball, g_mesh_ball_lo, g_mesh_cell, g_mesh_hill, g_mesh_torus_ring };
     for (size_t i = 0; i < sizeof prims / sizeof prims[0]; i++) pg_mesh_free(prims[i]);
     for (int i = 0; i < 9; i++) if (icons[i]) { SDL_DestroyTexture(icons[i]); icons[i] = NULL; }
 }

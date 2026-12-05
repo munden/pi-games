@@ -21,7 +21,8 @@ typedef struct {
     int   sheet;                  /* which painted texture sheet */
     /* filled by art_init */
     PG_Mesh *mesh[3], *lod[3];
-    int   tris[3], lodtris[3];
+    PG_Mesh *mid[3];              /* the same object built from coarser spheres/cylinders/rings: older things on the clump */
+    int   tris[3], lodtris[3], midtris[3];
     float halfh;                  /* half height / size (object rests on the ground) */
     float foot;                   /* footprint radius / size */
     float tallness;
@@ -36,7 +37,7 @@ extern int      g_ntypes;
 extern PG_Tex   g_sheet[3];
 extern PG_Tex   g_ground[NZONES];
 extern PG_Tex   g_tex_ball, g_tex_junk, g_tex_arrow, g_tex_ring;
-extern PG_Mesh *g_mesh_ball, *g_mesh_cell, *g_mesh_hill, *g_mesh_torus_ring;
+extern PG_Mesh *g_mesh_ball, *g_mesh_ball_lo, *g_mesh_cell, *g_mesh_hill, *g_mesh_torus_ring;
 
 void art_init(SDL_Renderer *r);
 void art_shutdown(void);

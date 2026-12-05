@@ -23,9 +23,14 @@ as a little ringed planet and a new run starts with a new layout.
   spheres, cylinders, cones and tori. Objects are generated each run; a spatial grid keeps only what is near drawn,
   with a box LOD for far/small things, alpha haze instead of fog, and a feedback-controlled triangle budget.
 - **Detail (maintainer decision):** Roll Up uses the raised 20,000-triangle peak budget. It aims for about 16,000
-  triangles a frame (headless tests peak at about 18,100), with rounder spheres, cylinders, rings and hills, full
-  models further out, and more than twice the triangle allowance for things on the clump. If the device's frame time
-  climbs above 11 ms it lowers that aim step by step (down to 6,000) and raises it again once frames are fast.
+  triangles a frame (headless tests peak at about 18,100), with rounder spheres, cylinders, rings and hills and full
+  models further out. If the device's frame time climbs above 11 ms it lowers that aim step by step (down to 6,000)
+  and raises it again once frames are fast.
+- **The clump simplifies as the run goes on (maintainer decision):** every object also has a coarse version (same
+  shape and texture from coarser spheres, cylinders and rings, about 43% of the triangles). A new pickup shows its
+  full model for 3 s, then the coarse one, and a box once it has sunk into the clump. The clump's triangle allowance
+  starts at 7,000 and shrinks by 420 with every goal, and the plain core switches to a low-detail sphere once it is
+  covered, so the ball costs less the bigger it gets and the saved triangles go to the world.
 - **Camera:** low and close behind the ball, it pulls back gradually as the ball grows and a little more at each
   goal; things between the camera and the ball fade so the ball is never hidden.
 - **Sound:** a short rising chirp per pickup (high for small things, low for big ones, all in C major pentatonic),
@@ -40,9 +45,10 @@ Maintainer decisions for this game (they override the matching general rules in 
 - Look and feel follow a "rolling clump" reference the maintainer supplied: genre and feel only. No characters,
   HUD art, levels, music or art style are copied from it.
 
-Developer helpers (environment variables, headless runs only): `ROLLUP_START=<radius>` starts at a bigger size
-(e.g. 45 for the house zone, 74 for the finale), `ROLLUP_BOT=1` lets a simple bot play (logs milestones),
-`ROLLUP_LOOK=<animal>` (mouse, chick, puppy, sheep, cow, elephant) starts next to the first animal of that kind.
+Developer helpers (environment variables, headless runs only): `ROLLUP_START=<radius>` starts at a bigger size (e.g.
+45 for the house zone, 74 for the finale), `ROLLUP_BOT=1` lets a simple bot play (logs milestones and the clump's
+triangle use), `ROLLUP_LOOK=<animal>` (mouse, chick, puppy, sheep, cow, elephant) starts next to the first animal of
+that kind.
 
 Not verified on the real Pi / touch frame: frame time, touch feel, audio levels and how the music sounds through
 HDMI, real controller input. The music and chirps were only rendered offline through the SDK mixer and checked by
