@@ -1262,6 +1262,29 @@ with five rivals and traffic and run longer than the design target.  Triangle pe
   junction, and rail overheads (decks with a train) at the level crossings.  Route 1 skips the farm dog-leg.
 * **Limits**: the SDK keeps 8,000 triangles for the whole background; above that the nearest geometry is dropped, so props near crossings are thin.
   The rail crossings are overhead decks, not at-grade movers; planes and barges are static.  Never run on the Pi.
+## Frost and Wild
+
+Five large locations (layouts 20 to 24) with their own prop kit and painters.
+
+| Layout | Location | Length | Shape | Route or fork |
+|---|---|---|---|---|
+| 20 | Glacier Pass | 9,356 m | long climb, switchback stack, closing loop | link routes |
+| 21 | Fjord Shelf | 7,912 m | coastal shelf with tunnel and bridge, loop back | link routes |
+| 22 | Redrock Canyon | 9,287 m | figure-eight, bridge over the wash | "slot canyon" loop, 150 m connector |
+| 23 | Rainforest Spur | 7,663 m | clockwise loop, hairpin descent | fork at 5,400 to 5,700 m (open side and forest side) |
+| 24 | Cinder Rim | 7,011 m | balloon with a crossing | "skip the lava field" loop |
+
+- Props are in `world_kit_frost.c` and `world_kit_frost2.c` (ice walls, snow trees, hoodoos, mesas, arches, ferns, jungle trees, logs, cinder cones and more). Textures are in `world_ltex_frost.c`. Declarations are in `kit_frost.h`.
+- Shared files touched, each minimally: `world_kit.c` (a weak `kitx_frost` hook reached from `kdef()`), `world_tex_env.c` (`w2_override()` lets one location replace ground sheets 0, 1 and 3) and `world_ltex.c` (clears that override after each atlas restore).
+- Ground override: Redrock uses desert sand and Cinder uses ash, painted with `lf_ground()` from the location's `.paint`.
+- Road-crossing props (arch, portals) use `RS_RIGHT` with `RF_ROAD`; `RS_BOTH` would place two.
+- The kit audit reports 0 empty stretches and the track check 0 errors on all five.
+
+### Not verified (Frost and Wild)
+
+Nothing ran on the Pi. Frame time, texture sharpness and weather density are measured on a dev machine only. Known soft spots: the Rainforest gorge reads weakly from the deck, there are no mud tyre tracks, the Glacier tunnels have no gantries, and where a stepped rock wall starts next to open terrain the terrain's own hill slope shows as a thin tilted sheet in the distance.
+
+Second round: Cinder Rim has a lit palette with glowing seams, lava rivers (the ground water and valley sheets are painted as lava) under the gorge bridge, beside the lobe and in the crater below the rim, and a geothermal plant; Rainforest Spur has a lifted palette, repainted ground and leafy-mound plants instead of flat fronds; Redrock Canyon has clean banded cliffs, fluted terrain cuts and a Desert Junction (motel, diner, gas station, rail trestle with a train); Fjord Shelf has a village with a church spire and fish racks, more waterfalls, snow banks and a lighthouse. Measured with the autopilot at skill 2 (traffic and three rivals): lap times Glacier about 203 s, Fjord 172 to 180 s (the jetty fork about 215 s), Redrock 197 to 217 s, Rainforest 224 to 237 s (the cut-off fork 242 s), Cinder 129 to 181 s.
 
 ## Sunward Coast
 
