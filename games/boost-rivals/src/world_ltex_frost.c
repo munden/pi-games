@@ -297,9 +297,9 @@ static PG_Image *t_bands(int w, int h, uint32_t seed, const uint32_t *bands, int
             if (k == 0) c = sh(c, 1.18f);
             if (k == bandh - 1) c = sh(c, 0.68f);                                     /* the dark seam */
             if (k > 0 && k < bandh - 1 && hf(seed + (uint32_t)(x * 131 + r * 17)) < 0.07f) c = sh(c, 0.70f);   /* a crack down this band */
-            if (vein && ((k == bandh - 1 && nz(seed + 13u, x, r, w, h, 5) > 1.0f - veinf * 1.6f) ||
-                         (k > 0 && hf(seed + (uint32_t)(x * 131 + r * 17)) < 0.07f * veinf * 5.0f)))
-                c = mx(c, vein, 0.85f);
+            if (vein && ((k == bandh - 1 && nz(seed + 13u, x, r, w, h, 5) > 1.0f - veinf * 0.9f) ||
+                         (k > 0 && hf(seed + (uint32_t)(x * 131 + r * 17)) < 0.012f * veinf * 5.0f)))
+                c = mx(c, vein, 0.6f);
             put(im, x, y, c);
         }
     return im;

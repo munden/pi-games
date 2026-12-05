@@ -244,7 +244,7 @@ static const WRule rules[] = {
 
 static const WLandmark landmarks[] = {
     { KPL_WINDMILL, 2700.0f, -90.0f, 2.6f, 0.0f, 0.0f, 0.0f, 0 },
-    { KPL_BELLTOWER, 1500.0f, -90.0f, 1.3f, 0.0f, 44.0f, 0.0f, 0 },
+    { KPL_BELLTOWER, 1500.0f, -90.0f, 2.3f, 0.0f, 44.0f, 0.0f, 0 },
 };
 
 const WLoc LOC_terracotta_hills = {

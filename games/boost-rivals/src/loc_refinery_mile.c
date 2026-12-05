@@ -175,14 +175,14 @@ static const WRule rules[] = {
 
 /* the cooling towers and the great flare: far-visible landmarks */
 static const WLandmark landmarks[] = {
-    { KP_CTOWER, 3000.0f, -220.0f, 1.0f, 0.0f, 0, 0, 0 },
-    { KP_CTOWER, 3140.0f, -260.0f, 1.0f, 25.0f, 0, 0, 0 },
-    { KP_FLARE, 4200.0f, 150.0f, 1.0f, 0.0f, 0, 0, 0 },
-    { KP_CTOWER, 2900.0f, -120.0f, 1.3f, 10.0f, 0, 0, 0 },
-    { KP_CTOWER, 3080.0f, -140.0f, 1.3f, 40.0f, 0, 0, 0 },
-    { KP_CTOWER, 3250.0f, -110.0f, 1.2f, 70.0f, 0, 0, 0 },
-    { KP_FLARE, 1800.0f, -140.0f, 1.2f, 0.0f, 0, 0, 0 },
-    { KP_FLARE, 5500.0f, 130.0f, 1.2f, 0.0f, 0, 0, 0 },
+    { KP_CTOWER, 3000.0f, -200.0f, 2.2f, 0.0f, 0, 0, 0 },
+    { KP_CTOWER, 3140.0f, -240.0f, 2.2f, 25.0f, 0, 0, 0 },
+    { KP_FLARE, 4200.0f, 150.0f, 1.6f, 0.0f, 0, 0, 0 },
+    { KP_CTOWER, 2900.0f, -110.0f, 1.9f, 10.0f, 0, 0, 0 },
+    { KP_CTOWER, 3080.0f, -130.0f, 1.9f, 40.0f, 0, 0, 0 },
+    { KP_CTOWER, 3250.0f, -100.0f, 1.8f, 70.0f, 0, 0, 0 },
+    { KP_FLARE, 1800.0f, -140.0f, 1.8f, 0.0f, 0, 0, 0 },
+    { KP_FLARE, 5500.0f, 130.0f, 1.8f, 0.0f, 0, 0, 0 },
 };
 
 const WLoc LOC_refinery_mile = {

@@ -322,6 +322,7 @@ static void build_landmarks(const WLoc *l)
         if (br_mb_tris(mbs[c]) > 0) { br_mb_block(mbs[c]); lm_mesh[c] = br_mb_finish(mbs[c], pg_v3(0, 0, 0), 0); }
         br_mb_free(mbs[c]);
     }
+    if (getenv("BR_LMLOG")) { int n = 0; for (int c = 0; c < SC_N; c++) if (lm_mesh[c]) n += lm_mesh[c]->ni / 3; pg_log("landmarks: %d triangles", n); }
 }
 
 /* dev: BR_LMSCAN=s0,s1,v0,v1 prints, for anchors every 100 m of s0..s1 and offsets -250..250, the bearing (+ = left of the heading) and range of the

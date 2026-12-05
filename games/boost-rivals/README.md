@@ -1473,3 +1473,24 @@ Known limits: the Old Canal lock, mill and the Quarry excavator are hard to see 
 the Stack is dark at night; the bell tower is small.  The Airfield connector and the reverse fork autopilot were not examined by eye.  On the
 15-layout AI batch, Gull Head (1 stuck + 1 wrong way, with forks on) and Old Canal Town (1 stuck, reverse) show a rare fault that the baseline did not;
 the baseline faults in Fjord, Redrock, Rainforest and Cinder are unchanged.  Nothing here was run on the Pi or the touch frame.
+
+## Final visual pass
+
+Looked at every location every 400 m (forward, autopilot, six cars and traffic on), the garage, the world map, the location screen, card, pause, finish and result pages.  Everything below was seen in a screenshot before and after; nothing ran on the Pi or the touch frame.
+
+**Fixed**
+
+- **Terracotta Hills**: the bell tower is 2.3 times larger and reads from the approach.  **Quarry Run**: the excavator moved to the pit approach (s 3,600, 2.8 times size) where the road looks straight at it.  **Old Canal Town**: the lock sits 16 m from the road at double size with lantern posts and lit keeper windows; the mill has lit windows up its road face.
+- **Stack Interchange**: the four-level stack is 1.45 times larger, nearer, with glowing lamp rails on every deck edge and a lit sign bar, so it reads at night.
+- **Refinery Mile**: new hyperbolic cooling towers (waist, flared lip, lit inlet slots, steam cap; they take the landmark scale), tanks with two shell courses, ring bands, domed and floating roofs and a stair, a bigger three-tongue flare; the landmark towers are about twice as large.
+- **Airfield Run**: hangar, light tower and tank rule on the far left of the runway straight (it was open there); the kit audit prints 0 empty stretches.  **Silo Plains**: windbreak pines, barns, houses and silos along the avenue and fields.  The river bridge (s 2,900 to 3,400) stays an open vista on purpose (the kit audit prints it).
+- **Redrock Canyon**: slot-canyon wall texture repeats twice as often (texels no longer chunky close up).  **Cinder Rim**: wall veining much sparser and softer (no streaks).
+- **Rainforest Spur**: birch rows, log piles and cabins mixed into the long tree rows (a small change; the canopy is still the same card).
+- **Garage**: the car stands on the turntable (it floated) and is no longer clipped by the bottom bar; the unlock page car sits above its name.  **Location screen**: route names fit before the length column (`TO TERRACOTTA HILLS` no longer runs into `2.3 KM`); the selected-place strip and the pre-race card have clear line spacing.
+- `BR_LMLOG=1` also prints the landmark triangle count.
+
+**Measured** (dev machine): `make check` and `SAN=1` pass; smoke `update` 0.07 ms, `cpu3d` 0.32 ms, `tris_max` 4,248 (SAN build 0.17 / 0.89 ms, same triangles).  `BR_SWEEP=50` with rivals and traffic on (autopilot, whole lap): see the table below; track check 0 errors everywhere it was run.
+
+**Still weak or not looked at**: boost flames, drift smoke and traffic indicators were not individually inspected (no still frame from the autopilot reaches them); reverse routes and fork sides were not re-driven this pass; the Fjord lighthouse still shows from one stretch only; the Redrock tan flat wall beside the water (s 900) is plain; Rainforest canopy cards are flat-coloured; car fronts are still blocky at garage distance.  Frame time, texture sharpness and colour on the real panel are unverified.
+
+`BR_SWEEP=50`, rivals and traffic on, whole lap (tris max / avg, whole frame including cars): Gull Head 4,990 / 3,346, Terracotta 5,631 / 3,445, Marina 5,534 / 3,665, Quarry 4,307 / 3,035, Old Canal 4,713 / 2,696, Skyline 5,236 / 3,688, Stack 5,315 / 3,674, Refinery 5,253 / 3,389, Airfield 4,844 / 3,491, Silo 5,335 / 4,492, Glacier 5,044 / 3,789, Fjord 5,442 / 3,294, Redrock 4,849 / 3,411, Rainforest 5,754 / 3,932, Cinder 4,845 / 3,900.  The largest headless frame anywhere was 6,169 (Rainforest), well inside 10,000.  Gull Head and Terracotta were swept before the last prop edits (only the Terracotta bell tower scale touched them).

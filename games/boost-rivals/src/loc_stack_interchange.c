@@ -200,7 +200,7 @@ static const WLandmark landmarks[] = {
     { KP_MAST, 2800.0f, -230.0f, 1.0f, 0.0f, 150.0f, 0, 0 },
     { KP_TOWER, 2900.0f, -300.0f, 1.0f, 20.0f, 60.0f, 0, 0 },
     /* the stack itself: four crossing decks on piers, seen from the approach roads and the whole lap */
-    { KPL_STACK, 2450.0f, 180.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0 },
+    { KPL_STACK, 2450.0f, 230.0f, 1.45f, 0.0f, 0.0f, 0.0f, 0 },
 };
 
 const WLoc LOC_stack_interchange = {

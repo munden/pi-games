@@ -180,7 +180,7 @@ static const WRule rules[] = {
 
 static const WLandmark landmarks[] = {
     { KPL_CEMENTWORKS, 330.0f, 150.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0 },
-    { KPL_EXCAVATOR, 1500.0f, -70.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0 },
+    { KPL_EXCAVATOR, 3600.0f, -110.0f, 2.8f, 0.0f, 0.0f, 0.0f, 0 },
 };
 
 const WLoc LOC_quarry_run = {

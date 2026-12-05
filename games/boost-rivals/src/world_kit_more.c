@@ -24,15 +24,22 @@ void kx_hangar(KCtx *c)
 }
 void kx_tank(KCtx *c)
 {
-    int n = c->lod == 0 ? 12 : 8;
-    static const float tx[3] = { 8.0f, 8.0f, 22.0f }, tz[3] = { -9.5f, 9.5f, 0.0f };
+    int n = c->lod == 0 ? 16 : 10;
+    static const float tr[3] = { 8.8f, 8.8f, 11.0f }, th[3] = { 11.5f, 11.5f, 14.5f };
+    static const float tx[3] = { 10.5f, 10.5f, 30.0f }, tz[3] = { -12.0f, 12.0f, 0.0f };
     int cnt = c->lod == 0 ? 3 : 2;
     for (int i = 0; i < cnt; i++) {
-        float r = i == 2 ? 8.0f : 6.5f, h = i == 2 ? 11.0f : 9.0f;
-        kprismv(c, KR_TANK, tx[i], tz[i], 0, h, r, r, n, 1.0f, 1);
-        if (c->lod == 0) { kprismv(c, KR_STEEL, tx[i], tz[i], h, h + 0.5f, r + 0.3f, r + 0.3f, n, 0.9f, 1); rod(c, KR_POLE, kp(c, tx[i] - r, 0.4f, tz[i]), kp(c, tx[i] - r, h, tz[i] + 1.2f), 0.12f, 3); }
+        float r = tr[i], h = th[i];
+        kprismv(c, KR_TANK, tx[i], tz[i], 0, h * 0.5f, r, r, n, 1.0f, 0);
+        kprismv(c, KR_TANK, tx[i], tz[i], h * 0.5f, h, r, r, n, 0.86f, 0);                       /* a darker upper course: the shell reads as rings */
+        kprismv(c, KR_STEEL, tx[i], tz[i], h * 0.5f - 0.25f, h * 0.5f + 0.25f, r + 0.25f, r + 0.25f, n, 0.8f, 0);
+        if (c->lod < 2) kprismv(c, KR_STEEL, tx[i], tz[i], h, h + (i == 2 ? 2.6f : 1.2f), r + 0.2f, i == 2 ? r * 0.15f : r * 0.9f, n, 0.92f, 1);   /* domed or floating roof */
+        if (c->lod == 0) {
+            rod(c, KR_POLE, kp(c, tx[i] - r, 0.4f, tz[i]), kp(c, tx[i] - r * 0.7f, h, tz[i] + r * 0.7f), 0.14f, 3);   /* the stair */
+            kprismv(c, KR_STEEL, tx[i] + r * 0.2f, tz[i] - r * 0.3f, h + 1.0f, h + 1.8f, 0.5f, 0.5f, 6, 0.9f, 1);
+        }
     }
-    if (c->lod == 0) rod(c, KR_STEEL, kp(c, 8.0f, 2.0f, -3.0f), kp(c, 8.0f, 2.0f, 3.0f), 0.3f, 4);
+    if (c->lod == 0) rod(c, KR_STEEL, kp(c, 10.5f, 2.2f, -4.0f), kp(c, 10.5f, 2.2f, 4.0f), 0.35f, 4);
 }
 void kx_piperack(KCtx *c)
 {
@@ -59,15 +66,15 @@ void kx_column(KCtx *c)
 }
 void kx_flare(KCtx *c)
 {
-    float h = sz(c, 34.0f);
-    kprismv(c, KR_STEEL, 0, 0, 0, h, 0.5f, 0.3f, c->lod == 0 ? 6 : 4, 1.0f, 0);
+    float S = c->scale > 0.01f ? c->scale : 1.0f, h = sz(c, 34.0f) * S;
+    kprismv(c, KR_STEEL, 0, 0, 0, h, 0.5f * S, 0.3f * S, c->lod == 0 ? 6 : 4, 1.0f, 0);
     BR_UV u = KU(KR_LAVA);
     float t[6] = { u.u0, u.v1, u.u1, u.v1, 0.5f * (u.u0 + u.u1), u.v0 };
     PG_Color col = pg_rgb(255, 255, 255);
-    for (int k = 0; k < 2; k++) {                       /* a flame: two crossed bright tongues, unlit so it reads as glow */
-        float a = PG_PI * 0.5f * (float)k + 0.4f, dx = cosf(a) * 1.5f, dz = sinf(a) * 1.5f;
+    for (int k = 0; k < 3; k++) {                       /* a flame: three crossed bright tongues, unlit so it reads as glow */
+        float a = PG_PI / 3.0f * (float)k + 0.4f, dx = cosf(a) * 2.4f * S, dz = sinf(a) * 2.4f * S;
         PG_V3 hint = pg_v3_sub(kp(c, dz, 0, -dx), kp(c, 0, 0, 0));
-        br_mb_tri(kmb(c, KR_LAVA), kp(c, -dx, h, -dz), kp(c, dx, h, dz), kp(c, 0.2f, h + 5.5f, 0), t, col, &hint, 1);
+        br_mb_tri(kmb(c, KR_LAVA), kp(c, -dx, h, -dz), kp(c, dx, h, dz), kp(c, 0.3f, h + 10.0f * S, 0), t, col, &hint, 1);
     }
 }
 void kx_lighttower(KCtx *c)
@@ -102,10 +109,25 @@ void kx_grainelev(KCtx *c)
 }
 void kx_ctower(KCtx *c)
 {
-    kprismv(c, KR_CONC, 8.0f, 0, 0, 20.0f, 2.4f, 1.8f, c->lod == 0 ? 8 : 6, 1.0f, 0);
-    kbox(c, KR_GLASS, KR_STEEL, 8.0f, 0, 4.2f, 4.2f, 20.0f, 23.5f, 0, 0, 0.9f, 1 | 2 | 4 | 8 | 16);
-    kroof_flat(c, KR_STEEL, 8.0f, 0, 4.8f, 4.8f, 24.0f, 0.8f);
-    if (c->lod == 0) rod(c, KR_POLE, kp(c, 8.0f, 24.0f, 0), kp(c, 8.0f, 30.0f, 0), 0.12f, 3);
+    /* a hyperbolic cooling tower: wide base, narrow waist, flared lip, rim of lamps and a steam cap */
+    static const float R[7] = { 14.0f, 11.8f, 10.0f, 9.0f, 9.2f, 10.4f, 11.6f }, Y[7] = { 0, 6.0f, 12.0f, 18.0f, 24.0f, 30.0f, 36.0f };
+    int n = c->lod == 0 ? 16 : c->lod == 1 ? 11 : 7, segs = c->lod == 2 ? 3 : 6;
+    float S = c->scale > 0.01f ? c->scale : 1.0f, cx = 17.0f * S;
+    if (c->lod == 2) {
+        kprismv(c, KR_CONC, cx, 0, 0, 18.0f * S, R[0] * S, R[3] * S, n, 1.0f, 0);
+        kprismv(c, KR_CONC, cx, 0, 18.0f * S, 36.0f * S, R[3] * S, R[6] * S, n, 0.95f, 1);
+        return;
+    }
+    for (int i = 0; i < segs; i++) kprismv(c, KR_CONC, cx, 0, Y[i] * S, Y[i + 1] * S, R[i] * S, R[i + 1] * S, n, i & 1 ? 0.9f : 1.0f, i == segs - 1);
+    kprismv(c, KR_STEEL, cx, 0, 35.6f * S, 37.0f * S, (R[6] + 0.3f) * S, (R[6] + 0.3f) * S, n, 0.85f, 1);               /* the lip */
+    kprismv(c, KR_CONC, cx, 0, -0.4f, 2.0f * S, (R[0] + 0.5f) * S, (R[0] + 0.3f) * S, n, 0.8f, 0);                  /* plinth */
+    if (c->lod == 0) {
+        for (int k = 0; k < 4; k++) {                                                               /* inlet arches and lit slots at the foot */
+            float a = (float)k * PG_PI * 0.5f - 0.7854f;
+            box(c, KR_GLASS, cx + cosf(a) * (R[0] - 0.4f) * S, sinf(a) * (R[0] - 0.4f) * S, 0.9f * S, 0.9f * S, 0.4f, 3.2f * S, 0.7f);
+        }
+        rod(c, KR_STEEL, kp(c, cx, 37.0f * S, 0), kp(c, cx, 44.0f * S, 0), 0.15f, 3);
+    }
 }
 void kx_mast(KCtx *c)
 {
@@ -326,11 +348,11 @@ void kx_scree(KCtx *c)
 void kx_canyonwall(KCtx *c)
 {
     float L = 48.0f, h = sz(c, 34.0f);
-    kwall(c, KR_CANYON, 0, L * 0.5f, 0, -L * 0.5f, -1.0f, h * 0.4f, 24.0f, 14.0f, 1.0f, 0);
+    kwall(c, KR_CANYON, 0, L * 0.5f, 0, -L * 0.5f, -1.0f, h * 0.4f, 12.0f, 8.0f, 1.0f, 0);
     kroof_flat(c, KR_ROCK, 2.5f, 0, 2.5f, L * 0.5f, h * 0.4f, 0.9f);
-    kwall(c, KR_CANYON, 5.0f, L * 0.45f, 5.0f, -L * 0.5f, h * 0.4f, h * 0.75f, 24.0f, 14.0f, 0.9f, 0);
+    kwall(c, KR_CANYON, 5.0f, L * 0.45f, 5.0f, -L * 0.5f, h * 0.4f, h * 0.75f, 12.0f, 8.0f, 0.9f, 0);
     kroof_flat(c, KR_ROCK, 8.0f, 0, 3.0f, L * 0.5f, h * 0.75f, 0.85f);
-    kwall(c, KR_CANYON, 11.0f, L * 0.4f, 11.0f, -L * 0.45f, h * 0.75f, h, 24.0f, 14.0f, 0.8f, 0);
+    kwall(c, KR_CANYON, 11.0f, L * 0.4f, 11.0f, -L * 0.45f, h * 0.75f, h, 12.0f, 8.0f, 0.8f, 0);
     if (c->lod == 0) kwall(c, KR_CANYON, 0, -L * 0.5f, 5.0f, -L * 0.5f, 0, h * 0.4f, 0, 0, 0.7f, 1);
 }
 void kx_snowbank(KCtx *c)
