@@ -30,18 +30,55 @@ extern const int W_NTRACKS;
 enum { W1_ASPHALT, W1_WHITE, W1_YELLOW, W1_DBL, W1_KERB, W1_BARRIER, W1_JERSEY, W1_CONCRETE, W1_TUNNEL, W1_LAMP, W1_GRAVEL, W1_COUNT };
 enum { W2_GRASS, W2_ROCK, W2_SAND, W2_CLIFF, W2_HILL, W2_PAVE, W2_SNOW, W2_GRAVEL, W2_FOREST, W2_DAM, W2_WATER, W2_CITY, W2_SEA,
        W2_VALLEY, W2_SNOWROCK, W2_CUT, W2_COUNT };
+enum { WT_PINE, WT_BROAD, WT_HEDGE, WT_FENCE, WT_STONE, WT_RAIL, WT_COUNT };          /* tree walls (sheet 0) and low walls (sheet 1) */
 enum { WS_NEON0, WS_NEON1, WS_NEON2, WS_NEON3, WS_NEON4, WS_NEON5, WS_NEON6, WS_NEON7,
        WS_PICT_RIGHT, WS_PICT_LEFT, WS_PICT_TUNNEL, WS_PICT_ESS, WS_PICT_DOWN, WS_PICT_BRIDGE, WS_PICT_WAVES, WS_PICT_PEAKS, WS_COUNT };
-enum { WB_COUNT = 8 };                                       /* facade variants */
-enum { WK_STARS, WK_SKYLINE, WK_RIDGE, WK_COUNT };           /* backdrop strips */
-typedef struct { PG_Tex w1, w2, bld, sgn, sky; } WTex;
+enum { WF_COUNT = 6, WSF_COUNT = 4 };                        /* facade variants (64 x 128), shop fronts (128 x 32) */
+enum { WP_AWN0, WP_AWN1, WP_AWN2, WP_AWN3, WP_HAZARD, WP_GANTRY, WP_GLASS, WP_TRUSS, WP_PIER, WP_COUNT };
+enum { WK_STARS, WK_SKYLINE, WK_RIDGE, WK_CLOUD, WK_SKYLINE2, WK_RIDGE2, WK_RIDGE3, WK_COUNT };           /* backdrop strips */
+typedef struct { PG_Tex w1, sgn;
+                 PG_Tex rd0, rd1, rdc, wm;                  /* road: lane asphalt (near / mip chain), decals, markings+kerb+barriers */
+               } WTex;
+/* road sheets (world_tex_road.c) */
+enum { WD_MANHOLE, WD_GRATE, WD_OIL, WD_PATCH, WD_ARROW, WD_HATCH, WD_SKID, WD_SKID2, WD_COUNT };
+enum { WM_WHITE, WM_YELLOW, WM_DBL, WM_KERB, WM_KERBFAR, WM_BEAM, WM_BEAMFAR, WM_JERSEY, WM_GRAVEL, WM_COUNT };
+BR_UV wr_uv(int lod, int var);                               /* one lane of asphalt: lod 0 = 128x64 (sheet rd0), 1..3 = mips (sheet rd1); var 0 or 1 */
+BR_UV wd_uv(int id);
+BR_UV wm_uv(int id);
+void  w_tex_road_init(WTex *t);
+
+/* road meshes (world_road.c) */
+extern const float W_RCELL[4];
+void w_road_asphalt(BR_MB *mb, float s_a, float cell, int lod);
+void w_road_marks(BR_MB *mb, float s_a, float cell, int lod);
+void w_road_decals(BR_MB *mb, float s0, float s1);
+
+static inline uint32_t w_hsh(uint32_t x) { x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16; return x; }
+static inline float    w_hf(uint32_t x) { return (float)(w_hsh(x) & 0xFFFFu) / 65535.0f; }
+
 int         w_tex_init(void);                                /* idempotent */
 const WTex *w_tex(void);
 BR_UV w1_uv(int id);
-BR_UV w2_uv(int id);
-BR_UV wb_uv(int variant);
 BR_UV ws_uv(int id);
-BR_UV wk_uv(int id);
+PG_Tex w2_sheet_tex(int k);
+BR_UV w2_uv(int id);  PG_Tex w2_tex(int id);  int w2_sheet(int id);     /* ground material: rect in its sheet, the sheet, the sheet index 0..3 */
+BR_UV wt_uv(int id);  PG_Tex wt_tex(int id);
+BR_UV wf_uv(int v);   PG_Tex wf_tex(int v);   int wf_sheet(int v);       /* facades */
+BR_UV wsf_uv(int v);  PG_Tex wsf_tex(void);
+BR_UV wp_uv(int id);  PG_Tex wp_tex(void);
+BR_UV wk_uv(int id);  PG_Tex wk_tex(int id);
+float w_tnoise(uint32_t seed, int x, int y, int w, int h, int cell);
+void  w_tex_env_init(void);
+
+/* ---------------------------------------------------------------- roadside walls, city canyon, gantries (world_walls.c) */
+enum { SC_FA0, SC_FA1, SC_FA2, SC_SHOP, SC_TREE, SC_LOW, SC_OBJ, SC_PROP, SC_SGN, SC_N };      /* scenery mesh categories, in paint order (far to near) */
+typedef struct { float s, o; int nf, var, shop, neon, tower, lot; } WBld;
+int  w_bld_get(int seg, int side, WBld *b);
+void w_bld_neon(int seg, int side, PG_V3 *centre, float *w, float *pw, PG_V3 *toroad, PG_V3 *across);
+void w_walls_segment(BR_MB *mbs[SC_N], int seg, int lod);
+void w_gantry_gen(void);
+int  w_gantry_count(void);
+float w_gantry_s(int i);
 
 /* ---------------------------------------------------------------- themes and light pools (world_theme.c) */
 typedef struct {

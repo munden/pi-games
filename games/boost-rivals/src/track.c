@@ -463,16 +463,19 @@ float br_track_ground(float s, int side, float o)
 
 /* ================================================================ road meshes */
 typedef struct {
-    PG_Mesh *g_a[3], *g_b[3];                  /* ground [lod]: as built (ascending s) / blocks reversed (descending s) */
-    PG_Mesh *r_a[3], *r_b[3];                  /* road, kerbs, barriers */
+    PG_Mesh *g_a[3][4], *g_b[3][4];            /* ground [lod][sheet]: as built (ascending s) / blocks reversed (descending s) */
+    PG_Mesh *ra_a[4], *ra_b[4];                /* lane asphalt, [road lod] */
+    PG_Mesh *rd_a[2], *rd_b[2];                /* road decals (alpha) */
+    PG_Mesh *r_a[4], *r_b[4];                  /* markings, kerbs, barriers [road lod] */
+    PG_Mesh *po_a, *po_b;                      /* tunnel portal faces */
     PG_Mesh *t_a[3], *t_b[3];                  /* tunnel shell (unlit) */
     PG_Mesh *u_a, *u_b;                        /* structures under the road surface (deck underside, piers): drawn before the road */
     PG_Mesh *s_a, *s_b;                        /* structures over it (towers, cables, underpass cross-road, dam tower): drawn after */
     PG_V3 origin;
 } SegMesh;
 static SegMesh *SM;
-static const float RCELL[3] = { 3.0f, 12.0f, 24.0f };      /* road cells: short near the camera (the software rasteriser loses huge clipped quads) */
-static const float GCELL[3] = { 4.0f, 24.0f, 24.0f };
+static const float RLOD_D[3] = { 30.0f, 75.0f, 160.0f };   /* road level of detail by segment distance (cells: W_RCELL) */
+static const float GCELL[3] = { 6.0f, 24.0f, 24.0f };
 static const float TCELL[3] = { 6.0f, 12.0f, 24.0f };
 
 static PG_V3 rowp(const BR_TrackPoint *p, float d) { return pg_v3_add(p->pos, pg_v3_scale(p->right, d)); }
@@ -492,109 +495,35 @@ static float lamp_b(float s, int lod)          /* tunnel lighting pools: 1 under
     return 1.0f - 0.5f * t;
 }
 
-static float under_dark(float s)               /* darkening beneath the cross-road of an underpass */
-{
-    float f = 1.0f;
-    for (int i = 0; i < nfeats; i++) {
-        if (feats[i].flag != BR_TF_UNDERPASS) continue;
-        float mid = 0.5f * (feats[i].s0 + feats[i].s1), ds = fabsf(br_track_delta(mid, s));
-        f *= 1.0f - 0.55f * smooth01(1.0f - ds / 12.0f);
-    }
-    return f;
-}
-
-typedef struct { int tun, lod; } CCtx;
-static PG_Color cell_col(const CCtx *c, float s, float d, float mul)
-{
-    if (c->tun) { float l = lamp_b(s, c->lod) * mul; l = l > 1 ? 1 : l; return pg_rgb((uint8_t)(255 * l), (uint8_t)(244 * l), (uint8_t)(222 * l)); }
-    return w_shade(s, d, mul * under_dark(s));
-}
-
-/* quad spanning d0..d1 across the road between samples A and B, uv rect `uv` (u across, v along) */
-static void road_quad(BR_MB *mb, const BR_TrackPoint *A, const BR_TrackPoint *B, float sa, float sb, float d0, float d1, float dy, BR_UV uv, const CCtx *c)
-{
-    PG_V3 up = pg_v3(0, 1, 0);
-    PG_V3 p[4] = { rowh(A, d0, dy), rowh(A, d1, dy), rowh(B, d1, dy), rowh(B, d0, dy) };
-    PG_Color col[4] = { cell_col(c, sa, d0, 1.0f), cell_col(c, sa, d1, 1.0f), cell_col(c, sb, d1, 1.0f), cell_col(c, sb, d0, 1.0f) };
-    float t[8] = { uv.u0, uv.v1, uv.u1, uv.v1, uv.u1, uv.v0, uv.u0, uv.v0 };
-    br_mb_quad(mb, p, t, col, &up, 0);
-}
-
-static int jersey_here(const BR_TrackPoint *A) { return T->region == BR_REGION_CITY || (A->flags & (BR_TF_BRIDGE | BR_TF_DAM | BR_TF_UNDERPASS | BR_TF_VIADUCT)); }
-
-static void road_cell(BR_MB *mb, float s_a, float cell, int lod)
-{
-    BR_TrackPoint A, B;
-    float s_b = s_a + cell;
-    br_track_at(s_a, &A); br_track_at(s_b, &B);
-    CCtx cc = { ((A.flags | B.flags) & BR_TF_TUNNEL) != 0, lod };
-    float wA = A.wall, wB = B.wall;
-    PG_V3 up = pg_v3(0, 1, 0);
-
-    if (lod == 0) {                                                  /* near: four strips, so no quad is huge once clipped */
-        BR_UV au = w1_uv(W1_ASPHALT);
-        for (int q = 0; q < 4; q++) {
-            float f0 = (float)q / 4.0f, f1 = (float)(q + 1) / 4.0f;
-            BR_UV sub = { au.u0 + (au.u1 - au.u0) * f0, au.v0, au.u0 + (au.u1 - au.u0) * f1, au.v1 };
-            road_quad(mb, &A, &B, s_a, s_b, -BR_ROAD_HALF + 2.0f * BR_ROAD_HALF * f0, -BR_ROAD_HALF + 2.0f * BR_ROAD_HALF * f1, 0.0f, sub, &cc);
-        }
-    } else road_quad(mb, &A, &B, s_a, s_b, -BR_ROAD_HALF, BR_ROAD_HALF, 0.0f, w1_uv(W1_ASPHALT), &cc);
-    /* markings: edge lines, double centre line, dashed lane lines (3.6 m either side of the centre) with a 12 m period at every LOD */
-    BR_UV white = w1_uv(W1_WHITE), dbl = w1_uv(W1_DBL);
-    for (int side = -1; side <= 1; side += 2) {
-        float e0 = side * 6.62f, e1 = side * 6.90f;
-        road_quad(mb, &A, &B, s_a, s_b, e0 < e1 ? e0 : e1, e0 < e1 ? e1 : e0, 0.014f, white, &cc);
-    }
-    road_quad(mb, &A, &B, s_a, s_b, -0.45f, 0.45f, 0.014f, dbl, &cc);
-    for (float sd = floorf(s_a / 12.0f) * 12.0f; sd < s_b; sd += 12.0f) {
-        float a0 = sd < s_a ? s_a : sd, a1 = sd + 6.0f > s_b ? s_b : sd + 6.0f;
-        if (a1 <= a0 + 0.01f) continue;
-        BR_TrackPoint P, Q;
-        br_track_at(a0, &P); br_track_at(a1, &Q);
-        for (int side = -1; side <= 1; side += 2) road_quad(mb, &P, &Q, a0, a1, side * 3.5f - 0.1f, side * 3.5f + 0.1f, 0.014f, white, &cc);
-    }
-    /* kerb and shoulder */
-    for (int side = -1; side <= 1; side += 2) {
-        BR_UV uv = w1_uv(W1_KERB);
-        float kerb_end = BR_ROAD_HALF + BR_KERB_W;
-        float wl = wA < wB ? wA : wB;
-        float k1A = wA < 9.65f ? wA : 9.6f, k1B = wB < 9.65f ? wB : 9.6f;
-        float uw = uv.u1 - uv.u0, fa = (k1A - BR_ROAD_HALF) / 2.4f, fb = (k1B - BR_ROAD_HALF) / 2.4f;
-        float f = 0.5f * (fa + fb); if (f > 1) f = 1;
-        PG_V3 p[4] = { rowh(&A, side * BR_ROAD_HALF, 0.012f), rowh(&A, side * k1A, 0.0f), rowh(&B, side * k1B, 0.0f), rowh(&B, side * BR_ROAD_HALF, 0.012f) };
-        PG_Color col[4] = { cell_col(&cc, s_a, side * BR_ROAD_HALF, 1), cell_col(&cc, s_a, side * k1A, 1), cell_col(&cc, s_b, side * k1B, 1), cell_col(&cc, s_b, side * BR_ROAD_HALF, 1) };
-        float t[8] = { uv.u0, uv.v1, uv.u0 + uw * f, uv.v1, uv.u0 + uw * f, uv.v0, uv.u0, uv.v0 };
-        br_mb_quad(mb, p, t, col, &up, 0);
-        (void)kerb_end; (void)wl;
-        if (wA > 9.7f || wB > 9.7f) {                              /* gravel run-off between the kerb and a set-back barrier */
-            float g0A = 9.6f, g0B = 9.6f, g1A = wA > 9.6f ? wA : 9.6f, g1B = wB > 9.6f ? wB : 9.6f;
-            PG_V3 q[4] = { rowh(&A, side * g0A, 0.0f), rowh(&A, side * g1A, -0.05f), rowh(&B, side * g1B, -0.05f), rowh(&B, side * g0B, 0.0f) };
-            PG_Color gc[4] = { cell_col(&cc, s_a, side * g0A, 1), cell_col(&cc, s_a, side * g1A, 1), cell_col(&cc, s_b, side * g1B, 1), cell_col(&cc, s_b, side * g0B, 1) };
-            BR_UV gu = w1_uv(W1_GRAVEL);
-            float gt[8] = { gu.u0, gu.v1, gu.u1, gu.v1, gu.u1, gu.v0, gu.u0, gu.v0 };
-            br_mb_quad(mb, q, gt, gc, &up, 0);
-        }
-    }
-    if (cc.tun) return;                                            /* the tunnel shell takes the place of the barrier */
-    /* barriers: inner face and top */
-    int jersey = jersey_here(&A);
-    float h = jersey ? 0.85f : 0.9f;
-    BR_UV uvf = w1_uv(jersey ? W1_JERSEY : W1_BARRIER);
-    for (int side = -1; side <= 1; side += 2) {
-        PG_V3 inward = pg_v3_scale(hright(&A), (float)-side);
-        PG_V3 p[4] = { rowh(&A, side * wA, 0), rowh(&B, side * wB, 0), rowh(&B, side * wB, h), rowh(&A, side * wA, h) };
-        PG_Color col[4] = { cell_col(&cc, s_a, side * wA, 1), cell_col(&cc, s_b, side * wB, 1), cell_col(&cc, s_b, side * wB, 1), cell_col(&cc, s_a, side * wA, 1) };
-        float t[8] = { uvf.u0, uvf.v0, uvf.u0, uvf.v1, uvf.u1, uvf.v1, uvf.u1, uvf.v0 };
-        br_mb_quad(mb, p, t, col, &inward, 0);
-        float tu = uvf.u0 + 0.55f * (uvf.u1 - uvf.u0), tw = 0.04f * (uvf.u1 - uvf.u0);
-        PG_V3 q[4] = { rowh(&A, side * wA, h), rowh(&A, side * (wA + 0.35f), h), rowh(&B, side * (wB + 0.35f), h), rowh(&B, side * wB, h) };
-        float tt[8] = { tu, uvf.v0, tu + tw, uvf.v0, tu + tw, uvf.v1, tu, uvf.v1 };
-        br_mb_quad(mb, q, tt, col, &up, 0);
-    }
-}
-
 /* ---- ground beside the road */
-static void ground_cell(BR_MB *mb, float s_a, float cell)
+static PG_Color lerpc(PG_Color a, PG_Color b, float t)
+{
+    return pg_rgb((uint8_t)(a.r + (b.r - a.r) * t), (uint8_t)(a.g + (b.g - a.g) * t), (uint8_t)(a.b + (b.b - a.b) * t));
+}
+
+/* one profile strip (p0 p1 = inner / outer at A, p2 p3 = outer / inner at B), split across its width so wide slopes keep their texel density */
+static void ground_strip(BR_MB **mb, const PG_V3 p[4], const PG_Color c[4], int mat, int lod, int phase)
+{
+    PG_V3 up = pg_v3(0, 1, 0);
+    float width = 0.5f * (pg_v3_len(pg_v3_sub(p[1], p[0])) + pg_v3_len(pg_v3_sub(p[2], p[3])));
+    int n = lod == 0 ? (int)ceilf(width / 8.0f) : lod == 1 ? (int)ceilf(width / 16.0f) : 1;
+    if (n < 1) n = 1;
+    if (n > 5) n = 5;
+    BR_UV uv0 = w2_uv(mat);
+    int sh = w2_sheet(mat);
+    for (int k = 0; k < n; k++) {
+        float t0 = (float)k / (float)n, t1 = (float)(k + 1) / (float)n;
+        PG_V3 q[4] = { pg_v3_lerp(p[0], p[1], t0), pg_v3_lerp(p[0], p[1], t1), pg_v3_lerp(p[3], p[2], t1), pg_v3_lerp(p[3], p[2], t0) };
+        PG_Color qc[4] = { lerpc(c[0], c[1], t0), lerpc(c[0], c[1], t1), lerpc(c[3], c[2], t1), lerpc(c[3], c[2], t0) };
+        BR_UV uv = uv0;
+        int h = (int)(w_hsh((uint32_t)(phase * 31 + k * 7 + mat)) & 3u);
+        if (h & 1) { uv.u0 = uv0.u1; uv.u1 = uv0.u0; }
+        if (h & 2) { uv.v0 = uv0.v1; uv.v1 = uv0.v0; }
+        br_mb_quad_uv(mb[sh], q, uv, qc, &up, 0);
+    }
+}
+
+static void ground_cell(BR_MB **mb, float s_a, float cell, int lod)
 {
     BR_TrackPoint A, B;
     float s_b = s_a + cell;
@@ -632,9 +561,7 @@ static void ground_cell(BR_MB *mb, float s_a, float cell)
                 float sk = k < 2 ? s_a : s_b;
                 c[k] = mulc(w_shade(sk, so, jit), t, 1.0f);
             }
-            BR_UV uv = w2_uv(mat);
-            if (((int)(s_a / cell)) & 1) { float t0 = uv.u0; uv.u0 = uv.u1; uv.u1 = t0; }
-            br_mb_quad_uv(mb, p, uv, c, &up, 0);
+            ground_strip(mb, p, c, mat, lod, (int)(s_a / cell) * 5 + i + (side > 0 ? 3 : 0));
         }
     }
     if (!tun) return;
@@ -652,7 +579,8 @@ static void ground_cell(BR_MB *mb, float s_a, float cell)
         p[2] = rowp(&B, prof[i + 1][0]); p[2].y = B.pos.y + prof[i + 1][1]; p[3] = rowp(&B, prof[i][0]); p[3].y = B.pos.y + prof[i][1];
         PG_Color c[4];
         for (int k = 0; k < 4; k++) c[k] = w_shade(k < 2 ? s_a : s_b, prof[i + (k == 1 || k == 2)][0], 0.9f);
-        br_mb_quad_uv(mb, p, w2_uv((i == 2 || i == 3) ? topmat : sidemat), c, &up, 0);
+        int tm = (i == 2 || i == 3) ? topmat : sidemat;
+        br_mb_quad_uv(mb[w2_sheet(tm)], p, w2_uv(tm), c, &up, 0);
     }
     if (T->region == BR_REGION_COAST)
         for (int side = -1; side <= 1; side += 2) {          /* sheer skirts down to the sea beside the block */
@@ -660,7 +588,7 @@ static void ground_cell(BR_MB *mb, float s_a, float cell)
             PG_V3 p[4] = { rowp(&A, o), rowp(&B, o), rowp(&B, o), rowp(&A, o) };
             p[0].y = A.pos.y - 1.5f; p[1].y = B.pos.y - 1.5f; p[2].y = BR_SEA_Y + 0.3f; p[3].y = BR_SEA_Y + 0.3f;
             PG_V3 out = pg_v3_scale(hright(&A), (float)side);
-            br_mb_quad_uv(mb, p, w2_uv(W2_CLIFF), NULL, &out, 0);
+            br_mb_quad_uv(mb[w2_sheet(W2_CLIFF)], p, w2_uv(W2_CLIFF), NULL, &out, 0);
         }
 }
 
@@ -869,32 +797,47 @@ static void build_meshes(void)
 {
     SM = calloc((size_t)NSEG, sizeof *SM);
     if (!SM) pg_fatal("out of memory (track meshes)");
-    BR_MB *mb = br_mb_new();
+    BR_MB *mb = br_mb_new(), *gb[4];
+    for (int k = 0; k < 4; k++) gb[k] = br_mb_new();
     for (int i = 0; i < NSEG; i++) {
         SegMesh *sm = &SM[i];
         float s0 = (float)i * BR_SEG_LEN;
         BR_TrackPoint M; br_track_at(s0 + BR_SEG_LEN * 0.5f, &M);
         sm->origin = M.pos;
         for (int lod = 0; lod < 3; lod++) {
-            br_mb_reset(mb);
+            for (int k = 0; k < 4; k++) br_mb_reset(gb[k]);
             int n = (int)(BR_SEG_LEN / GCELL[lod]);
-            for (int j = 0; j < n; j++) { ground_cell(mb, s0 + (float)j * GCELL[lod], GCELL[lod]); br_mb_block(mb); }
-            if (br_mb_tris(mb) > 0) sm->g_a[lod] = br_mb_finish_pair(mb, sm->origin, &sm->g_b[lod]);
+            for (int j = 0; j < n; j++) { ground_cell(gb, s0 + (float)j * GCELL[lod], GCELL[lod], lod); for (int k = 0; k < 4; k++) br_mb_block(gb[k]); }
+            for (int k = 0; k < 4; k++) if (br_mb_tris(gb[k]) > 0) sm->g_a[lod][k] = br_mb_finish_pair(gb[k], sm->origin, &sm->g_b[lod][k]);
             br_mb_reset(mb);
-            n = (int)(BR_SEG_LEN / RCELL[lod]);
-            for (int j = 0; j < n; j++) { road_cell(mb, s0 + (float)j * RCELL[lod], RCELL[lod], lod); br_mb_block(mb); }
-            for (int f = 0; f < nfeats; f++) {                                   /* portals belong to the first/last cell of a tunnel */
-                if (feats[f].flag != BR_TF_TUNNEL) continue;
-                if (feats[f].s0 >= s0 && feats[f].s0 < s0 + BR_SEG_LEN) { emit_portal(mb, feats[f].s0, -1); br_mb_block(mb); }
-                if (feats[f].s1 >= s0 && feats[f].s1 < s0 + BR_SEG_LEN) { emit_portal(mb, feats[f].s1, +1); br_mb_block(mb); }
-            }
-            sm->r_a[lod] = br_mb_finish_pair(mb, sm->origin, &sm->r_b[lod]);
             br_mb_reset(mb);
             float tc = TCELL[lod];
             n = (int)(BR_SEG_LEN / tc);
             for (int j = 0; j < n; j++) { tunnel_cell(mb, s0 + (float)j * tc, tc, lod); br_mb_block(mb); }
             if (br_mb_tris(mb) > 0) sm->t_a[lod] = br_mb_finish_pair(mb, sm->origin, &sm->t_b[lod]);
         }
+        for (int lod = 0; lod < 4; lod++) {
+            int n = (int)floorf(BR_SEG_LEN / W_RCELL[lod] + 0.5f);
+            float cell = BR_SEG_LEN / (float)n;
+            br_mb_reset(mb);
+            for (int j = 0; j < n; j++) { w_road_asphalt(mb, s0 + (float)j * cell, cell, lod); br_mb_block(mb); }
+            sm->ra_a[lod] = br_mb_finish_pair(mb, sm->origin, &sm->ra_b[lod]);
+            br_mb_reset(mb);
+            for (int j = 0; j < n; j++) { w_road_marks(mb, s0 + (float)j * cell, cell, lod); br_mb_block(mb); }
+            sm->r_a[lod] = br_mb_finish_pair(mb, sm->origin, &sm->r_b[lod]);
+            if (lod < 2) {
+                br_mb_reset(mb);
+                w_road_decals(mb, s0, s0 + BR_SEG_LEN); br_mb_block(mb);
+                if (br_mb_tris(mb) > 0) sm->rd_a[lod] = br_mb_finish_pair(mb, sm->origin, &sm->rd_b[lod]);
+            }
+        }
+        br_mb_reset(mb);
+        for (int f = 0; f < nfeats; f++) {                                   /* portals belong to the first/last cell of a tunnel */
+            if (feats[f].flag != BR_TF_TUNNEL) continue;
+            if (feats[f].s0 >= s0 && feats[f].s0 < s0 + BR_SEG_LEN) { emit_portal(mb, feats[f].s0, -1); br_mb_block(mb); }
+            if (feats[f].s1 >= s0 && feats[f].s1 < s0 + BR_SEG_LEN) { emit_portal(mb, feats[f].s1, +1); br_mb_block(mb); }
+        }
+        if (br_mb_tris(mb) > 0) sm->po_a = br_mb_finish_pair(mb, sm->origin, &sm->po_b);
         br_mb_reset(mb);
         for (int j = 0; j < 4; j++) { structure_cell(mb, s0 + (float)j * 6.0f, 6.0f, 0); br_mb_block(mb); }
         if (br_mb_tris(mb) > 0) sm->u_a = br_mb_finish_pair(mb, sm->origin, &sm->u_b);
@@ -903,6 +846,7 @@ static void build_meshes(void)
         if (br_mb_tris(mb) > 0) sm->s_a = br_mb_finish_pair(mb, sm->origin, &sm->s_b);
     }
     br_mb_free(mb);
+    for (int k = 0; k < 4; k++) br_mb_free(gb[k]);
 }
 
 static void free_meshes(void)
@@ -910,10 +854,12 @@ static void free_meshes(void)
     if (!SM) return;
     for (int i = 0; i < NSEG; i++) {
         for (int l = 0; l < 3; l++) {
-            br_mesh_free_pair(SM[i].g_a[l], SM[i].g_b[l]);
-            br_mesh_free_pair(SM[i].r_a[l], SM[i].r_b[l]);
+            for (int k = 0; k < 4; k++) br_mesh_free_pair(SM[i].g_a[l][k], SM[i].g_b[l][k]);
             br_mesh_free_pair(SM[i].t_a[l], SM[i].t_b[l]);
         }
+        for (int l = 0; l < 4; l++) { br_mesh_free_pair(SM[i].ra_a[l], SM[i].ra_b[l]); br_mesh_free_pair(SM[i].r_a[l], SM[i].r_b[l]); }
+        for (int l = 0; l < 2; l++) br_mesh_free_pair(SM[i].rd_a[l], SM[i].rd_b[l]);
+        br_mesh_free_pair(SM[i].po_a, SM[i].po_b);
         br_mesh_free_pair(SM[i].s_a, SM[i].s_b);
         br_mesh_free_pair(SM[i].u_a, SM[i].u_b);
     }
@@ -961,6 +907,7 @@ int br_track_init(void)
 }
 void br_track_update(void) {}
 
+static int wskip(const char *n) { const char *e = getenv("BR_WSKIP"); return e && strstr(e, n); }
 void br_track_render(SDL_Renderer *r, int phase)
 {
     (void)r;
@@ -980,13 +927,21 @@ void br_track_render(SDL_Renderer *r, int phase)
         SegMesh *sm = &SM[sg];
         float d = vis.dist[i];
         int lod = d < 70.0f ? 0 : d < 200.0f ? 1 : 2;
+        int rl = d < RLOD_D[0] ? 0 : d < RLOD_D[1] ? 1 : d < RLOD_D[2] ? 2 : 3;
         BR_TrackPoint M; br_track_at(br_track_seg_mid(sg), &M);
         PG_V3 to_eye = pg_v3_sub(v->eye, M.pos);
         int against = pg_v3_dot(to_eye, M.tan) > 0;       /* camera ahead of the segment, looking against the direction of play */
         PG_M4 m = pg_m4_translate(sm->origin.x, sm->origin.y, sm->origin.z);
-        if (sm->g_a[lod]) pg3d_mesh(against ? sm->g_a[lod] : sm->g_b[lod], tx->w2, &m, white, PG3D_BG);
+        if (!wskip("ground"))
+            for (int k = 0; k < 4; k++)
+                if (sm->g_a[lod][k]) pg3d_mesh(against ? sm->g_a[lod][k] : sm->g_b[lod][k], w2_sheet_tex(k), &m, white, PG3D_BG);
         if (sm->u_a && lod < 2) pg3d_mesh(against ? sm->u_a : sm->u_b, tx->w1, &m, white, PG3D_BG);
-        pg3d_mesh(against ? sm->r_a[lod] : sm->r_b[lod], tx->w1, &m, white, PG3D_BG);
+        if (!wskip("road")) {
+            pg3d_mesh(against ? sm->ra_a[rl] : sm->ra_b[rl], rl == 0 ? tx->rd0 : tx->rd1, &m, white, PG3D_BG);
+            if (rl < 2 && sm->rd_a[rl]) pg3d_mesh(against ? sm->rd_a[rl] : sm->rd_b[rl], tx->rdc, &m, white, PG3D_BG);
+            pg3d_mesh(against ? sm->r_a[rl] : sm->r_b[rl], tx->wm, &m, white, PG3D_BG);
+            if (sm->po_a) pg3d_mesh(against ? sm->po_a : sm->po_b, tx->w1, &m, white, PG3D_BG);
+        }
         if (sm->s_a && lod < 2) pg3d_mesh(against ? sm->s_a : sm->s_b, tx->w1, &m, white, PG3D_BG);
         if (sm->t_a[lod]) pg3d_mesh(against ? sm->t_a[lod] : sm->t_b[lod], tx->w1, &m, white, PG3D_BG | PG3D_UNLIT);
         br_scenery_segment(sg, lod, against);

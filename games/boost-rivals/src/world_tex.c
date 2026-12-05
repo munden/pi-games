@@ -9,7 +9,7 @@
 
 static WTex tex;
 static int  done;
-static struct { int x, y, w, h; } r1[W1_COUNT], r2[W2_COUNT], rs[WS_COUNT], rk[WK_COUNT];
+static struct { int x, y, w, h; } r1[W1_COUNT], rs[WS_COUNT];
 
 const WTex *w_tex(void) { return &tex; }
 
@@ -19,14 +19,7 @@ static BR_UV uv_of(int x, int y, int w, int h)
     return u;
 }
 BR_UV w1_uv(int id) { id = id < 0 || id >= W1_COUNT ? 0 : id; return uv_of(r1[id].x, r1[id].y, r1[id].w, r1[id].h); }
-BR_UV w2_uv(int id) { id = id < 0 || id >= W2_COUNT ? 0 : id; return uv_of(r2[id].x, r2[id].y, r2[id].w, r2[id].h); }
 BR_UV ws_uv(int id) { id = id < 0 || id >= WS_COUNT ? 0 : id; return uv_of(rs[id].x, rs[id].y, rs[id].w, rs[id].h); }
-BR_UV wk_uv(int id) { id = id < 0 || id >= WK_COUNT ? 0 : id; return uv_of(rk[id].x, rk[id].y, rk[id].w, rk[id].h); }
-BR_UV wb_uv(int v)
-{
-    v = v < 0 ? 0 : v >= WB_COUNT ? WB_COUNT - 1 : v;
-    return uv_of((v & 3) * 32, (v >> 2) * 64, 32, 64);
-}
 
 /* ---------------------------------------------------------------- helpers */
 static uint32_t rgb(uint32_t c) { return PG_RGB24(c); }
@@ -58,9 +51,7 @@ static void put(PG_Image *sheet, PG_Image *im, int x, int y, int *rx, int *ry, i
     pg_img_free(im);
 }
 #define P1(id_, px_, py_, im_) put(s1, im_, px_, py_, &r1[id_].x, &r1[id_].y, &r1[id_].w, &r1[id_].h)
-#define P2(id_, px_, py_, im_) put(s2, im_, px_, py_, &r2[id_].x, &r2[id_].y, &r2[id_].w, &r2[id_].h)
 #define PS(id_, px_, py_, im_) put(sg, im_, px_, py_, &rs[id_].x, &rs[id_].y, &rs[id_].w, &rs[id_].h)
-#define PK(id_, px_, py_, w__, h__, im_) put(sk, im_, px_, py_, &rk[id_].x, &rk[id_].y, &rk[id_].w, &rk[id_].h)
 
 /* ---------------------------------------------------------------- w1: road, kerb, barrier ... */
 static PG_Tex paint_w1(void)
@@ -123,115 +114,6 @@ static PG_Tex paint_w1(void)
     return t;
 }
 
-/* ---------------------------------------------------------------- w2: ground */
-static PG_Image *mat(uint32_t base, float amt, int n, uint32_t seed, uint32_t dark, uint32_t light)
-{
-    PG_Image *im = scratch(32, 32, rgb(base));
-    blotch(im, rgb(base), amt, n, 2, 6, seed);
-    if (dark) blotch(im, rgb(dark), 0.1f, 8, 1, 3, seed + 2);
-    if (light) blotch(im, rgb(light), 0.08f, 8, 1, 3, seed + 4);
-    pg_img_noise(im, 10, seed + 6);
-    return im;
-}
-
-static PG_Tex paint_w2(void)
-{
-    PG_Image *s2 = pg_img_new(128, 128, rgb(0x808080)), *im;
-    im = mat(0x4E8C37, 0.22f, 40, 41, 0x2F6A2A, 0); P2(W2_GRASS, 0, 0, im);
-    im = scratch(32, 32, rgb(0x7D746A));
-    for (int j = 0; j < 32; j += 5) pg_img_rect(im, 0, j + (int)(hsh((uint32_t)j) % 3u), 32, 2, PG_ARGB(70, 40, 30, 25));
-    blotch(im, rgb(0x7D746A), 0.2f, 24, 2, 5, 51); pg_img_noise(im, 12, 8);
-    P2(W2_ROCK, 32, 0, im);
-    im = scratch(32, 32, rgb(0xD7BF8A));
-    for (int j = 0; j < 32; j += 3) pg_img_rect(im, 0, j, 32, 1, PG_ARGB(40, 150, 110, 60));
-    blotch(im, rgb(0xD7BF8A), 0.1f, 20, 1, 3, 61); pg_img_noise(im, 9, 9);
-    P2(W2_SAND, 64, 0, im);
-    im = scratch(32, 32, rgb(0xA67F58));
-    for (int i = 0; i < 32; i += 4) pg_img_rect(im, i + (int)(hsh((uint32_t)i + 9u) % 3u), 0, 2, 32, PG_ARGB(70, 70, 40, 20));
-    for (int j = 3; j < 32; j += 7) pg_img_rect(im, 0, j, 32, 1, PG_ARGB(60, 255, 220, 170));
-    blotch(im, rgb(0xA67F58), 0.18f, 18, 2, 5, 71); pg_img_noise(im, 12, 10);
-    P2(W2_CLIFF, 96, 0, im);
-    im = mat(0x8B9A4A, 0.2f, 34, 81, 0x3E6B2F, 0xC9B36A); P2(W2_HILL, 0, 32, im);
-    im = scratch(32, 32, rgb(0x6B6D74));                                    /* pavement slabs */
-    for (int j = 0; j < 32; j += 8) pg_img_rect(im, 0, j, 32, 1, PG_ARGB(90, 20, 20, 25));
-    for (int i = 0; i < 32; i += 16) pg_img_rect(im, i, 0, 1, 32, PG_ARGB(70, 20, 20, 25));
-    blotch(im, rgb(0x6B6D74), 0.1f, 14, 2, 4, 101); pg_img_noise(im, 9, 11);
-    P2(W2_PAVE, 32, 32, im);
-    im = mat(0xE8EEF6, 0.06f, 26, 111, 0xB4C4DC, 0xFFFFFF); P2(W2_SNOW, 64, 32, im);
-    im = mat(0x8A8174, 0.2f, 40, 121, 0x5E574C, 0xB8AE98); P2(W2_GRAVEL, 96, 32, im);
-    im = mat(0x234A2A, 0.28f, 54, 131, 0x12301C, 0x3A6B38); P2(W2_FOREST, 0, 64, im);
-    im = scratch(32, 32, rgb(0xB6B2A6));                                    /* dam face: horizontal pour lines, buttress joints */
-    for (int j = 0; j < 32; j += 4) pg_img_rect(im, 0, j, 32, 1, PG_ARGB(70, 40, 40, 40));
-    for (int i = 0; i < 32; i += 16) pg_img_rect(im, i, 0, 2, 32, PG_ARGB(90, 30, 30, 30));
-    blotch(im, rgb(0xB6B2A6), 0.12f, 16, 2, 5, 141); pg_img_gradient_v(im, 0, 0, 32, 32, PG_ARGB(0, 0, 0, 0), PG_ARGB(60, 20, 30, 20));
-    pg_img_noise(im, 9, 12);
-    P2(W2_DAM, 32, 64, im);
-    im = scratch(32, 32, rgb(0x1D4A73));                                    /* water: ripples and sky glints */
-    pg_img_gradient_v(im, 0, 0, 32, 32, rgb(0x234F7C), rgb(0x16385C));
-    for (int j = 1; j < 32; j += 4) pg_img_rect(im, (int)(hsh((uint32_t)j) % 20u), j, 6 + (int)(hsh((uint32_t)j + 3u) % 10u), 1, PG_ARGB(110, 150, 200, 235));
-    pg_img_noise(im, 8, 13);
-    P2(W2_WATER, 64, 64, im);
-    im = scratch(32, 32, rgb(0x2A2C36));                                    /* city ground: dark blocks with faint lit specks */
-    for (int j = 0; j < 32; j += 8) pg_img_rect(im, 0, j, 32, 1, PG_ARGB(110, 12, 12, 18));
-    for (int i = 0; i < 32; i += 8) pg_img_rect(im, i, 0, 1, 32, PG_ARGB(110, 12, 12, 18));
-    for (int k = 0; k < 14; k++) pg_img_rect(im, (int)(hsh((uint32_t)k * 3u) % 32u), (int)(hsh((uint32_t)k * 3u + 1u) % 32u), 1, 1, rgb(k & 1 ? 0xFFD890 : 0x9FD8FF));
-    pg_img_noise(im, 7, 14);
-    P2(W2_CITY, 96, 64, im);
-    im = scratch(32, 32, rgb(0x1B4466));                                    /* open sea: darker, long ripple lines */
-    pg_img_gradient_v(im, 0, 0, 32, 32, rgb(0x1F5078), rgb(0x143556));
-    for (int j = 0; j < 32; j += 3) pg_img_rect(im, (int)(hsh((uint32_t)j + 50u) % 16u), j, 10 + (int)(hsh((uint32_t)j + 53u) % 14u), 1, PG_ARGB(90, 170, 215, 240));
-    pg_img_noise(im, 7, 15);
-    P2(W2_SEA, 0, 96, im);
-    im = mat(0x1E3E26, 0.26f, 50, 151, 0x0F2A18, 0x335A33); P2(W2_VALLEY, 32, 96, im);
-    im = scratch(32, 32, rgb(0xCBD3DE));                                    /* snowy rock */
-    blotch(im, rgb(0xCBD3DE), 0.1f, 22, 2, 5, 161); blotch(im, rgb(0x6F6A66), 0.2f, 12, 1, 4, 163);
-    for (int j = 0; j < 32; j += 6) pg_img_rect(im, 0, j + (int)(hsh((uint32_t)j) % 3u), 32, 1, PG_ARGB(70, 60, 60, 70));
-    pg_img_noise(im, 10, 16);
-    P2(W2_SNOWROCK, 64, 96, im);
-    im = scratch(32, 32, rgb(0x6F665D));                                    /* road cut: vertical strata */
-    for (int i = 0; i < 32; i += 3) pg_img_rect(im, i + (int)(hsh((uint32_t)i + 7u) % 2u), 0, 1 + (int)(hsh((uint32_t)i) % 2u), 32, PG_ARGB(80, 30, 25, 20));
-    for (int j = 4; j < 32; j += 9) pg_img_rect(im, 0, j, 32, 1, PG_ARGB(60, 200, 190, 170));
-    blotch(im, rgb(0x6F665D), 0.18f, 18, 2, 5, 171); pg_img_noise(im, 12, 17);
-    P2(W2_CUT, 96, 96, im);
-    pg_img_ps1(s2);
-    PG_Tex t = pg3d_texture(s2);
-    pg_img_free(s2);
-    return t;
-}
-
-/* ---------------------------------------------------------------- facades */
-static PG_Tex paint_bld(void)
-{
-    static const uint32_t wall[WB_COUNT] = { 0x3A3F55, 0x4A3F4F, 0x2F4650, 0x55504A, 0x3C4A66, 0x5A4A5E, 0x34524A, 0x4F4A3C };
-    static const uint32_t lit[WB_COUNT]  = { 0xFFD27A, 0xFFE9A8, 0x9FE3FF, 0xFFC070, 0xFFF0C8, 0xFFB86B, 0xC8F5FF, 0xFFDC90 };
-    PG_Image *sheet = pg_img_new(128, 128, rgb(0x202030));
-    for (int v = 0; v < WB_COUNT; v++) {
-        PG_Image *im = scratch(32, 64, rgb(wall[v]));
-        pg_img_gradient_v(im, 0, 0, 32, 64, rgb(wall[v]), pg_argb_scale(rgb(wall[v]), 0.7f));
-        int cols = 4 + (v & 1), rows = 9;
-        float cw = 32.0f / (float)cols;
-        for (int j = 0; j < rows; j++)
-            for (int i = 0; i < cols; i++) {
-                uint32_t h = hsh((uint32_t)(v * 977 + j * 31 + i * 7));
-                int on = (h & 7u) < 5u;
-                uint32_t c = on ? (((h >> 8) & 3u) == 0u ? lit[(v + 3) % WB_COUNT] : lit[v]) : rgb(0x141826);
-                int x = (int)((float)i * cw) + 1, y = 3 + j * 6;
-                pg_img_rect(im, x, y, (int)cw - 2, 4, c);
-                if (on) pg_img_rect(im, x, y, (int)cw - 2, 1, pg_argb_scale(c, 1.15f));
-            }
-        pg_img_rect(im, 0, 0, 32, 2, pg_argb_scale(rgb(wall[v]), 1.4f));         /* roof edge */
-        pg_img_rect(im, 0, 60, 32, 4, rgb(0x15161E));                             /* dark ground floor band */
-        for (int i = 2; i < 30; i += 9) pg_img_rect(im, i, 58, 6, 3, rgb(0xFFE6B0));   /* shop windows */
-        pg_img_noise(im, 5, (uint32_t)v + 20u);
-        blit(sheet, im, (v & 3) * 32, (v >> 2) * 64);
-        pg_img_free(im);
-    }
-    pg_img_ps1(sheet);
-    PG_Tex t = pg3d_texture(sheet);
-    pg_img_free(sheet);
-    return t;
-}
-
 /* ---------------------------------------------------------------- neon panels and pictogram signs */
 static PG_Image *neon(int v)
 {
@@ -278,56 +160,13 @@ static PG_Tex paint_sgn(void)
     return t;
 }
 
-/* ---------------------------------------------------------------- stars, skyline, ridge (alpha cut-outs) */
-static PG_Tex paint_sky(void)
-{
-    PG_Image *sk = pg_img_new(128, 128, 0x00FFFFFFu), *im;
-    im = scratch(128, 64, 0x00FFFFFFu);                                     /* stars */
-    for (int i = 0; i < 90; i++) {
-        float x = hf((uint32_t)i * 5u + 1u) * 128.0f, y = hf((uint32_t)i * 5u + 2u) * 64.0f, b = 0.80f + 0.20f * hf((uint32_t)i * 5u + 3u);
-        uint32_t c = PG_ARGB(255, (int)(235 * b), (int)(242 * b), (int)(255 * b));
-        pg_img_rect(im, (int)x, (int)y, 1, 1, c);
-        if (i % 11 == 0) { pg_img_rect(im, (int)x - 1, (int)y, 3, 1, PG_ARGB(255, 225, 235, 255)); pg_img_rect(im, (int)x, (int)y - 1, 1, 3, PG_ARGB(255, 225, 235, 255)); }
-    }
-    PK(WK_STARS, 0, 0, 128, 64, im);
-    im = scratch(128, 32, 0x00181828u);                                     /* skyline: silhouettes with lit windows, height up = v 0 */
-    {
-        int x = 0;
-        for (int i = 0; x < 128; i++) {
-            int w = 5 + (int)(hsh((uint32_t)i * 3u) % 9u), h = 8 + (int)(hsh((uint32_t)i * 3u + 1u) % 22u);
-            if (x + w > 128) w = 128 - x;
-            pg_img_rect(im, x, 32 - h, w, h, rgb(0x161828));
-            for (int j = 34 - h; j < 30; j += 3) for (int k = x + 1; k < x + w - 1; k += 2)
-                if (hsh((uint32_t)(j * 131 + k)) % 5u < 2u) pg_img_rect(im, k, j, 1, 1, rgb(hsh((uint32_t)(j + k)) & 1u ? 0xFFD890 : 0xA8E0FF));
-            if (h > 24) pg_img_rect(im, x + w / 2, 32 - h - 3, 1, 3, rgb(0xFF4A3A));          /* aircraft warning lamp, constant */
-            x += w + (int)(hsh((uint32_t)i * 3u + 2u) % 3u);
-        }
-    }
-    PK(WK_SKYLINE, 0, 64, 128, 32, im);
-    im = scratch(128, 32, 0x002E3A52u);                                     /* ridge: peaks, snow on top */
-    for (int x = 0; x < 128; x++) {
-        float a = sinf((float)x * 0.11f) * 5.0f + sinf((float)x * 0.27f + 1.0f) * 3.0f + sinf((float)x * 0.05f) * 6.0f;
-        int top = 14 - (int)a;
-        if (top < 1) top = 1;
-        pg_img_rect(im, x, top, 1, 32 - top, rgb(0x2E3A52));
-        int snow = top + 3 + (int)(hsh((uint32_t)x) % 2u);
-        if (top < 11) pg_img_rect(im, x, top, 1, snow - top, rgb(0xE6ECF6));
-    }
-    PK(WK_RIDGE, 0, 96, 128, 32, im);
-    pg_img_ps1(sk);
-    PG_Tex t = pg3d_texture(sk);
-    pg_img_free(sk);
-    return t;
-}
-
 int w_tex_init(void)
 {
     if (done) return 0;
     tex.w1 = paint_w1();
-    tex.w2 = paint_w2();
-    tex.bld = paint_bld();
     tex.sgn = paint_sgn();
-    tex.sky = paint_sky();
+    w_tex_env_init();
+    w_tex_road_init(&tex);
     done = 1;
     return 0;
 }
