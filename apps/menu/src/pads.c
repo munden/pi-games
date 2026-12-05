@@ -230,3 +230,119 @@ static void map_render(SDL_Renderer *r)
 static void map_shutdown(void) { if (joy) SDL_JoystickClose(joy); joy = NULL; }
 
 const PG_Game padmap_game = { "menu-padmap", "Teach controller", map_init, map_update, map_render, map_shutdown };
+
+/* ----------------------------------------------------------------- result of pairing
+ * padresult: the end of `tools/pg gamepad`. $PG_MENU_STATE ok|fail, $PG_MENU_MSG headline ('|' splits lines), $PG_MENU_HINT smaller lines.
+ * Below them the live state of the controller as the SDK sees it: name, USB or Bluetooth, battery (a pad that connects while this
+ * screen is up shows up by itself within two seconds), or why none is there. Tap OK to leave. */
+static void upcase(char *s) { for (; *s; s++) if (*s >= 'a' && *s <= 'z') *s = (char)(*s - 32); }
+
+static void icon_bt(SDL_Renderer *r, float cx, float cy, float h, PG_Color c)
+{
+    static const float P[6][2] = { { -0.5f, -0.5f }, { 0.5f, 0.5f }, { 0.0f, 1.0f }, { 0.0f, -1.0f }, { 0.5f, -0.5f }, { -0.5f, 0.5f } };
+    for (int i = 0; i < 5; i++) pg_line(r, cx + P[i][0] * h * 0.5f, cy + P[i][1] * h * 0.5f, cx + P[i + 1][0] * h * 0.5f, cy + P[i + 1][1] * h * 0.5f, 3, c);
+}
+
+static void icon_usb(SDL_Renderer *r, float cx, float cy, float h, PG_Color c)      /* a plug with its cable */
+{
+    float w = h * 0.55f;
+    pg_line(r, cx - h * 0.95f, cy, cx - h * 0.2f, cy, 4, c);                         /* cable */
+    pg_rect(r, cx + h * 0.15f, cy, h * 0.7f, w, 0, c);                               /* plug body */
+    pg_rect(r, cx + h * 0.15f, cy, h * 0.7f - 6, w - 6, 0, pg_rgb(34, 42, 86));
+    pg_rect(r, cx + h * 0.05f, cy - w * 0.17f, 5, 5, 0, c);
+    pg_rect(r, cx + h * 0.25f, cy - w * 0.17f, 5, 5, 0, c);
+    pg_rect(r, cx + h * 0.05f, cy + w * 0.17f, 5, 5, 0, c);
+    pg_rect(r, cx + h * 0.25f, cy + w * 0.17f, 5, 5, 0, c);
+}
+
+static void icon_battery(SDL_Renderer *r, float x, float y, int pct, bool charging, bool wired)   /* x = left, y = centre */
+{
+    PG_Color edge = pg_rgb(220, 228, 250);
+    pg_rect(r, x + 30, y, 60, 28, 0, edge);
+    pg_rect(r, x + 30, y, 54, 22, 0, pg_rgb(18, 22, 48));
+    pg_rect(r, x + 64, y, 5, 12, 0, edge);
+    if (pct >= 0) {
+        PG_Color f = pct <= 15 ? pg_rgb(240, 80, 70) : pct <= 40 ? pg_rgb(250, 190, 60) : pg_rgb(80, 210, 120);
+        float w = 50.0f * (float)pct / 100.0f;
+        if (w < 4) w = 4;
+        pg_rect(r, x + 5 + w * 0.5f, y, w, 18, 0, f);
+    } else {
+        pg_text(r, x + 24, y - 7, 2, edge, "?");
+    }
+    if (charging || wired) {
+        PG_Color b = pg_rgb(255, 235, 120);
+        pg_line(r, x + 34, y - 11, x + 26, y + 1, 3, b); pg_line(r, x + 26, y + 1, x + 36, y + 1, 3, b); pg_line(r, x + 36, y + 1, x + 28, y + 12, 3, b);
+    }
+}
+
+static int pr_init(SDL_Renderer *r) { (void)r; return 0; }
+static void pr_update(void)
+{
+    const PG_Touch *t = pg_touches();
+    for (int i = 0; i < PG_MAX_TOUCH; i++)
+        if (t[i].state == PG_TOUCH_DOWN && t[i].y > 440 && t[i].x > 340 && t[i].x < 620) { pg_quit(); return; }
+}
+
+static void pr_render(SDL_Renderer *r)
+{
+    PG_Color w = pg_rgb(235, 240, 255), dim = pg_rgb(150, 160, 200);
+    SDL_SetRenderDrawColor(r, 18, 22, 48, 255);
+    SDL_RenderClear(r);
+    const char *st = getenv("PG_MENU_STATE"), *msg = getenv("PG_MENU_MSG"), *hint = getenv("PG_MENU_HINT");
+    bool ok = st && !strcmp(st, "ok");
+    pg_disc(r, 480, 52, 30, ok ? pg_rgb(60, 190, 110) : pg_rgb(220, 80, 70));
+    if (ok) { pg_line(r, 464, 54, 475, 66, 6, w); pg_line(r, 475, 66, 497, 38, 6, w); }
+    else { pg_line(r, 467, 39, 493, 65, 6, w); pg_line(r, 493, 39, 467, 65, 6, w); }
+    char tmp[512];
+    float y = 100;
+    snprintf(tmp, sizeof tmp, "%.500s", msg ? msg : "");
+    for (char *line = tmp; line; ) {
+        char *bar = strchr(line, '|');
+        if (bar) *bar = 0;
+        char ln[80]; snprintf(ln, sizeof ln, "%.70s", line); upcase(ln);
+        text_c(r, 480, y, 3, w, ln);
+        y += 34; line = bar ? bar + 1 : NULL;
+    }
+    y += 6;
+    snprintf(tmp, sizeof tmp, "%.500s", hint ? hint : "");
+    for (char *line = tmp; line; ) {
+        char *bar = strchr(line, '|');
+        if (bar) *bar = 0;
+        text_c(r, 480, y, 2, dim, line);
+        y += 22; line = bar ? bar + 1 : NULL;
+    }
+    /* live panel */
+    const PG_PadInfo *pi = NULL;
+    for (int i = 0; i < PG_MAX_PADS && !pi; i++) if (pg_pad_info(i)->connected) pi = pg_pad_info(i);
+    pg_rect(r, 480, 392, 880, 100, 0, pg_rgb(34, 42, 86));
+    if (pi) {
+        char nm[48]; snprintf(nm, sizeof nm, "%.30s", pi->name); upcase(nm);
+        PG_Color c = pg_rgb(110, 210, 255);
+        if (pi->bus == PG_PAD_BUS_BLUETOOTH) icon_bt(r, 72, 380, 44, c); else if (pi->bus == PG_PAD_BUS_USB) icon_usb(r, 84, 380, 44, c);
+        pg_text(r, 130, 358, 3, w, "%s", nm);
+        const char *how = pi->bus == PG_PAD_BUS_BLUETOOTH ? "BLUETOOTH" : pi->bus == PG_PAD_BUS_USB ? "USB CABLE" : "CONNECTED";
+        pg_text(r, 130, 394, 2, dim, "%s%s", how, pi->mapped ? "" : "   GENERIC BUTTON LAYOUT");
+        icon_battery(r, 660, 380, pi->battery, pi->charging, pi->wired_power);
+        if (pi->battery >= 0) pg_text(r, 740, 366, 3, w, "%d%%", pi->battery);
+        else pg_text(r, 740, 370, 2, dim, "%s", pi->wired_power ? "CABLE POWER" : "BATTERY UNKNOWN");
+        pg_text(r, 660, 408, 2, dim, "%s", pi->charging ? "CHARGING" : pi->wired_power ? "ON THE CABLE" : pi->rumble ? "RUMBLE: YES" : "RUMBLE: NO");
+    } else {
+        char dg[240];
+        pg_pad_diag(dg, sizeof dg);
+        upcase(dg);
+        pg_text(r, 60, 348, 3, pg_rgb(255, 215, 120), "WAITING FOR THE CONTROLLER");
+        size_t pos = 0, n = strlen(dg);                                                /* the diagnosis, word wrapped to three lines */
+        for (int k = 0; k < 3 && pos < n; k++) {
+            while (dg[pos] == ' ') pos++;
+            size_t len = n - pos > 66 ? 66 : n - pos;
+            if (pos + len < n) { while (len > 20 && dg[pos + len] != ' ') len--; }
+            char l[72]; snprintf(l, sizeof l, "%.*s", (int)len, dg + pos);
+            pg_text(r, 60, 380 + 20.0f * (float)k, 2, dim, "%s", l);
+            pos += len;
+        }
+    }
+    pg_rect(r, 480, 497, 260, 60, 0, pg_rgb(60, 110, 170));
+    text_c(r, 480, 484, 3, w, "OK");
+}
+
+const PG_Game padresult_game = { "menu-padresult", "Controller", pr_init, pr_update, pr_render, NULL };

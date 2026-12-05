@@ -1,4 +1,4 @@
-/* menu_title.c - T7: the "connect a controller" picture and the title screen (logo over a live attract flyby of the coast track). */
+/* menu_title.c - T7: the "connect a controller" picture (with what the SDK found, USB and Bluetooth) and the title screen (logo over a live attract flyby of the coast track). */
 #include "flow.h"
 
 #include <math.h>
@@ -74,10 +74,29 @@ void menu_nopad_render(SDL_Renderer *r, float t)
     int full = f->screen == SC_NOPAD;
     gx_rect_grad(r, 0, 0, PG_W, PG_H, GXA(10, 14, 44, full ? 255 : 225), GXA(2, 3, 14, full ? 255 : 245));
     gx_grid(r, 0.10f);
-    draw_pad(r, PG_W * 0.5f, 232.0f, 1.0f, t);
-    gx_text(r, PG_W * 0.5f, 392.0f, 34.0f, GXC(255, 255, 255), GXC(170, 200, 255), GXT_CENTER, "CONNECT A CONTROLLER");
-    gx_rect_gradh(r, PG_W * 0.5f - 260.0f, 446.0f, 260.0f, 3, GXA(70, 214, 255, 0), GXA(70, 214, 255, 220));
-    gx_rect_gradh(r, PG_W * 0.5f, 446.0f, 260.0f, 3, GXA(70, 214, 255, 220), GXA(70, 214, 255, 0));
+    draw_pad(r, PG_W * 0.5f, 214.0f, 1.0f, t);
+    gx_text(r, PG_W * 0.5f, 356.0f, 34.0f, GXC(255, 255, 255), GXC(170, 200, 255), GXT_CENTER, "CONNECT A CONTROLLER");
+    gx_rect_gradh(r, PG_W * 0.5f - 260.0f, 402.0f, 260.0f, 3, GXA(70, 214, 255, 0), GXA(70, 214, 255, 220));
+    gx_rect_gradh(r, PG_W * 0.5f, 402.0f, 260.0f, 3, GXA(70, 214, 255, 220), GXA(70, 214, 255, 0));
+    /* both ways work: a cable, or Bluetooth */
+    {
+        float cy = 438.0f, hh = 22.0f;
+        float w1 = gx_text_w(16.0f, "USB CABLE"), w2 = gx_text_w(16.0f, "BLUETOOTH"), wor = gx_text_w(14.0f, "OR");
+        float total = 52.0f + w1 + 30.0f + wor + 30.0f + 30.0f + w2;
+        float x = PG_W * 0.5f - total * 0.5f;
+        br_pad_icon_usb(r, x + 22.0f, cy, hh * 1.5f, GX_CYAN);
+        gx_text(r, x + 52.0f, cy - 8.0f, 16.0f, GX_WHITE, GXC(190, 208, 255), GXT_NOSHADOW, "USB CABLE");
+        gx_text(r, x + 52.0f + w1 + 30.0f, cy - 7.0f, 14.0f, GX_GREY, GX_GREY, GXT_NOSHADOW, "OR");
+        float bx = x + 52.0f + w1 + 30.0f + wor + 30.0f;
+        br_pad_icon_bt(r, bx + 10.0f, cy, hh * 1.4f, GX_CYAN);
+        gx_text(r, bx + 30.0f, cy - 8.0f, 16.0f, GX_WHITE, GXC(190, 208, 255), GXT_NOSHADOW, "BLUETOOTH");
+    }
+    /* what the SDK found (or did not): the line that tells a parent where to look */
+    const char *l1, *l2;
+    int code = br_pad_diag_words(&l1, &l2);
+    PG_Color c1 = code == 1 ? GXC(190, 208, 255) : GX_GOLD, c2 = code == 1 ? GX_CYAN : GX_ORANGE;
+    gx_text(r, PG_W * 0.5f, 470.0f, 17.0f, c1, c2, GXT_CENTER | GXT_NOSHADOW, l1);
+    if (l2[0]) gx_text(r, PG_W * 0.5f, 498.0f, 14.0f, GX_GREY, GX_GREY, GXT_CENTER | GXT_NOSHADOW, l2);
 }
 
 /* ================================================================================================ title */
@@ -144,5 +163,6 @@ void menu_title_render(SDL_Renderer *r)
     char b[64]; int med = br_tour_total_medals(NULL), total = 0;
     for (int i = 0; i < br_ev_count(); i++) if (br_ev_available(i)) total++;
     snprintf(b, sizeof b, "RANK %s    MEDALS %d / %d", br_prog_rank_name(br_prog_rank()), med, total);
-    gx_text(r, PG_W * 0.5f, 500.0f, 15.0f, GXC(190, 208, 255), GXC(120, 150, 230), GXT_CENTER, b);
+    gx_text(r, PG_W * 0.5f - 60.0f, 500.0f, 15.0f, GXC(190, 208, 255), GXC(120, 150, 230), GXT_CENTER, b);
+    br_pad_chip(r, PG_W - 24.0f, 490.0f, 300.0f, 2);               /* which pad is in use, how it is connected, how full it is */
 }

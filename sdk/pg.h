@@ -173,6 +173,32 @@ const PG_Pad *pg_pad(int index);   /* 0..PG_MAX_PADS-1; valid inside update()/re
 void pg_pad_pointer(bool on);      /* only has an effect with $PG_PAD_POINTER=1 */
 void pg_pad_rumble(int index, float low, float high, int ms);   /* 0..1 motors, <= 2000 ms; silently nothing if unsupported */
 
+/* What the SDK knows about a controller, for "which pad is this and is it nearly empty" screens (additive, SDK minor 1.1).
+ * pg_pad_info() is cheap and valid inside update()/render(); the pointer is stable. The battery is refreshed every 5 s.
+ * Detection: every USB or Bluetooth pad SDL lists is opened, also pads SDL has no database entry for (a generic Xbox-like or
+ * PlayStation-like mapping is built at runtime, mapped == false); the list is rescanned every 2 s; a pad that drops and returns
+ * gets its old index back. Headless scripted pads report "SCRIPT PAD", USB, battery -1 (override for screenshots with
+ * $PG_PAD_FAKE_NAME, $PG_PAD_FAKE_BUS=bt|usb, $PG_PAD_FAKE_BATTERY=0..100, $PG_PAD_FAKE_CHARGING=1). */
+enum { PG_PAD_BUS_OTHER = 0, PG_PAD_BUS_USB = 1, PG_PAD_BUS_BLUETOOTH = 2 };
+typedef struct PG_PadInfo {
+    bool     connected;
+    char     name[48];             /* as the driver reports it, e.g. "Wireless Controller"; kept after a disconnect */
+    int      bus;                  /* PG_PAD_BUS_* */
+    int      battery;              /* 0..100, or -1 unknown. Precise from the kernel's power_supply when one matches, else coarse from SDL (5/25/60/100) */
+    bool     charging;
+    bool     wired_power;          /* running on the cable (USB) */
+    uint16_t vendor, product;      /* USB ids, 0 if unknown */
+    bool     mapped;               /* false: SDL had no entry for this pad and a generic layout is in use (buttons may be swapped) */
+    bool     rumble;
+} PG_PadInfo;
+const PG_PadInfo *pg_pad_info(int index);   /* 0..PG_MAX_PADS-1; an empty slot reads connected == false */
+
+/* Why is no pad here? Fills `out` with one line (the same one the SDK logs; English, mixed case) and returns a code:
+ *   0 a pad is connected   1 nothing seen in /dev/input   2 a gamepad exists but this user cannot read it (group `input`)
+ *   3 only sensor / touchpad parts of a controller are seen   4 a readable gamepad node exists but SDL does not list it.
+ * Rescanned every 2 s while no pad is open; cheap to call every frame. `out` may be NULL. */
+int pg_pad_diag(char *out, size_t cap);
+
 /* --------------------------------------------------------- 2D overlay helpers */
 /* Anti-aliased 2D shapes for overlays and effects. For the main scene use pg3d.h:
  * flat 2D shapes alone do not meet the visual bar (see AGENTS.md "Look"). */

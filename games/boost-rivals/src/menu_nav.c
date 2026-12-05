@@ -2,10 +2,12 @@
  * dev auto player (BR_AUTO: confirms every screen after a short dwell so a headless run walks the whole flow). */
 #include "flow.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
 static int pad_idx = -1;
+static int active = -1;          /* the pad the player picked by pressing a button, -1 until one is connected */
 static float rep_t[4];
 static int   held_dir[4];
 static uint32_t prev_held;
@@ -30,9 +32,20 @@ void br_nav_auto_hint(int want_a) { auto_hint = want_a; }
 void br_nav_poll(BR_Nav *n)
 {
     memset(n, 0, sizeof *n);
-    pad_idx = -1;
-    const PG_Pad *p = NULL;
-    for (int i = 0; i < PG_MAX_PADS; i++) if (pg_pad(i)->connected) { p = pg_pad(i); pad_idx = i; break; }
+    /* Any connected pad works. The one in use is the first that presses something; until then the lowest slot (the race reads that one). A pad
+     * that vanishes hands over to the next; a Bluetooth pad that lands in another slot than a USB pad seen before is simply the new one. */
+    if (active >= 0 && !pg_pad(active)->connected) active = -1;
+    int pick = active;
+    for (int i = 0; i < PG_MAX_PADS; i++) {
+        const PG_Pad *q = pg_pad(i);
+        if (!q->connected || i == active) continue;
+        bool acts = q->pressed != 0 || fabsf(q->lx) > 0.55f || fabsf(q->ly) > 0.55f;
+        if (pick < 0) pick = i;                        /* nothing in use yet: the lowest slot */
+        else if (acts) { pick = i; break; }            /* another pad was used: it takes over */
+    }
+    active = pick;
+    pad_idx = active;
+    const PG_Pad *p = active >= 0 ? pg_pad(active) : NULL;
     if (br_dev_auto_env() && !p) {
         n->a = auto_hint; auto_hint = 0; n->any = n->a;
         return;

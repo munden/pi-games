@@ -189,6 +189,16 @@ BR_Flow *br_flow_rw(void);
 /* menu_title.c */
 void menu_title_enter(void); void menu_title_update(const BR_Nav *n); void menu_title_render(SDL_Renderer *r);
 void menu_nopad_render(SDL_Renderer *r, float t);
+/* menu_pad.c: controller information (pg_pad_info): chip, details page, toasts, pictures */
+void br_pad_ui_reset(void);
+void br_pad_ui_tick(void);                                   /* once per tick: connect / disconnect / low battery toasts */
+int  br_pad_chip(SDL_Renderer *r, float x, float y, float maxw, int align);   /* align 0 left, 1 centre, 2 right; y = top; 34 px high; 0 = no pad */
+void br_pad_page_render(SDL_Renderer *r, float y0);          /* the pause menu's CONTROLLER page */
+void br_pad_toast_render(SDL_Renderer *r);
+int  br_pad_diag_words(const char **l1, const char **l2);    /* friendly lines for pg_pad_diag(); returns its code */
+void br_pad_icon_bt(SDL_Renderer *r, float cx, float cy, float h, PG_Color c);
+void br_pad_icon_usb(SDL_Renderer *r, float cx, float cy, float h, PG_Color c);
+float br_pad_icon_battery(SDL_Renderer *r, float x, float cy, float w, float h, int pct, int charging, int wired);
 /* menu_map.c */
 void menu_map_enter(void); void menu_map_update(const BR_Nav *n); void menu_map_render(SDL_Renderer *r);
 void menu_map_select(int region, int loc, int ev);

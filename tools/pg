@@ -12,6 +12,8 @@
 #   pg autostart on|off           start the menu automatically at boot (systemd)
 #   pg update                     pull the latest games from the repository and rebuild (also in the menu: hold UPDATE)
 #   pg gamepad                    pair a Bluetooth PS5 / Xbox controller (also in the menu's hidden buttons)
+#   pg gamepad-doctor [--sdl]     checklist of everything a controller needs (Bluetooth, groups, /dev/input, batteries)
+#   pg gamepad-reconnect          connect every paired controller now (also done at menu and game start)
 #   pg remote on|off|status       web remote: see and touch the screen from a browser at http://<pi address>:8080
 #   pg wifi                       on-screen Wi-Fi setup (network list + keyboard); also in the menu: hold WI-FI
 #   pg menu                       on-screen touch menu: tap a game to play, parent exit returns to the menu
@@ -164,6 +166,7 @@ cmd_run() {
     id=$1; shift
     [ -x "$INSTALLED/$id/$id" ] || die "$id is not installed (pg subscribe $id; pg sync)"
     cd "$INSTALLED/$id"
+    bt_reconnect_bg
     exec "./$id" "$@"
 }
 
@@ -253,35 +256,8 @@ cmd_update() {
 }
 
 # Controllers: choose PS5 / XBOX (Bluetooth pairing with a picture of which buttons to hold) or OTHER (teach the buttons).
-pad_pair() {
-    kind=$1
-    command -v bluetoothctl >/dev/null 2>&1 || { PG_MENU_MODE=msg PG_MENU_MSG="BLUETOOTH TOOLS ARE NOT INSTALLED|RUN: SUDO APT INSTALL BLUEZ" "$BUILD/apps/menu/menu" --frames 360 >/dev/null 2>&1; return 0; }
-    if [ "$kind" = ps5 ]; then how="PS5: HOLD CREATE + PS UNTIL THE LIGHT FLASHES"; else how="XBOX: HOLD THE PAIR BUTTON UNTIL THE LOGO FLASHES FAST"; fi
-    log=$PG_HOME/bluetooth.log; mkdir -p "$PG_HOME"; : > "$log"
-    PG_GATE=0 PG_MENU_MODE=msg PG_MENU_ART="$kind" PG_MENU_LOG="$log" PG_MENU_MSG="$how" "$BUILD/apps/menu/menu" >/dev/null 2>&1 &
-    mpid=$!
-    {
-        echo "== SEARCHING"
-        # Raspberry Pi OS keeps the radio blocked until told otherwise; the service may also be stopped
-        sudo -n rfkill unblock bluetooth 2>/dev/null || rfkill unblock bluetooth 2>/dev/null || true
-        sudo -n systemctl start bluetooth 2>/dev/null || true
-        sleep 2
-        bluetoothctl power on || { sleep 2; sudo -n rfkill unblock all 2>/dev/null || true; sudo -n systemctl restart bluetooth 2>/dev/null || true; sleep 3; bluetoothctl power on; } || echo "BLUETOOTH WOULD NOT SWITCH ON"
-        bluetoothctl --timeout 20 scan on >/dev/null 2>&1
-        echo "== PAIRING"
-        bluetoothctl devices | grep -iE 'controller|dualsense|xbox|gamepad' | while read -r _ mac name; do
-            echo "found $name"
-            bluetoothctl pair "$mac"; bluetoothctl trust "$mac"; bluetoothctl connect "$mac"
-        done
-        echo "== DONE"
-    } >>"$log" 2>&1
-    n=$(grep -c 'Connection successful' "$log" || true)
-    kill "$mpid" 2>/dev/null || true; wait "$mpid" 2>/dev/null || true
-    if [ "${n:-0}" -gt 0 ]; then m="CONTROLLER CONNECTED|GAMES THAT USE A CONTROLLER WILL SEE IT|START + SHARE FOR 2 SECONDS LEAVES A GAME"
-    elif grep -q "BLUETOOTH WOULD NOT SWITCH ON" "$log"; then m="BLUETOOTH WOULD NOT SWITCH ON|OVER SSH TRY: SUDO RFKILL UNBLOCK ALL|THEN: SUDO SYSTEMCTL RESTART BLUETOOTH"
-    else m="NO CONTROLLER CONNECTED|PUT IT IN PAIRING MODE AND TRY AGAIN|DETAILS: $log"; fi
-    PG_MENU_MODE=msg PG_MENU_MSG="$m" "$BUILD/apps/menu/menu" --frames 420 >/dev/null 2>&1 || true
-}
+# The pairing, reconnecting and `gamepad-doctor` logic lives in tools/pg-pad.sh.
+. "$(dirname "$self")/pg-pad.sh"
 cmd_pad() {
     while :; do
         kind=$(PG_MENU_MODE=padmenu "$BUILD/apps/menu/menu") || break
@@ -341,6 +317,7 @@ cmd_menu() {
     make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} apps >/dev/null || die "could not build the menu"
     menu=$BUILD/apps/menu/menu
     remote_start
+    bt_reconnect_bg                                               # a paired pad that went to sleep: reach out to it, in the background
     { printf '\033[?25l' > /dev/tty; } 2>/dev/null || true      # no blinking text cursor behind or between games
     if command -v nmcli >/dev/null 2>&1 && ! have_saved_wifi; then cmd_wifi; fi      # first boot: no Wi-Fi saved yet
     list=$(mktemp)
@@ -366,6 +343,7 @@ cmd_menu() {
             @pad)   cmd_pad; continue;;
             @update) cmd_update; rm -f "$list"; remote_stop; exec "$self" menu;;       # restart with the new script and menu
         esac
+        bt_reconnect_bg
         if [ "$mode" = installed ]; then ( cd "$INSTALLED/$id" && "./$id" ) || true
         else exe=$(game_exe "$id"); [ -n "$exe" ] && { "$exe" || true; }; fi
     done
@@ -385,6 +363,8 @@ case $cmd in
     menu)          cmd_menu;;
     wifi)          cmd_wifi;;
     remote)        cmd_remote "$@";;
+    gamepad-doctor|doctor) gamepad_doctor "$@";;
+    gamepad-reconnect) bt_reconnect;;
     gamepad)       make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} apps >/dev/null; cmd_pad;;
     update)        make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} apps >/dev/null; cmd_update;;
     autostart)     cmd_autostart "$@";;
@@ -392,6 +372,6 @@ case $cmd in
     catalog)       cat_ catalog;;
     validate)      cat_ validate "$@";;
     env)           echo "repo:      $ROOT"; echo "home:      $PG_HOME"; echo "installed: $INSTALLED"; echo "build:     $BUILD";;
-    help|-h|--help) sed -n '2,24p' "$self" | sed 's/^# \{0,1\}//';;
+    help|-h|--help) sed -n '2,26p' "$self" | sed 's/^# \{0,1\}//';;
     *)             die "unknown command '$cmd' (try: pg help)";;
 esac

@@ -12,6 +12,7 @@
  *    and reproducible on any build machine.
  */
 #include "pg_internal.h"
+#include "pg_padinfo.h"
 #include "pg3d.h"
 
 #include <ctype.h>
@@ -340,7 +341,7 @@ int pg_touch_count(void)
 }
 
 /* ============================================================== touch script */
-enum { EV_DOWN, EV_MOVE, EV_UP, EV_PAD_AXIS, EV_PAD_BTN };
+enum { EV_DOWN, EV_MOVE, EV_UP, EV_PAD_AXIS, EV_PAD_BTN, EV_PAD_ON, EV_PAD_BATTERY };
 typedef struct { uint32_t tick, order; int slot, type; float x, y; } ScriptEv;
 static ScriptEv *sev; static size_t sev_n, sev_cap, sev_next;
 
@@ -376,7 +377,7 @@ static void script_drag(uint32_t t, int dur, int slot, float x0, float y0, float
 static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 /* scripted controllers: `pad` lines in a touch script drive pg_pad() when no real controller sits in that slot */
-static struct { bool on; float ax[6]; uint32_t held; } spad[4];
+static struct { bool on; float ax[6]; uint32_t held; int bat; } spad[4];   /* bat: 0 = default (env or unknown), else battery % + 2 */
 static int pad_axis_code(const char *n)
 {
     static const char *const names[6] = { "lx", "ly", "rx", "ry", "lt", "rt" };
@@ -410,7 +411,11 @@ static void script_load(const char *path)
         char w1[16], w2[16];
         if (!strcmp(cmd, "pad")) {                    /* pad T IDX axis NAME V | pad T IDX down|up|press NAME */
             bool ok = false;
-            if (sscanf(args, "%u %d %15s %15s %f", &t, &s, w1, w2, &a) >= 4 && s >= 0 && s < 4) {
+            if (sscanf(args, "%u %d %15s %15s", &t, &s, w1, w2) == 3 && s >= 0 && s < 4 && (!strcmp(w1, "on") || !strcmp(w1, "off"))) {
+                sev_add(t, s, EV_PAD_ON, 0, !strcmp(w1, "on") ? 1.0f : 0.0f); ok = true;           /* pad T IDX on|off: plug / unplug the scripted pad */
+            } else if (sscanf(args, "%u %d %15s %d", &t, &s, w1, &n) == 4 && s >= 0 && s < 4 && !strcmp(w1, "battery")) {
+                sev_add(t, s, EV_PAD_BATTERY, 0, (float)(n < -1 ? -1 : n > 100 ? 100 : n)); ok = true;   /* pad T IDX battery 0..100 (-1 unknown) */
+            } else if (sscanf(args, "%u %d %15s %15s %f", &t, &s, w1, w2, &a) >= 4 && s >= 0 && s < 4) {
                 if (!strcmp(w1, "axis") && pad_axis_code(w2) >= 0 && sscanf(args, "%u %d %15s %15s %f", &t, &s, w1, w2, &a) == 5) {
                     sev_add(t, s, EV_PAD_AXIS, (float)pad_axis_code(w2), a < -1 ? -1 : a > 1 ? 1 : a); ok = true;
                 } else if (pad_btn_bit(w2)) {
@@ -472,6 +477,12 @@ static void script_apply(uint64_t tick)
 {
     while (sev_next < sev_n && sev[sev_next].tick <= tick) {
         const ScriptEv *e = &sev[sev_next++];
+        if (e->type == EV_PAD_ON) {
+            if (e->y > 0) spad[e->slot].on = true;
+            else { int b = spad[e->slot].bat; memset(&spad[e->slot], 0, sizeof spad[e->slot]); spad[e->slot].bat = b; }
+            continue;
+        }
+        if (e->type == EV_PAD_BATTERY) { spad[e->slot].on = true; spad[e->slot].bat = (int)e->y + 2; continue; }
         if (e->type == EV_PAD_AXIS) { spad[e->slot].on = true; spad[e->slot].ax[(int)e->x] = e->y; continue; }
         if (e->type == EV_PAD_BTN) {
             spad[e->slot].on = true;
@@ -574,6 +585,7 @@ typedef struct { SDL_GameController *gc; SDL_JoystickID id; float x, y; bool dow
 static Pad pads[MAX_PADS];
 static void *pad_gc(int i) { return i >= 0 && i < MAX_PADS ? pads[i].gc : NULL; }
 static PG_Pad pad_state[MAX_PADS];
+static PG_PadInfo pad_infos[MAX_PADS];
 static bool pad_pointer = true;
 static bool pad_pointer_allowed;        /* $PG_PAD_POINTER=1: off by default, the device is touch only */
 
@@ -597,6 +609,8 @@ static float stick(SDL_GameController *gc, SDL_GameControllerAxis a)
     return v < 0 ? -(m > 1 ? 1 : m) : (m > 1 ? 1 : m);
 }
 
+static void pad_fake_info(int i);
+static void pad_remove(SDL_JoystickID id);
 static void pad_public(int i)
 {
     static const struct { SDL_GameControllerButton b; uint32_t bit; } map[] = {
@@ -610,7 +624,8 @@ static void pad_public(int i)
     PG_Pad *o = &pad_state[i];
     SDL_GameController *gc = pads[i].gc;
     if (!gc) {
-        if (!spad[i].on) { memset(o, 0, sizeof *o); return; }
+        if (!spad[i].on) { memset(o, 0, sizeof *o); pad_infos[i].connected = false; return; }
+        pad_fake_info(i);
         o->pressed = spad[i].held & ~o->held; o->held = spad[i].held; o->connected = true;
         o->lx = spad[i].ax[0]; o->ly = spad[i].ax[1]; o->rx = spad[i].ax[2]; o->ry = spad[i].ax[3];
         o->lt = spad[i].ax[4] < 0 ? 0 : spad[i].ax[4]; o->rt = spad[i].ax[5] < 0 ? 0 : spad[i].ax[5];
@@ -625,19 +640,6 @@ static void pad_public(int i)
     o->rt = (float)SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) / 32767.0f;
 }
 
-static void pad_add(int device_index)
-{
-    if (!SDL_IsGameController(device_index)) return;
-    for (int i = 0; i < MAX_PADS; i++) {
-        if (pads[i].gc) continue;
-        SDL_GameController *gc = SDL_GameControllerOpen(device_index);
-        if (!gc) return;
-        pads[i] = (Pad){ gc, SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(gc)), PG_W * 0.5f, PG_H * 0.5f, false, 100000, 0 };
-        pg_log("controller %d connected: %s", i, SDL_GameControllerName(gc) ? SDL_GameControllerName(gc) : "?");
-        return;
-    }
-}
-
 static void pad_finger(int i, int kind)
 {
     float nx = (G.dest.x + pads[i].x * G.dest.w / (float)PG_W) / (float)G.out_w;
@@ -647,20 +649,224 @@ static void pad_finger(int i, int kind)
     else touch_up(PAD_FINGER + i, nx, ny, false);
 }
 
+/* ---- controller information, detection and recovery ---------------------------------------------------------------------------
+ * Every layer reports what it sees through pg_log, because "the pad is not recognised" can mean several different things:
+ *   1. the kernel has no input node (pairing / driver problem: the menu's GAMEPAD screen and `tools/pg gamepad-doctor` cover it)
+ *   2. there is a node but this user cannot read it (group `input`)                       -> pg_pad_diag() code 2
+ *   3. a readable node exists but SDL does not list it as a joystick (udev tags)          -> code 4 (SDL_JOYSTICK_DEVICE is set at start)
+ *   4. SDL lists a joystick it has no mapping for: we teach it a generic mapping          -> pad_generic_map()
+ *   5. the pad connected late, was asleep, or dropped and came back: rescan every 2 s, a returning pad gets its old slot back
+ * HIDAPI: SDL's defaults are kept. HIDAPI only takes a device when it can open its hidraw node; on Pi OS Lite that usually needs
+ * udev rules the user does not have, and then SDL leaves the device to the kernel's evdev driver, which is what we rely on. Where
+ * HIDAPI does work it adds rumble and the right mapping for PS5 / Switch pads. If it ever hides a pad that evdev would show, set
+ * PG_PAD_HIDAPI=0 (or =1 to force it); the choice is logged. */
+#define PAD_RESCAN_TICKS   120      /* 2 s */
+#define PAD_BATTERY_TICKS  300      /* 5 s */
+#define PAD_REJECTED       16
+static char  pad_slot_guid[MAX_PADS][33];      /* the pad that last used a slot: a reconnecting pad gets it back */
+static char  pad_slot_mac[MAX_PADS][13];
+static char  pad_mac[MAX_PADS][13];
+static SDL_JoystickID pad_rejected[PAD_REJECTED];
+static int   pad_nrejected;
+static uint64_t pad_next_scan, pad_next_battery;
+static int   pad_diag_code = 1;
+static char  pad_diag_text[220] = "no controller seen";
+static char  pad_diag_logged[220];
+static const char *pad_sysroot, *pad_devroot;
+static struct { const char *name; int bus; int battery; bool charging; int diag; } pad_fake = { NULL, PG_PAD_BUS_USB, -1, false, -1 };
+
+static int pad_open_count(void) { int n = 0; for (int i = 0; i < MAX_PADS; i++) if (pads[i].gc) n++; return n; }
+static int pad_find_id(SDL_JoystickID id) { for (int i = 0; i < MAX_PADS; i++) if (pads[i].gc && pads[i].id == id) return i; return -1; }
+static bool pad_was_rejected(SDL_JoystickID id) { for (int i = 0; i < pad_nrejected; i++) if (pad_rejected[i] == id) return true; return false; }
+static void pad_reject(SDL_JoystickID id) { if (pad_nrejected < PAD_REJECTED) pad_rejected[pad_nrejected++] = id; }
+
+const PG_PadInfo *pg_pad_info(int i) { static const PG_PadInfo none; return i >= 0 && i < MAX_PADS ? &pad_infos[i] : &none; }
+
+static int pad_any_connected(void)
+{
+    for (int i = 0; i < MAX_PADS; i++) if (pad_state[i].connected) return 1;
+    return 0;
+}
+
+/* Look at /dev/input the way the kernel offers it and decide what to tell the player (see pg_pad_diag). */
+static void pad_diag_refresh(void)
+{
+    PGPI_Scan sc;
+    memset(&sc, 0, sizeof sc);
+    if (G.headless) {                                  /* deterministic: a canned scan chosen by $PG_PAD_FAKE_DIAG, for screenshots */
+        sc.nodes = 7; sc.readable = 7;
+        if (pad_fake.diag == 2) { sc.readable = 6; sc.pads = 1; snprintf(sc.pad_bad_node, sizeof sc.pad_bad_node, "event5"); snprintf(sc.pad_bad_name, sizeof sc.pad_bad_name, "Wireless Controller"); }
+        else if (pad_fake.diag == 3) sc.padlike_names = 1;
+        else if (pad_fake.diag == 4) { sc.pads = 1; sc.pads_readable = 1; snprintf(sc.pad_node, sizeof sc.pad_node, "event5"); snprintf(sc.pad_name, sizeof sc.pad_name, "Wireless Controller"); }
+        pad_diag_code = pgpi_diag(&sc, 0, pad_diag_text, sizeof pad_diag_text);
+        return;
+    }
+    pgpi_scan_input(pad_sysroot, pad_devroot, 0, &sc);
+    pad_diag_code = pgpi_diag(&sc, pad_open_count(), pad_diag_text, sizeof pad_diag_text);
+    if (strcmp(pad_diag_text, pad_diag_logged)) { snprintf(pad_diag_logged, sizeof pad_diag_logged, "%s", pad_diag_text); pg_log("controllers: %s", pad_diag_text); }
+}
+
+int pg_pad_diag(char *out, size_t cap)
+{
+    int code = pad_any_connected() ? 0 : pad_diag_code;
+    if (out && cap) {
+        if (code == 0) {
+            const PG_PadInfo *pi = NULL;
+            for (int i = 0; i < MAX_PADS && !pi; i++) if (pad_state[i].connected) pi = &pad_infos[i];
+            snprintf(out, cap, "controller connected: %s", pi && pi->name[0] ? pi->name : "?");
+        } else snprintf(out, cap, "%s", pad_diag_text);
+    }
+    return code;
+}
+
+/* a joystick SDL has no mapping for: if it looks like a gamepad, teach SDL a generic layout for its GUID */
+static bool pad_generic_map(int idx, const char *name, const char *guid, uint16_t vendor)
+{
+    SDL_Joystick *js = SDL_JoystickOpen(idx);
+    if (!js) { pg_log("joystick '%s': cannot open it (%s)", name, SDL_GetError()); return false; }
+    int ax = SDL_JoystickNumAxes(js), bt = SDL_JoystickNumButtons(js), ht = SDL_JoystickNumHats(js);
+    SDL_JoystickClose(js);
+    char map[640]; const char *layout = "";
+    if (pgpi_make_mapping(map, sizeof map, guid, name, vendor, ax, bt, ht, &layout) != 0) {
+        pg_log("ignoring joystick '%s' (%s): %d axes, %d buttons, %d hats: not a gamepad", name, guid, ax, bt, ht);
+        return false;
+    }
+    if (SDL_GameControllerAddMapping(map) < 0) { pg_log("joystick '%s': SDL refused the generic mapping (%s)", name, SDL_GetError()); return false; }
+    pg_log("joystick '%s' (%s) is not in SDL's controller database: generic %s mapping, %d axes, %d buttons, %d hats", name, guid, layout, ax, bt, ht);
+    return SDL_IsGameController(idx) == SDL_TRUE;
+}
+
+static int pad_pick_slot(const char *guid, const char *mac)
+{
+    for (int i = 0; i < MAX_PADS; i++)                 /* its old slot, when that is free */
+        if (!pads[i].gc && pad_slot_guid[i][0] && !strcmp(pad_slot_guid[i], guid) && (!mac[0] || !pad_slot_mac[i][0] || !strcmp(mac, pad_slot_mac[i]))) return i;
+    for (int i = 0; i < MAX_PADS; i++) if (!pads[i].gc && !pad_slot_guid[i][0]) return i;
+    for (int i = 0; i < MAX_PADS; i++) if (!pads[i].gc) return i;
+    return -1;
+}
+
+/* battery and power: SDL's coarse level, replaced by the precise value of the kernel's power_supply entry when one can be matched */
+static void pad_power_refresh(void)
+{
+    PGPI_Battery b[PGPI_MAX_BATT];
+    int nb = pgpi_scan_batteries(pad_sysroot, b, PGPI_MAX_BATT), open = pad_open_count();
+    for (int i = 0; i < MAX_PADS; i++) {
+        if (!pads[i].gc) continue;
+        PG_PadInfo *pi = &pad_infos[i];
+        int lvl = (int)SDL_JoystickCurrentPowerLevel(SDL_GameControllerGetJoystick(pads[i].gc));
+        pi->battery = -1; pi->charging = false; pi->wired_power = false;
+        if (lvl == (int)SDL_JOYSTICK_POWER_EMPTY) pi->battery = 5;
+        else if (lvl == (int)SDL_JOYSTICK_POWER_LOW) pi->battery = 25;
+        else if (lvl == (int)SDL_JOYSTICK_POWER_MEDIUM) pi->battery = 60;
+        else if (lvl == (int)SDL_JOYSTICK_POWER_FULL) pi->battery = 100;
+        else if (lvl == (int)SDL_JOYSTICK_POWER_WIRED) pi->wired_power = true;
+        int k = pgpi_pick_battery(b, nb, pad_mac[i], open);
+        if (k >= 0) {
+            if (b[k].capacity >= 0) pi->battery = b[k].capacity;
+            pi->charging = b[k].status == PGPI_ST_CHARGING;
+            if (pi->bus == PG_PAD_BUS_USB && (b[k].status == PGPI_ST_CHARGING || b[k].status == PGPI_ST_FULL)) pi->wired_power = true;
+        }
+    }
+}
+
+/* open the joystick at SDL device index idx as a pad (once: a second event for the same device does nothing) */
+static void pad_open_index(int idx)
+{
+    SDL_JoystickID id = SDL_JoystickGetDeviceInstanceID(idx);
+    if (id < 0 || pad_find_id(id) >= 0 || pad_was_rejected(id)) return;
+    const char *nm = SDL_JoystickNameForIndex(idx);
+    char name[48]; snprintf(name, sizeof name, "%s", nm && nm[0] ? nm : "Controller");
+    char guid[33]; SDL_JoystickGetGUIDString(SDL_JoystickGetDeviceGUID(idx), guid, sizeof guid);
+    if (pgpi_name_is_sensor(name)) { pad_reject(id); return; }
+    bool mapped = SDL_IsGameController(idx) == SDL_TRUE;
+    if (!mapped && !pad_generic_map(idx, name, guid, SDL_JoystickGetDeviceVendor(idx))) { pad_reject(id); return; }
+    char mac[13] = "";
+    const char *path = SDL_JoystickPathForIndex(idx);
+    if (path) pgpi_input_mac(pad_sysroot, path, mac);
+    int slot = pad_pick_slot(guid, mac);
+    if (slot < 0) return;                              /* four pads are open already; it is picked up when one leaves */
+    SDL_GameController *gc = SDL_GameControllerOpen(idx);
+    if (!gc) { pg_log("controller '%s': cannot open it (%s)", name, SDL_GetError()); pad_reject(id); return; }
+    pads[slot] = (Pad){ gc, id, PG_W * 0.5f, PG_H * 0.5f, false, 100000, 0 };
+    snprintf(pad_slot_guid[slot], sizeof pad_slot_guid[slot], "%s", guid);
+    snprintf(pad_slot_mac[slot], sizeof pad_slot_mac[slot], "%s", mac);
+    snprintf(pad_mac[slot], sizeof pad_mac[slot], "%s", mac);
+    PG_PadInfo *pi = &pad_infos[slot];
+    memset(pi, 0, sizeof *pi);
+    const char *gn = SDL_GameControllerName(gc);
+    snprintf(pi->name, sizeof pi->name, "%s", gn && gn[0] ? gn : name);
+    int bus = pgpi_guid_bus(guid);
+    pi->bus = bus == 3 ? PG_PAD_BUS_USB : bus == 5 ? PG_PAD_BUS_BLUETOOTH : PG_PAD_BUS_OTHER;
+    SDL_Joystick *js = SDL_GameControllerGetJoystick(gc);
+    pi->vendor = SDL_JoystickGetVendor(js);
+    pi->product = SDL_JoystickGetProduct(js);
+    if (!pi->vendor && !pi->product) pgpi_guid_ids(guid, &pi->vendor, &pi->product);
+    pi->mapped = mapped;
+    pi->rumble = SDL_GameControllerHasRumble(gc) == SDL_TRUE;
+    pi->battery = -1;
+    pi->connected = true;
+    pad_power_refresh();
+    pg_log("controller %d connected: '%s' via %s, id %04x:%04x, %s mapping, rumble %s, battery %d%%%s", slot, pi->name,
+           pi->bus == PG_PAD_BUS_USB ? "USB" : pi->bus == PG_PAD_BUS_BLUETOOTH ? "Bluetooth" : "other bus", pi->vendor, pi->product,
+           pi->mapped ? "SDL" : "generic", pi->rumble ? "yes" : "no", pi->battery, pi->wired_power ? " (wired)" : pi->charging ? " (charging)" : "");
+}
+
 static void pad_remove(SDL_JoystickID id)
 {
+    int i = pad_find_id(id);
+    if (i < 0) return;
+    if (pads[i].down) pad_finger(i, 2);
+    SDL_GameControllerClose(pads[i].gc);
+    memset(&pads[i], 0, sizeof pads[i]);
+    pad_infos[i].connected = false;                    /* the name stays, for "<name> disconnected" messages */
+    pad_infos[i].battery = -1; pad_infos[i].charging = false; pad_infos[i].wired_power = false;
+    pg_log("controller %d disconnected: '%s'", i, pad_infos[i].name);
+}
+
+/* every 2 s: pick up pads whose event never came (asleep, connected late), drop pads whose remove event never came */
+static void pad_rescan(void)
+{
     for (int i = 0; i < MAX_PADS; i++)
-        if (pads[i].gc && pads[i].id == id) {
-            if (pads[i].down) pad_finger(i, 2);
-            SDL_GameControllerClose(pads[i].gc);
-            memset(&pads[i], 0, sizeof pads[i]);
-            pg_log("controller %d disconnected", i);
-        }
+        if (pads[i].gc && SDL_GameControllerGetAttached(pads[i].gc) == SDL_FALSE) { pg_log("controller %d: no longer attached", i); pad_remove(pads[i].id); }
+    if (pad_open_count() < MAX_PADS) {
+        int n = SDL_NumJoysticks();
+        for (int k = 0; k < n; k++) pad_open_index(k);
+    }
+    if (!pad_open_count()) pad_diag_refresh();
+}
+
+/* scripted (headless) and web-remote pads report a fixed description so screenshots can show the UI */
+static void pad_fake_info(int i)
+{
+    PG_PadInfo *pi = &pad_infos[i];
+    if (pi->connected) { if (spad[i].bat) pi->battery = spad[i].bat - 2; return; }
+    memset(pi, 0, sizeof *pi);
+    snprintf(pi->name, sizeof pi->name, "%s", pad_fake.name ? pad_fake.name : G.headless ? "SCRIPT PAD" : "WEB REMOTE");
+    pi->connected = true; pi->bus = pad_fake.bus; pi->battery = spad[i].bat ? spad[i].bat - 2 : pad_fake.battery;
+    pi->charging = pad_fake.charging; pi->mapped = true; pi->rumble = true;
+}
+
+static void pad_env_init(void)
+{
+    pad_sysroot = getenv("PG_SYSFS_ROOT");
+    pad_devroot = getenv("PG_DEV_ROOT");
+    const char *v = getenv("PG_PAD_FAKE_NAME");
+    if (v && *v) pad_fake.name = v;
+    v = getenv("PG_PAD_FAKE_BUS");
+    if (v && (v[0] == 'b' || v[0] == 'B')) pad_fake.bus = PG_PAD_BUS_BLUETOOTH;
+    v = getenv("PG_PAD_FAKE_BATTERY");
+    if (v && *v) { int b = atoi(v); pad_fake.battery = b < 0 ? -1 : b > 100 ? 100 : b; }
+    v = getenv("PG_PAD_FAKE_CHARGING");
+    pad_fake.charging = v && atoi(v) != 0;
+    v = getenv("PG_PAD_FAKE_DIAG");
+    pad_fake.diag = v && *v ? atoi(v) : -1;
 }
 
 /* once per tick */
 static void pads_tick(void)
 {
+    if (!G.headless && G.tick >= pad_next_scan) { pad_next_scan = G.tick + PAD_RESCAN_TICKS; pad_rescan(); }
+    if (!G.headless && G.tick >= pad_next_battery) { pad_next_battery = G.tick + PAD_BATTERY_TICKS; if (pad_open_count()) pad_power_refresh(); }
     for (int i = 0; i < MAX_PADS; i++) {
         Pad *p = &pads[i];
         pad_public(i);
@@ -717,8 +923,10 @@ static void pump_events(void)
     while (SDL_PollEvent(&ev)) {
         switch (ev.type) {
         case SDL_QUIT: G.quit = true; break;
-        case SDL_CONTROLLERDEVICEADDED:   pad_add(ev.cdevice.which); break;
+        case SDL_CONTROLLERDEVICEADDED:   pad_open_index(ev.cdevice.which); break;
+        case SDL_JOYDEVICEADDED:          pad_open_index(ev.jdevice.which); break;       /* also pads SDL has no mapping for */
         case SDL_CONTROLLERDEVICEREMOVED: pad_remove(ev.cdevice.which); break;
+        case SDL_JOYDEVICEREMOVED:        pad_remove(ev.jdevice.which); break;
         case SDL_KEYDOWN:
             if (ev.key.keysym.sym == SDLK_ESCAPE) G.quit = true;
             break;
@@ -1073,6 +1281,22 @@ static int do_info(void)
     int nt = SDL_GetNumTouchDevices();
     printf("touch devices: %d\n", nt);
     for (int i = 0; i < nt; i++) { const char *n = SDL_GetTouchName(i); printf("  touch %d: %s\n", i, n ? n : "?"); }
+    pad_env_init();
+    if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) == 0) {
+        int nj = SDL_NumJoysticks(), shown = 0;
+        for (int i = 0; i < nj; i++) {
+            const char *jn = SDL_JoystickNameForIndex(i);
+            char gs[33]; SDL_JoystickGetGUIDString(SDL_JoystickGetDeviceGUID(i), gs, sizeof gs);
+            printf("  joystick %d: %s  guid %s  %s%s\n", i, jn ? jn : "?", gs, SDL_IsGameController(i) ? "(known game controller)" : "(no SDL mapping: the SDK builds a generic one if it looks like a gamepad)",
+                   pgpi_name_is_sensor(jn) ? " [sensor/touchpad part, ignored]" : "");
+            shown++;
+        }
+        printf("joysticks SDL sees: %d\n", shown);
+        PGPI_Scan sc; char line[220];
+        pgpi_scan_input(pad_sysroot, pad_devroot, 0, &sc);
+        int code = pgpi_diag(&sc, 0, line, sizeof line);
+        printf("controller scan of /dev/input: code %d: %s\n", code, line);
+    }
     pg_evdev_start();
     int ne = pg_evdev_count();
     printf("native evdev touch devices (fallback reader): %d\n", ne);
@@ -1134,6 +1358,17 @@ static bool init_video(const char *title)
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");         /* we use finger events only */
     SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
+    pad_env_init();
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");     /* a pad keeps working while no window has focus (KMSDRM has none) */
+    {
+        const char *hid = getenv("PG_PAD_HIDAPI");                    /* see "controller information" above: SDL's default unless told */
+        if (hid && (hid[0] == '0' || hid[0] == '1') && !hid[1]) { SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, hid); pg_log("controllers: HIDAPI %s (PG_PAD_HIDAPI)", hid[0] == '1' ? "forced on" : "off"); }
+    }
+    if (!G.headless) {                                                /* a readable gamepad node udev did not tag: ask SDL to take it anyway */
+        PGPI_Scan sc;
+        pgpi_scan_input(pad_sysroot, pad_devroot, 0, &sc);
+        if (sc.readable_pad_path[0]) { SDL_setenv("SDL_JOYSTICK_DEVICE", sc.readable_pad_path, 0); pg_log("controllers: gamepad node %s is readable", sc.readable_pad_path); }
+    }
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) { pg_log("SDL_Init failed: %s", SDL_GetError()); return false; }
     if (!G.headless) {
         if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) pg_log("no game controller support (%s)", SDL_GetError());
@@ -1145,8 +1380,9 @@ static bool init_video(const char *title)
             if (n > 0) pg_log("loaded %d custom controller mapping(s)", n);
         }
     }
+    pad_diag_refresh();                                /* the first line of the controller story: what /dev/input holds */
     const char *drv = SDL_GetCurrentVideoDriver();
-    G.kms = drv && !strcmp(drv, "kmsdrm");
+    G.kms =drv && !strcmp(drv, "kmsdrm");
     const char *pp = getenv("PG_PAD_POINTER");
     pad_pointer_allowed = pp && atoi(pp) != 0;
     const char *mt = getenv("PG_MOUSE_TOUCH");
