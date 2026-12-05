@@ -860,7 +860,12 @@ static void player_camera(Wreck *w)
     PG_V3 eye; float fov = 48.0f;
     float lim = 6.0f;
     if (pshot == BR_SHOT_CLOSE_A) {
-        if (pclock <= PG_DT * 1.5f || shotA_eye.y == 0) shotA_eye = pg_v3_add(wp, pg_v3_add(pg_v3_scale(Tt, -4.5f), pg_v3_add(pg_v3_scale(in, 6.5f), v3(0, 2.3f, 0))));
+        /* effects polish: close A follows the wreck (lag-compensated) so it stays large instead of flying out of a fixed frame */
+        PG_V3 wantA = pg_v3_add(wp, pg_v3_add(pg_v3_scale(Tt, -4.2f), pg_v3_add(pg_v3_scale(in, 5.6f), v3(0, 2.2f, 0))));
+        wantA = pg_v3_add(wantA, pg_v3_scale(horiz(w->b.v), 1.0f / 9.0f));
+        if (pclock <= PG_DT * 1.5f || shotA_eye.y == 0) shotA_eye = wantA;
+        float kA = 1.0f - expf(-9.0f * PG_DT);
+        shotA_eye.x += (wantA.x - shotA_eye.x) * kA; shotA_eye.z += (wantA.z - shotA_eye.z) * kA; shotA_eye.y += (wantA.y - shotA_eye.y) * kA;
         eye = shotA_eye; fov = 50.0f;
     } else if (pshot == BR_SHOT_CLOSE_B) {
         if (pclock < T.close_a + PG_DT * 1.5f || shotB_eye.y == 0) shotB_eye = pg_v3_add(wp, pg_v3_add(pg_v3_scale(Tt, 15.0f), pg_v3_add(pg_v3_scale(in, 4.0f), v3(0, 1.8f, 0))));

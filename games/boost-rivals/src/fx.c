@@ -173,12 +173,12 @@ void br_fx_wreck_cloud(PG_V3 pos, PG_V3 vel, float size, float level)
     float k = day_k();
     PG_V3 v = pg_v3_scale(vel, 0.20f);
     v.y = pg_rand_range(0.4f, 1.3f);
-    puff(pg_v3_add(pos, rnd3(0.35f)), v, size * pg_rand_range(3.0f, 4.4f), pg_rand_range(3.4f, 5.0f), 0.60f, K_PUFF, shade(pg_rgb(232, 226, 216), k), shade(pg_rgb(158, 154, 150), k), 1.1f, 0.5f);
-    puff(pg_v3_add(pos, rnd3(0.30f)), pg_v3_scale(v, 0.7f), size * pg_rand_range(2.0f, 3.0f), pg_rand_range(2.6f, 3.6f), 0.64f, K_DUST, shade(pg_rgb(206, 186, 152), k), shade(pg_rgb(144, 130, 108), k), 1.4f, 0.7f);
-    puff(pg_v3_sub(pg_v3_add(pos, rnd3(0.4f)), pg_v3_scale(vel, 0.10f)), pg_v3_scale(v, 0.5f), size * pg_rand_range(2.2f, 3.2f), pg_rand_range(3.2f, 4.4f), 0.42f, K_PUFF, shade(pg_rgb(226, 220, 210), k), shade(pg_rgb(156, 152, 148), k), 1.0f, 0.5f);
+    puff(pg_v3_add(pos, rnd3(0.35f)), v, size * pg_rand_range(3.0f, 4.4f), pg_rand_range(2.8f, 4.0f), 0.60f, K_PUFF, shade(pg_rgb(232, 226, 216), k), shade(pg_rgb(158, 154, 150), k), 1.1f, 0.5f);
+    puff(pg_v3_add(pos, rnd3(0.30f)), pg_v3_scale(v, 0.7f), size * pg_rand_range(2.0f, 3.0f), pg_rand_range(2.2f, 3.0f), 0.64f, K_DUST, shade(pg_rgb(206, 186, 152), k), shade(pg_rgb(144, 130, 108), k), 1.4f, 0.7f);
+    puff(pg_v3_sub(pg_v3_add(pos, rnd3(0.4f)), pg_v3_scale(vel, 0.10f)), pg_v3_scale(v, 0.5f), size * pg_rand_range(2.2f, 3.2f), pg_rand_range(2.6f, 3.6f), 0.42f, K_PUFF, shade(pg_rgb(226, 220, 210), k), shade(pg_rgb(156, 152, 148), k), 1.0f, 0.5f);
     if (level > 0.45f) br_fx_smoke_dark(pos, level);
     if (((tick + (int)(pos.x * 3.0f)) & 3) == 0)
-        puff(pg_v3_add(pos, rnd3(0.8f)), pg_v3(pg_rand_range(-0.3f, 0.3f), 0.5f, pg_rand_range(-0.3f, 0.3f)), size * pg_rand_range(3.6f, 5.0f), pg_rand_range(4.0f, 5.5f), 0.20f, K_HAZE,
+        puff(pg_v3_add(pos, rnd3(0.8f)), pg_v3(pg_rand_range(-0.3f, 0.3f), 0.5f, pg_rand_range(-0.3f, 0.3f)), size * pg_rand_range(2.4f, 3.4f), pg_rand_range(3.0f, 4.2f), 0.16f, K_HAZE,
              shade(pg_rgb(224, 220, 214), k), shade(pg_rgb(170, 168, 168), k), 0.6f, 0.2f);
 }
 
@@ -474,8 +474,8 @@ void br_fx_update(void)
                 skid_strength = 1.0f;
                 /* many small, lit puffs that stay where they were made: the car drives out of them, they billow and linger */
                 if (ok && near && pg_randf() < 0.80f + 0.2f * inten) {
-                    PG_V3 v = pg_v3_add(pg_v3_scale(cv, 0.90f), pg_v3(pg_rand_range(-2.6f, 2.6f), pg_rand_range(0.6f, 1.6f), pg_rand_range(-2.6f, 2.6f)));
-                    Part *sq = puff(pg_v3(wp.x + pg_rand_range(-0.15f, 0.15f), wp.y + 0.18f, wp.z + pg_rand_range(-0.15f, 0.15f)), v, 1.3f + 1.0f * pg_randf(), 2.4f + 1.4f * pg_randf(), 0.50f * inten + 0.16f,
+                    PG_V3 v = pg_v3_add(pg_v3_scale(cv, 0.90f), pg_v3(pg_rand_range(-2.6f, 2.6f), pg_rand_range(0.9f, 2.2f), pg_rand_range(-2.6f, 2.6f)));
+                    Part *sq = puff(pg_v3(wp.x + pg_rand_range(-0.15f, 0.15f), wp.y + 0.18f, wp.z + pg_rand_range(-0.15f, 0.15f)), v, 1.3f + 1.0f * pg_randf(), 2.4f + 1.4f * pg_randf(), 0.66f * inten + 0.20f,
                          K_SMOKE, shade(pg_rgb(242, 240, 236), dk), shade(pg_rgb(168, 168, 176), dk), 2.4f, 0.9f);
                     sq->drag = 2.2f;
                 }
@@ -624,7 +624,7 @@ void br_fx_render(SDL_Renderer *r, int phase)
                 tris_cnt += 2;
                 continue;
             }
-            float a = q->alpha * (age < 0.12f ? age / 0.12f : 1.0f) * (f < 0.7f ? f / 0.7f : 1.0f) * clamp01f((dist - 0.8f) / (1.8f + 0.9f * q->size));   /* soft in, long soft out; big puffs fade earlier so a cloud never walls off the wreck */
+            float a = q->alpha * (age < 0.12f ? age / 0.12f : 1.0f) * (f < 0.7f ? f / 0.7f : 1.0f) * (q->kind == K_SMOKE ? clamp01f((dist - 0.8f) / 1.8f) : clamp01f((dist - 0.8f) / (2.5f + 1.3f * q->size)) * clamp01f((0.55f - q->size / fmaxf(dist, 0.5f)) / 0.25f));   /* soft in, long soft out; wreck dust (not tyre smoke) fades earlier by its apparent size so a cloud never walls off the wreck */
             if (a < 0.01f) continue;
             PG_Color c = lerpc(q->c0, q->c1, age, a);
             PG_Tex t = q->kind == K_DUST ? tx->dust : q->tex == 0 ? tx->puff : q->tex == 1 ? tx->puff2 : tx->puff;
