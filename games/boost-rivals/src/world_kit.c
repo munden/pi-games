@@ -9,6 +9,7 @@
  *  - engine leftovers are automatic: lamps on branches and cross streets, trees in tree medians, parked cars in parking lanes,
  *    traffic lights at junction corners and trees along forks. */
 #include "world_kit.h"
+#include "kit_frost.h"
 #include "track_priv.h"
 
 float trk_route_rel(float s);
@@ -38,7 +39,14 @@ int w_kit_active_at(float s)
     float lo = T_reverse ? L - r1 : lk_r0, hi = T_reverse ? L - lk_r0 : r1;
     return s >= lo - 1.0f && s <= hi + 1.0f;
 }
-const char *w_kit_prop_name(int prop) { return prop > 0 && prop < KP_COUNT ? K_PROPS[prop].name : "none"; }
+/* extension props (region kits, ids from KPX_FROST0 up) are served by a weak hook so a region file is optional */
+static const KPropDef *kdef(int p)
+{
+    if (p > KP_NONE && p < KP_COUNT) return &K_PROPS[p];
+    if (p >= KPX_FROST0 && p < KPX_FROST0 + KPX_SPAN && kitx_frost) return kitx_frost(p);
+    return NULL;
+}
+const char *w_kit_prop_name(int prop) { const KPropDef *d = kdef(prop); return d ? d->name : "none"; }
 
 static PG_V3 hdir(const BR_TrackPoint *t) { return pg_v3_norm(pg_v3(-t->tan.z, 0, t->tan.x)); }
 static PG_V3 fdir(const BR_TrackPoint *t) { return pg_v3_norm(pg_v3(t->tan.x, 0, t->tan.z)); }
@@ -117,7 +125,7 @@ static void gen_rules(const WLoc *l)
     uint32_t base = loc_seed(l);
     for (int i = 0; i < l->nrules; i++) {
         const WRule *r = &l->rules[i];
-        if (r->prop <= KP_NONE || r->prop >= KP_COUNT || r->spacing < 2.5f) continue;
+        if (!kdef(r->prop) || r->spacing < 2.5f) continue;
         if (is_lamp(r->prop)) continue;                          /* lamp rules only pick the style: the theme lamp table places them */
         int idx = 0;
         for (float s = r->s0 + r->spacing * 0.5f; s < r->s1; s += r->spacing, idx++) {
@@ -234,14 +242,14 @@ static void gen_auto(const WLoc *l)
 static BR_MB *scratch[SC_N];
 int w_kit_cost(int prop, int lod)
 {
-    if (prop <= KP_NONE || prop >= KP_COUNT || !K_PROPS[prop].build) return 0;
+    if (!kdef(prop) || !kdef(prop)->build) return 0;
     for (int c = SC_KA0; c <= SC_KD1; c++) { if (!scratch[c]) scratch[c] = br_mb_new(); br_mb_reset(scratch[c]); }
     KCtx k;
     memset(&k, 0, sizeof k);
     for (int c = SC_KA0; c <= SC_KD1; c++) k.mb[c] = scratch[c];
     k.U = pg_v3(1, 0, 0); k.W = pg_v3(0, 0, 1); k.o = pg_v3(0, 0, 0); k.ylo = 0; k.lod = lod; k.seed = 12345u; k.base = pg_rgb(255, 255, 255); k.scale = 1.0f;
     k.p0 = prop == KP_TERRACE || prop == KP_SHOPROW || prop == KP_HOUSE ? 4.0f : prop == KP_TOWER ? 14.0f : prop == KP_HOTEL ? 7.0f : 0.0f;
-    K_PROPS[prop].build(&k);
+    kdef(prop)->build(&k);
     int n = 0;
     for (int c = SC_KA0; c <= SC_KD1; c++) n += br_mb_tris(scratch[c]);
     return n;
@@ -258,7 +266,7 @@ static void build_landmarks(const WLoc *l)
     for (int i = 0; i < l->nlandmarks; i++) {
         const WLandmark *m = &l->landmarks[i];
         float rr;
-        if (m->prop <= KP_NONE || m->prop >= KP_COUNT || !map_s(m->s, &rr)) continue;
+        if (!kdef(m->prop) || !map_s(m->s, &rr)) continue;
         int side = m->off < 0 ? -1 : 1, rside = T_reverse ? -side : side;
         BR_TrackPoint t; br_track_at(rr, &t);
         PG_V3 H = hdir(&t), F = fdir(&t);
@@ -274,7 +282,7 @@ static void build_landmarks(const WLoc *l)
         k.U = pg_v3(U.x * ca + W.x * sa, 0, U.z * ca + W.z * sa); k.W = pg_v3(W.x * ca - U.x * sa, 0, W.z * ca - U.z * sa);
         k.p0 = m->p0; k.scale = m->scale > 0.01f ? m->scale : 1.0f; k.lod = 0;
         k.base = w_shade(rr, lat, 1.0f);
-        K_PROPS[m->prop].build(&k);
+        kdef(m->prop)->build(&k);
     }
     for (int c = SC_KA0; c <= SC_KD1; c++) {
         if (br_mb_tris(mbs[c]) > 0) { br_mb_block(mbs[c]); lm_mesh[c] = br_mb_finish(mbs[c], pg_v3(0, 0, 0), 0); }
@@ -325,13 +333,15 @@ static void kit_load(const WLoc *l)
     qsort(PL, (size_t)NPL, sizeof *PL, cmp_pl);
     build_landmarks(l);
     if (!lk_on) kit_audit();
-    int counts[KP_COUNT];
+    int counts[KPX_FROST0 + KPX_SPAN];
     memset(counts, 0, sizeof counts);
     for (int i = 0; i < NPL; i++) counts[PL[i].prop]++;
     pg_log("kit: %d placements (%d KB), %d rules, %d landmarks", NPL, (int)(sizeof(KPl) * (size_t)NPL / 1024u), l->nrules, l->nlandmarks);
     if (getenv("BR_KITCOST")) {
-        for (int p = 1; p < KP_COUNT; p++)
-            pg_log("kitcost %-12s lod0 %4d  lod1 %4d  lod2 %4d  placed %d", K_PROPS[p].name, w_kit_cost(p, 0), w_kit_cost(p, 1), w_kit_cost(p, 2), counts[p]);
+        for (int p = 1; p < KPX_FROST0 + KPX_SPAN; p++) {
+            if (!kdef(p)) continue;
+            pg_log("kitcost %-12s lod0 %4d  lod1 %4d  lod2 %4d  placed %d", kdef(p)->name, w_kit_cost(p, 0), w_kit_cost(p, 1), w_kit_cost(p, 2), counts[p]);
+        }
     }
 }
 
@@ -356,7 +366,7 @@ static void kit_audit(void)
         int near[2] = { 0, 0 };
         for (int i = lower_bound(a); i < NPL && PL[i].s < a + 150.0f; i++) {
             const KPl *p = &PL[i];
-            if ((p->flags & KF_LAMP) || K_PROPS[p->prop].radius < 3.5f) continue;
+            if ((p->flags & KF_LAMP) || kdef(p->prop)->radius < 3.5f) continue;
             if (!(p->flags & KF_ABSD) && p->o > 25.0f) continue;
             near[p->side > 0]++;
         }
@@ -409,8 +419,8 @@ void w_kit_segment(BR_MB *mbs[SC_N], int seg, int lod)
     int tris0[SC_N];
     for (int i = lower_bound(s0); i < NPL && PL[i].s < s1; i++) {
         const KPl *p = &PL[i];
-        const KPropDef *d = &K_PROPS[p->prop];
-        if (!d->build) continue;
+        const KPropDef *d = kdef(p->prop);
+        if (!d || !d->build) continue;
         if (lod == 2 && d->radius < 3.2f) continue;                 /* tiny things are dropped at distance */
         if (lod == 1 && d->radius < 1.8f && p->prop != KP_BUSH) continue;
         KCtx c;
