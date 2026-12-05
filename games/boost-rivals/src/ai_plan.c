@@ -89,7 +89,7 @@ static void eval_cand(const AiPlanIn *in, const AiObj *ob, int n, float dk, Cand
         int wreck = o->kind == AI_K_WRECK, racer = o->kind == AI_K_RACER || o->kind == AI_K_PLAYER;
         float hwsum = o->hw + in->hw;
         float margin = in->lat_margin;
-        if (wreck) margin += 0.9f + (o->age < 3.5f ? 1.6f : 0.0f);
+        if (wreck) margin += AI_TUNE("WMARG", 0.5f) + (o->age < 3.5f ? AI_TUNE("WMARGF", 0.9f) : 0.0f);
         if (racer) margin = in->lat_margin * 0.7f;
         if (o->vs < -3.0f) margin += 0.35f;                                        /* something coming toward us gets more room */
         float vrel = o->vs - v;

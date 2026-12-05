@@ -47,8 +47,8 @@ void ai_driver_setup(AiDriver *d, int ch, float dd, int is_rival)
     d->pace = k->pace; d->aggr = k->aggr; d->risk = k->risk; d->cons = k->cons; d->defend = k->defend; d->grudge_k = k->grudge; d->drift_p = k->drift; d->boost_k = k->boost;
     d->pace_f = 0.885f + 0.062f * k->pace + AI_TUNE("PACED", 0.08f) * dd + env_pace_adj();
     d->notice_m = 115.0f + 95.0f * k->cons + 45.0f * dd;
-    d->lapse_rate = AI_TUNE("LAPSE", 1.0f) * (0.003f + (1.0f - k->cons) * 0.026f * (1.15f - 0.7f * dd));
-    d->mistake_rate = AI_TUNE("MIST", 1.0f) * (0.0020f + (1.0f - k->cons) * 0.018f * (1.2f - 0.8f * dd));
+    d->lapse_rate = AI_TUNE("LAPSE", 1.0f) * (1.0f - AI_TUNE("LAPSED", 0.6f) * dd) * (0.003f + (1.0f - k->cons) * 0.026f * (1.15f - 0.7f * dd));
+    d->mistake_rate = AI_TUNE("MIST", 1.0f) * (1.0f - AI_TUNE("MISTD", 0.7f) * dd) * (0.0020f + (1.0f - k->cons) * 0.018f * (1.2f - 0.8f * dd));
     d->lat_margin = 1.15f - 0.75f * k->risk;
     d->head_t = 0.85f - 0.50f * k->risk;
     d->allow_oncoming = k->risk >= 0.30f;

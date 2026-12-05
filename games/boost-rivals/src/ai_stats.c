@@ -239,7 +239,14 @@ static void run_race(int mode, int track, int route, int rev, int fork, int cls,
             if (c->role != BR_ROLE_RIVAL || br_race_eliminated(i)) continue;
             const BR_Handling *hd = c->hd;
             if (!W.over[i] && fabsf(c->speed) > hd->top_speed * hd->boost_speed * 1.012f) { W.over[i] = 1; F[F_OVERCAP]++; if (getenv("BR_AIS_ROWS")) pg_log("AISFAULT overcap car %d %.1f > %.1f flags=%x s=%.0f vy=%.1f air=%d boosting=%d t=%.0f", i, c->speed, hd->top_speed * hd->boost_speed, (unsigned)c->flags, c->s, c->vy, (c->flags & BR_CF_AIRBORNE) != 0, (c->flags & BR_CF_BOOSTING) != 0, br_race_clock()); }
-            int quiet = (c->flags & (BR_CF_WRECKED | BR_CF_GHOST)) || br_drive_standin(i) || br_race_finished(i) || clock < 6.0f;
+            int queued = 0;          /* waiting behind a wreck that is still leaving (a queue, not a fault) */
+            for (int j = 0; j < BR_MAX_CARS && !queued; j++) {
+                const BR_Car *o = &cs[j];
+                if (o == c || o->role == BR_ROLE_NONE || !(o->flags & BR_CF_WRECKED) || o->wreck_t > 9.0f) continue;
+                float a = br_track_pdelta(c->s, o->s);
+                if (a > -3.0f && a < 25.0f && fabsf(o->d - c->d) < 6.0f) queued = 1;
+            }
+            int quiet = queued || (c->flags & (BR_CF_WRECKED | BR_CF_GHOST)) || br_drive_standin(i) || br_race_finished(i) || clock < 6.0f;
             if (quiet) { W.prog_ref[i] = c->s_total; W.prog_t[i] = clock; }
             else if (c->s_total - W.prog_ref[i] > 8.0f) { W.prog_ref[i] = c->s_total; W.prog_t[i] = clock; }
             else if (clock - W.prog_t[i] > 4.0f) { F[F_STUCK]++; W.prog_ref[i] = c->s_total; W.prog_t[i] = clock; if (getenv("BR_AIS_ROWS")) { char dl[256]; ai_debug_line(i, dl, sizeof dl); pg_log("AISFAULT stuck car %d at s=%.0f d=%.1f v=%.1f t=%.0f flags=%x brain: %s", i, c->s, c->d, c->speed, clock, (unsigned)c->flags, dl); } }

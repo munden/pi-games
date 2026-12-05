@@ -329,7 +329,7 @@ void br_contact_update(float dt)
                         float vt = clampf(dist / t_reach, 3.0f, human ? 6.0f : 10.0f);
                         float vcur = V->speed * (box[vi].hx * push_x + box[vi].hz * push_z);
                         float kick = fmaxf(0.0f, vt - vcur);
-                        float len = V->role == BR_ROLE_RIVAL ? 1.65f - 0.40f * diff - 0.25f * (cons - 0.5f) : (human ? 0.9f : 1.3f);
+                        float len = V->role == BR_ROLE_RIVAL ? (1.65f - 0.40f * diff - 0.25f * (cons - 0.5f)) * AI_TUNE("OOCL", 1.0f) : (human ? 0.9f : 1.3f);
                         if (vi == j) kick_b = kick; else kick_a = kick;
                         float sp_extra = 0.30f * (lat > 0 ? 1.0f : -1.0f) * (lever >= 0 ? 1.0f : -1.0f);
                         if (vi == j) spin_extra_b = sp_extra; else spin_extra_a = sp_extra;
