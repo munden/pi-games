@@ -559,3 +559,16 @@ other car, but a one-sided wreck against a wall or traffic is rare; most contact
 spread is above 8 s when the player wins by a margin, and in city duels the finish gap is 6 to 12 s (traffic luck).  Traffic wrecks that crash.c
 retires in view are counted (`inview`, 0.3 to 1.3 per race) but belong to crash.c.
 Nothing was run on the Pi or with a real controller: frame time, feel and audio are unverified there.
+
+## Effects polish
+
+- Speed (`fx_blur.c`): a true radial edge blur by feedback, no line particles. The finished scene is copied into a 480x270 texture, the previous blurred result is blended in magnified about the focus (so smears accumulate over frames), and the result is drawn back over the canvas as one ring whose alpha ramps from 0 at the sharp centre to the frame edge. Strength: none below 120 km/h, about half at the no-boost top speed, full on boost; none in menus. Boost warms the ring colour. It runs inside `br_fx_render` in `BR_PH_OVERLAY`, before `hud` in the module order of `main.c`, so the HUD stays sharp (and the crash overlay is drawn last). Blended fill, worst case: copy 0.25 + feedback 0.25 + ring 0.58..0.80 of a screen = about 1.3 full-screen equivalents.
+- Boost (`br_fx_flames`): afterburner flames at the real exhaust tips (`exh_x`, last section), white-hot core, orange falloff, length follows the boost, a soft warm bloom on the road behind; only the shape wobbles (below 3 Hz), never the brightness.
+- Lights (`cars.c`): glow size follows the painted lamp (`lamp_w`, `lamp_h`), tail glows only when seen from behind, head glows only from the front (never through the body), brake lights brighter; the halo grows with distance so rivals read from far; night head lamp pools on the road.
+- Grounding: three-layer contact shadows following the road normal and the car footprint (from `br_cars_dims`), plus wheel spots; wrecks keep one. `BR_SHOWROOM=...` now draws these shadows too, to check every model.
+- Road: thick lit drift smoke from many sprites that lingers, skid marks (12 s), verge dust and gravel, kerb puffs, wall-scrape sparks as bouncing streaks.
+- Crashes: layered dust and smoke (`br_fx_wreck_cloud`), glass glints, scrape decals and stains (`fx_crash.c`). Puffs fade by their apparent size so a cloud never walls off the wreck. Close A now follows the wreck (lag compensated) and the wide shot sits 12.5 m back.
+- Crash overlay (`crash_ui.c`): letterbox, slide-in banner, description line, popup and a warning icon on gradient panels.
+- Safety: no full-screen flashes (impact flash is small and 0.15 s), nothing large flickers above 3 Hz. All pools are fixed size.
+- Dev: BR_FX_BLUR=0..1, BR_FX_DEMO=smoke|scrape|land|impact, BR_RIVALS=0 BR_TRAFFIC=0 for clean demo frames.
+- Not tested on the real Pi; frame time is unverified on the device.

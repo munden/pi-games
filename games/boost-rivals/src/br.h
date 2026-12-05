@@ -845,6 +845,9 @@ void br_flow_render_scene(SDL_Renderer *r);   /* the garage scene when scene == 
 int  br_dev_auto_env(void);              /* 1 only when the developer set BR_AUTO (not the attract override)                                */
 void br_auto_pilot(int on);             /* flow: switch the dev autopilot override on / off (title attract flyby)                         */
 /* end of T7 additions */
+/* ===== FX polish additions ================================================================================================ */
+void br_fx_wreck_cloud(PG_V3 pos, PG_V3 vel, float size, float level);   /* layered dust / smoke that trails a tumbling wreck (call every ~0.1 s) */
+void br_fx_glitter(PG_V3 pos, PG_V3 vel, int n);                         /* glass glitter: small bright bits that twinkle slowly                  */
 
 /* ===== AI additions (rivals, traffic, autopilot: ai*.c traffic*.c drive_line.c drive_race.c auto.c) ===================== */
 /* Modes: flow should call br_ai_set_mode() and br_ai_set_difficulty() BEFORE br_race_setup().  Without them the AI infers the mode from
