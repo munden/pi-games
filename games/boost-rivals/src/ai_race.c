@@ -40,12 +40,12 @@ const char *br_ai_character_name(int idx) { return idx >= 0 && idx < AI_NCHAR ? 
 
 /* ---------------------------------------------------------------- race state: mode, difficulty, order of characters */
 static int   g_mode = BR_AIMODE_RACE, req_mode, req_mode_set, g_rivals;
-static float g_diff = 0.4f, req_diff = -1.0f;
+static float g_diff = 0.4f, req_diff = -9.0f;           /* req_diff: -9 = not requested; an event may ask for a negative difficulty (rivals handicapped) */
 static int   perm[AI_NCHAR], next_char;
 
 void  br_ai_set_mode(int m) { req_mode = m < 0 || m >= BR_AIMODE_COUNT ? BR_AIMODE_RACE : m; req_mode_set = 1; }
 int   br_ai_mode(void) { return g_mode; }
-void  br_ai_set_difficulty(float k) { req_diff = ai_clampf(k, 0.0f, 1.0f); }
+void  br_ai_set_difficulty(float k) { req_diff = ai_clampf(k, -0.6f, 1.0f); }
 float br_ai_difficulty(void) { return g_diff; }
 int   ai_race_mode(void) { return g_mode; }
 float ai_race_difficulty(void) { return g_diff; }
@@ -56,13 +56,13 @@ void ai_race_begin(int rivals, int player_class)
     g_rivals = rivals;
     g_mode = req_mode_set ? req_mode : br_crash_mode() == BR_CRASHMODE_RAMPAGE ? BR_AIMODE_RAMPAGE : rivals == 1 ? BR_AIMODE_DUEL : rivals == 0 ? BR_AIMODE_HOTLAP : BR_AIMODE_RACE;
     req_mode_set = 0;
-    if (req_diff >= 0) g_diff = req_diff;
+    if (req_diff > -5.0f) g_diff = req_diff;
     else {   /* inferred: rises with the class and with the track (the tour goes coast, city, mountain) */
         int ti = br_track_index();
         g_diff = ai_clampf(0.22f + 0.24f * (float)player_class + 0.03f * (float)(ti < 0 ? 0 : ti), 0.1f, 0.9f);
         if (g_mode == BR_AIMODE_DUEL) g_diff = ai_clampf(g_diff + 0.10f, 0.0f, 1.0f);
     }
-    req_diff = -1.0f;
+    req_diff = -9.0f;
     for (int i = 0; i < AI_NCHAR; i++) perm[i] = i;
     for (int i = AI_NCHAR - 1; i > 0; i--) { int j = pg_rand_int(0, i); int t = perm[i]; perm[i] = perm[j]; perm[j] = t; }
     if (g_mode == BR_AIMODE_DUEL) {                    /* a duel rival is one of the three fastest and cleanest */
@@ -108,7 +108,24 @@ float ai_race_pace_mul(const BR_Car *c, AiDriver *d, float *vcap_out, int *catch
     if (br_race_count() <= 1) { *catching = 0; *vcap_out = vcap; return 1.0f; }
 
     d->far_behind = 0;
-    if (g_mode == BR_AIMODE_DUEL) pm *= AI_TUNE("DUELP", 1.10f);          /* the duel rival is a match for an average player */
+    if (g_mode == BR_AIMODE_DUEL) {
+        /* the duel is a match: the rival runs at its own pace and only eases when it is more than ~60 m clear (a distance, not a time, so it holds at every speed) */
+        float gap_m = c->s_total - P->s_total;
+        float vp = fmaxf(fabsf(P->speed), 20.0f);
+        float dgap = AI_TUNE("DGAP", 60.0f), dspan = AI_TUNE("DSPAN", 80.0f);
+        pm *= AI_TUNE("DUELP", 1.20f);
+        if (gap_m > 0.0f) {
+            float e = ai_clampf((gap_m - dgap) / dspan, 0.0f, 1.0f);
+            if (p_down) e = fmaxf(e, ai_clampf((gap_m - 15.0f) / 40.0f, 0.0f, 1.0f));
+            pm *= 1.0f - AI_TUNE("DUELD", 0.30f) * e;
+            if (gap_m > dgap + dspan) vcap = fminf(vcap, fmaxf(10.0f, vp * (p_down ? 0.40f : AI_TUNE("DUELV", 0.93f))));
+        } else if (!p_down) {
+            float up = ai_clampf((-gap_m - AI_TUNE("DUPG", 30.0f)) / AI_TUNE("DUPS", 70.0f), 0.0f, 1.0f);       /* behind by more than ~30 m: catch up, boosting while it is behind */
+            pm *= 1.0f + AI_TUNE("DUELU", 0.20f) * up;
+            d->far_behind = d->is_rival && -gap_m > dgap;
+            catch_up = up > 0.15f;
+        }
+    } else
     if (lead > 0.0f) {
         float e = ai_clampf((lead - ease_from) / EASE_SPAN, 0.0f, 1.0f);
         if (p_down) e = fmaxf(e, ai_clampf((lead - 0.25f) / 1.0f, 0.0f, 1.0f));

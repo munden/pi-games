@@ -61,6 +61,8 @@ static const WPSec ps[] = {
 static const WKnotF fk_offs[] = { { 0.12f, 9.0f }, { 0.5f, 28.0f }, { 0.88f, 9.0f } };
 static const WBranch br[] = { { 5400, 5700, 3, fk_offs, 3, NULL, 0, BR_SIDE_FLAT, BR_SIDE_FOREST, 0, 1, 0 } };
 static const WOver ov[] = { { 60, 64, OV_GANTRY }, { 7600, 7604, OV_GANTRY } };
+/* one big clockwise loop with no two roads close together (nearest 1.5 km): the short race is a sprint from the gorge bridge over the ford, the hairpins and the gorge run to the camp (4.3 km) */
+static const WRoute routes[] = { { "gorge sprint", ROUTE_LINK, 3100, 7362, 0 } };
 
 #define RULE(s0, s1, prop, side, spc, setb, js, jo, skip, p0, p1, var, fl) { s0, s1, prop, side, spc, setb, js, jo, skip, p0, p1, var, fl }
 static const WRule rules[] = {
@@ -175,7 +177,7 @@ const WLoc LOC_rainforest_spur = {
         .nsd = (int)(sizeof sd / sizeof sd[0]), .sd = sd, .side_l = BR_SIDE_FOREST, .side_r = BR_SIDE_FOREST, .start_off = 0, .snow_y = 0,
         .path = path, .npath = (int)(sizeof path / sizeof path[0]),
         .prof = prof, .nprof = (int)(sizeof prof / sizeof prof[0]), .ps = ps, .nps = (int)(sizeof ps / sizeof ps[0]),
-        .br = br, .nbr = 1,
+        .br = br, .nbr = 1, .routes = routes, .nroutes = 1,
         .ov = ov, .nov = (int)(sizeof ov / sizeof ov[0]),
         .bank_gain = 1.0f, .bank_max = 0.05f, .traffic_per_10s = 2.4f, .lap_estimate = 230.0f,
     },

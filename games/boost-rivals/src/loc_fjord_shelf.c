@@ -66,6 +66,8 @@ static const WPSec ps[] = {
 static const WKnotF fk_offs[] = { { 0.12f, 9.0f }, { 0.5f, 30.0f }, { 0.88f, 9.0f } };
 static const WBranch br[] = { { 5110, 5400, 3, fk_offs, 3, NULL, 0, BR_SIDE_FLAT, BR_SIDE_WATER, 0, 1, 0 } };
 static const WOver ov[] = { { 60, 64, OV_GANTRY }, { 7850, 7854, OV_GANTRY } };
+/* the two sides of the kidney are 1.5 km apart, so there is no cut-through: a short race is a sprint over the second half, rock-fall net to the foot of the hairpin descent (4.1 km, with the jetty fork, the bridge and the hairpins) */
+static const WRoute routes[] = { { "ferry sprint", ROUTE_LINK, 3600, 7738, 0 } };
 
 #define RULE(s0, s1, prop, side, spc, setb, js, jo, skip, p0, p1, var, fl) { s0, s1, prop, side, spc, setb, js, jo, skip, p0, p1, var, fl }
 static const WRule rules[] = {
@@ -190,7 +192,7 @@ const WLoc LOC_fjord_shelf = {
         .nsd = (int)(sizeof sd / sizeof sd[0]), .sd = sd, .side_l = BR_SIDE_HILL, .side_r = BR_SIDE_CLIFF, .start_off = 0, .snow_y = 0,
         .path = path, .npath = (int)(sizeof path / sizeof path[0]),
         .prof = prof, .nprof = (int)(sizeof prof / sizeof prof[0]), .ps = ps, .nps = (int)(sizeof ps / sizeof ps[0]),
-        .br = br, .nbr = 1,
+        .br = br, .nbr = 1, .routes = routes, .nroutes = 1,
         .ov = ov, .nov = (int)(sizeof ov / sizeof ov[0]),
         .bank_gain = 1.0f, .bank_max = 0.05f, .traffic_per_10s = 2.8f, .lap_estimate = 175.0f,
     },
