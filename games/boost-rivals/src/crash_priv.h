@@ -47,7 +47,8 @@ PG_V3 rb_vel_at(const RBody *b, PG_V3 at);
 
 /* ---------------------------------------------------------------- debris (debris.c) */
 enum { DB_BONNET, DB_BOOT, DB_BUMPER_F, DB_BUMPER_R, DB_DOOR_L, DB_DOOR_R, DB_WHEEL, DB_CHUNK, DB_KINDS };
-void br_debris_spawn(int kind, int car, PG_V3 pos, PG_V3 vel, PG_V3 spin, const Mat3 *rot, float scale);
+/* part: index for br_cars_panel() (0 bonnet .. 9 wheel RR) so the real panel of `model`/`paint` flies; -1 = a dark chunk or a stand-in */
+void br_debris_spawn(int kind, int car, PG_V3 pos, PG_V3 vel, PG_V3 spin, const Mat3 *rot, float scale, int model, int paint, int part);
 void br_debris_burst(int car, PG_V3 at, PG_V3 vel, int chunks, float speed);   /* dark chunks */
 int  br_debris_count(void);
 int  br_debris_tris(void);

@@ -218,7 +218,7 @@ void br_contact_update(float dt)
                 float dvt = clampf(vt, -SCRUB_REL * dt, SCRUB_REL * dt);
                 float ax_ = -jn * ima * nx + tx * wA * dvt, az_ = -jn * ima * nz + tz * wA * dvt;
                 float bx_ = jn * imb * nx - tx * wB * dvt, bz_ = jn * imb * nz - tz * wB * dvt;
-                if (ima > 0) {
+                if (ima > 0 && !wreck_a) {                                  /* a car that wrecks now keeps its speed: the tumble starts from it */
                     float ux = vax + ax_, uz = vaz + az_;
                     float spd = sqrtf(ux * ux + uz * uz);
                     float k = spd > 1.0f ? clampf(1.0f - SCRUB_BOTH * dt / spd, 0.0f, 1.0f) : 1.0f;
@@ -227,7 +227,7 @@ void br_contact_update(float dt)
                     set_velocity(A, ux * k, uz * k, SPIN_GAIN * lat * clampf(lever / A->half_len, -1, 1));
                     move_car(A, -nx * pen * (imb > 0 ? wA : 1.0f), -nz * pen * (imb > 0 ? wA : 1.0f));
                 }
-                if (imb > 0) {
+                if (imb > 0 && !wreck_b) {
                     float ux = vbx + bx_, uz = vbz + bz_;
                     float spd = sqrtf(ux * ux + uz * uz);
                     float k = spd > 1.0f ? clampf(1.0f - SCRUB_BOTH * dt / spd, 0.0f, 1.0f) : 1.0f;
@@ -247,6 +247,7 @@ void br_contact_update(float dt)
                 if (box[i].hx * box[j].hx + box[i].hz * box[j].hz < -0.3f) r->oncoming = 1;
             }
             if (first) br_event(EV_HIT_CAR, i, j, closing);
+            br_crash_report_contact(i, j, closing, pg_v3(-nx, 0, -nz), pg_v3(px, 0.5f * (A->pos.y + B->pos.y), pz));
             if (pair_n[i][j] % 3 == 1 && !(ta || tb) && !(wa || wb)) {
                 float tx = -nz, tz = nx;
                 br_event(EV_CAR_RUB, i, j, fabsf(rvx * tx + rvz * tz));

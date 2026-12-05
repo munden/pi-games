@@ -115,8 +115,8 @@ void br_drive_wreck(int v, int culprit, int reason, float rel_speed)
         if (type == BR_WT_PRESSURE) cstat->wrecks_pressure++;
         if (type == BR_WT_REVENGE) cstat->wrecks_revenge++;
         br_risk_award_points(culprit, 3, value);
+        if (steered) br_boost_penalty_cancel(C);                 /* steering the wreck into a rival cancels the bar penalty (reference 7.4): BEFORE the reward, which clears it */
         br_boost_wreck_reward(C);
-        if (steered) br_boost_penalty_cancel(C);                 /* steering the wreck into a rival cancels the bar penalty (reference 7.4) */
         R.last_wrecker_of[v] = culprit;
         br_event(EV_TAKEDOWN, culprit, v, (float)value);
         br_ai_notice_wreck(v, culprit);
@@ -269,7 +269,7 @@ static void lap_lines(void)
 void br_drive_tick(float dt)
 {
     BR_Car *cs = br_cars();
-    R.clock += dt;
+    if (!br_crash_clock_paused()) R.clock += dt;                            /* the rival-wreck cutaway stops the race clock */
     for (int i = 0; i < BR_MAX_CARS; i++) {
         if (cs[i].role == BR_ROLE_NONE) continue;
         if (cs[i].last_hit_by >= 0) cs[i].last_hit_t += dt;
@@ -328,15 +328,18 @@ void br_race_setup(int rivals, int laps, int player_place, float start_kmh)
     P->boost = 0; P->boost_cap = BR_BOOST_CAP0; P->flags &= ~(uint32_t)(BR_CF_WRECKED | BR_CF_GHOST); P->lap = 1; P->lap_time = 0;
     float sp = br_dev_start_speed();
     int ri = 0;
+    BR_GridSlot slot[6];
+    int nslot = br_track_grid(n, slot);                                    /* T2's rolling-start grid: slot 3 (the 4th) is where the player starts */
     for (int place = 1; place <= n; place++) {
-        int row = (place - 1) / 2, col = (place - 1) % 2;
-        float off = GRID_LINE_GAP + GRID_ROW_GAP * (float)row;
-        float s = br_track_wrap(line_s - off), d = br_lane_centre(col == 0 ? 1 : 0);
+        float off, d; int col = (place - 1) % 2;
+        if (place <= nslot) { off = -br_track_delta(0.0f, slot[place - 1].s); d = slot[place - 1].d; }
+        else { off = GRID_LINE_GAP + GRID_ROW_GAP * (float)((place - 1) / 2); d = br_lane_centre(col == 0 ? 1 : 0); }   /* a 7th/8th car (dev only) */
+        float s = br_track_wrap(line_s - off);
         BR_Car *c;
         if (place == player_place) c = P;
         else {
             ri++;
-            int idx = br_ai_spawn(ri, BR_CLASS_COMPACT, s, d, v);
+            int idx = br_ai_spawn(ri, br_car_class(P), s, d, v);
             if (idx < 0) continue;
             c = &cs[idx];
         }

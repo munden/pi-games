@@ -103,6 +103,7 @@ static int spawn_one(float s_ahead)
     int outer = pg_randf() < (heavy ? 0.85f : 0.45f);
     int lane = dir > 0 ? (outer ? 0 : 1) : (outer ? 3 : 2);
     float s = br_track_wrap(P->s + s_ahead);
+    if (!br_track_traffic_ok(s)) return -1;                         /* no spawns on jump landings, in underpasses or tunnel mouths */
     if (!lane_clear(s, lane, vi->half_len)) {                       /* try the other lane of the same direction */
         lane = dir > 0 ? 1 - lane : 5 - lane;
         if (!lane_clear(s, lane, vi->half_len)) return -1;
@@ -171,6 +172,12 @@ void br_traffic_update(void)
         if (c->ai[T_PREV_REL] > 0 && rel <= 0) note_pass();
         c->ai[T_PREV_REL] = rel;
         live_n++;
+        if (c->ai_i[7] == BR_DEV_DUMMY) continue;                   /* crash_dev drives it itself */
+        if (c->flags & BR_CF_WRECKED) {                             /* crash.c owns a wrecked car's body: no lane following, no road pose */
+            c->wreck_t += dt;
+            if (c->wreck_t > 12.0f) br_car_free(i);                 /* a wreck nobody is animating any more */
+            continue;
+        }
 
         /* keep clear of whatever is ahead in my lane (traffic, racers, wrecks) */
         float vt = c->ai[T_CRUISE];

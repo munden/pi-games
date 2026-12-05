@@ -626,10 +626,10 @@ void  br_crash_begin(int car, int cause, int credit);
 int   br_crash_is_wreck(int car);
 /* T3 -> T4: report every car-to-car contact (once per contact is enough; repeats within 0.25 s are merged).  `a` and `b` are the two cars,
  * `normal` points from b to a, `closing` is the closing speed along it (m/s).  Contacts at >= ~6 m/s remember who shoved whom, so a wall
- * or traffic wreck within 1.5 s credits the shover.  Traffic hits and wrecks are decided here, not in T3. */
+ * or traffic wreck within 1.5 s credits the shover.  Called by T3's contact code for every car pair (racers and traffic); T3 decides the wrecks. */
 void  br_crash_report_contact(int a, int b, float closing, PG_V3 normal, PG_V3 point);
 /* Hooks, so T2/T3 can plug in their own versions without T4 knowing their names.  Every field has a working default; a NULL field keeps it.
- * Fill them in your init (crash init never clears them). */
+ * Crash init fills all of them with T2/T3 functions (the three bar hooks are NOT called by crash.c any more: T3's br_drive_wreck() books the bar once). */
 typedef struct {
     void  (*boost_penalty)(BR_Car *player);                      /* the player's wreck is over: bar penalty (default br_boost_lose)                    */
     void  (*boost_cancel_penalty)(BR_Car *player);               /* the wreck took out a rival: no penalty (default: skips the penalty)                  */
@@ -641,7 +641,7 @@ typedef struct {
 BR_CrashHooks *br_crash_hooks(void);
 /* T3: br_car_update() should call this once per tick for the player BEFORE br_car_step: while a rival-wreck cutaway runs the player's
  * car drives itself at the speed it had (steering from br_auto_controls).  Returns 1 and fills *out when the autopilot has the car.
- * If nobody calls it, crash.c replays the player's step itself (events of the discarded step are duplicated, harmless). */
+ * Called from br_car_update(); there is no replay fallback any more. */
 int   br_crash_autopilot(BR_Car *player, BR_Controls *out);
 /* Flags other modules read */
 int   br_crash_clock_paused(void);          /* 1 during a rival-wreck cutaway: the event clock (rampage) must stop                         */
@@ -820,6 +820,13 @@ int   br_music_key(void);                                        /* tonic pitch 
 void  br_music_volume(float v);                                  /* 0..1 user level, default 1                                                  */
 
 /* end of T6 additions */
+
+/* ===== Integration additions ============================================================================================== */
+#define BR_DEV_DUMMY 0x44554D4D          /* BR_Car.ai_i[7] of crash_dev's kinematic stand-ins: drivers' perception, the AI and traffic code leave them alone */
+int  br_car_finite(const BR_Car *c);     /* 1 when every number a track query or the renderer reads is finite                */
+void br_car_recover(BR_Car *c);
+void br_sim_tick(void);                  /* main.c: one whole tick of every module but flow/auto (BR_SIMX repeats it)                  */
+void br_race_start(void);                /* main.c: a race on the loaded track (rules, density, grid, night, music, engines, camera); T7's flow calls it */          /* re-place a car with a non-finite state on the road at its last good place (logs once) */
 
 
 

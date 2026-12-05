@@ -63,6 +63,7 @@ static Dummy *spawn(int role, float s, float d, float speed, int dir, float half
         c->half_len = half_len; c->mass = half_len > 3.0f ? 3.0f : 1.0f;
         c->model = BR_MODEL_PLAYER;
         br_car_place(c, s, d, speed, dir);
+        c->ai_i[7] = BR_DEV_DUMMY;
         c->ctl.throttle = 1.0f;
         dum[i] = (Dummy){ .idx = idx, .kin = 1, .s = s, .d = d, .speed = speed, .dir = dir };
         return &dum[i];
@@ -165,7 +166,8 @@ static void fire(int kind, BR_Car *p)
         /* a sloppy touchdown, reported through the same event the car model raises (the car model is not asked to fake a jump) */
         p->flags |= BR_CF_DRIFTING; p->slip = 0.5f; p->roll = 0.4f;
         if (p->speed < 30.0f) p->speed = 40.0f;
-        br_event(EV_LAND, p->index, -1, 9.0f);
+        if (getenv("BR_REPRO")) { p->flags |= BR_CF_AIRBORNE; p->vy = -9.0f; p->pos.y += 1.0f; }
+        else br_event(EV_LAND, p->index, -1, 9.0f);
         break;
     default: break;
     }
@@ -191,10 +193,12 @@ void crash_dev_update(void)
                 PG_V3 n = pg_v3_norm(pg_v3_sub(p->pos, c->pos));
                 if (env.kind == K_SHUNT) {
                     br_crash_report_contact(c->index, BR_PLAYER, 12.0f, n, p->pos);          /* the dummy shoves the player */
+                    p->last_hit_by = c->index; p->last_hit_t = 0;                             /* what T3's contact code records for a real shove */
                     turn_toward_wall(p, 0.55f, 1);
                     p->speed = fmaxf(p->speed, env.speed);
                 } else if (env.kind == K_RIVAL) {
                     br_crash_report_contact(BR_PLAYER, c->index, 12.0f, n, c->pos);          /* the player shoves the dummy */
+                    c->last_hit_by = BR_PLAYER; c->last_hit_t = 0;
                     dum[i].kin = 0;                                                        /* the real car model carries it into the barrier */
                     turn_toward_wall(c, 0.6f, 1);
                     c->speed = p->speed * 0.9f;

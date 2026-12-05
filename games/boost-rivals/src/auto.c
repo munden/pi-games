@@ -53,6 +53,7 @@ int   br_dev_auto(void)        { load_env(); return env.autop; }
 float br_dev_start_s(void)     { load_env(); return env.start_s; }
 float br_dev_start_speed(void) { load_env(); return env.start_kmh; }
 int   br_dev_log(void)         { load_env(); return env.log; }
+int   br_dev_evlog(void)       { static int v = -1; if (v < 0) v = getenv("BR_EVLOG") != NULL; return v; }
 int   br_dev_simx(void)        { load_env(); return env.simx; }
 int   br_dev_class(void)       { load_env(); return env.cls; }
 int   br_dev_rivals(void)      { load_env(); return env.rivals; }
@@ -425,7 +426,7 @@ void br_auto_update(void)
     /* BR_SIMX: the world is stepped n-1 more times before the normal tick of this frame (no rendering, no camera) */
     for (int k = 1; k < env.simx; k++) {
         br_events_clear();
-        br_car_update(); br_ai_update(); br_traffic_update(); br_crash_update(); br_debris_update();
+        br_sim_tick();
         telemetry();
     }
     if (env.simx > 1) br_events_clear();

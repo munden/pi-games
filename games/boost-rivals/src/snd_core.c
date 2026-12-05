@@ -363,7 +363,8 @@ int snd_dump_open(const char *path)
 }
 void snd_dump_close(void) { if (dump) { fclose(dump); dump = NULL; } }
 int  snd_dump_active(void) { return dump != NULL; }
-void snd_dump_marker(const char *what) { if (dump) pg_log("audio t=%.2f %s", (double)now_tick / 60.0, what); }
+static int audiolog = -1;
+void snd_dump_marker(const char *what) { if (audiolog < 0) audiolog = getenv("BR_AUDIOLOG") != NULL; if (dump || audiolog) pg_log("audio t=%.2f %s", (double)now_tick / 60.0, what); }
 
 void snd_dump_samples(const char *dir)
 {

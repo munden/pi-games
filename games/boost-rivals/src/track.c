@@ -39,8 +39,9 @@ static BR_TrackRules rules;
 
 float br_track_length(void) { return (float)NS; }
 int   br_track_segments(void) { return NSEG; }
-float br_track_wrap(float s) { float L = (float)NS; s = fmodf(s, L); return s < 0 ? s + L : s; }
-float br_track_delta(float a, float b) { float L = (float)NS, d = fmodf(b - a, L); if (d > L * 0.5f) d -= L; if (d < -L * 0.5f) d += L; return d; }
+/* A non-finite s (a car that carried NaN into a query) answers 0 instead of indexing outside the sample table. */
+float br_track_wrap(float s) { float L = (float)NS; if (!isfinite(s)) return 0.0f; s = fmodf(s, L); if (s < 0) s += L; return s >= L ? 0.0f : s; }
+float br_track_delta(float a, float b) { float L = (float)NS, d = fmodf(b - a, L); if (!isfinite(d)) return 0.0f; if (d > L * 0.5f) d -= L; if (d < -L * 0.5f) d += L; return d; }
 float br_track_seg_mid(int seg) { return ((float)seg + 0.5f) * BR_SEG_LEN; }
 float br_lane_centre(int lane) { static const float c[BR_LANES] = { 5.4f, 1.8f, -1.8f, -5.4f }; return c[lane < 0 ? 0 : lane >= BR_LANES ? BR_LANES - 1 : lane]; }
 int   br_lane_dir(int lane) { return lane < 2 ? 1 : -1; }
@@ -240,6 +241,10 @@ int br_track_surface(float s, float d)
 
 float br_track_nearest(float x, float z, float hint, float *dout)
 {
+    if (!isfinite(x) || !isfinite(z)) {                       /* never search with NaN: answer the hint (or 0) on the centre line */
+        if (dout) *dout = 0.0f;
+        return br_track_wrap(hint < 0 ? 0.0f : hint);
+    }
     float s = hint;
     if (hint < 0) {                           /* global search, coarse then local */
         float best = 1e30f; int bk = 0;

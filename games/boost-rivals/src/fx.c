@@ -395,6 +395,8 @@ void br_fx_update(void)
     /* blur target: speed default unless a module set it this tick; smoothed so it never pops */
     const BR_View *vw = br_view();
     float tgt = clamp01f((vw->speed01 - 0.50f) / 0.50f) * 0.35f + 0.65f * clamp01f(vw->boost01);
+    /* the camera's own blur / streaks / whip (crash shots, cutaway whip, respawn): br_fx_set_blur() semantics, taken from the camera each tick */
+    tgt = fmaxf(tgt, fmaxf(br_camera_edge_blur(), fmaxf(0.8f * br_camera_streaks(), br_camera_whip())));
     if (dev_blur >= 0) tgt = dev_blur;
     if (blur_set_on) tgt = blur_set;
     blur_set_on = 0;

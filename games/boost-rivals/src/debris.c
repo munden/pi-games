@@ -5,6 +5,7 @@
 #include "crash_priv.h"
 
 #include <string.h>
+#include <math.h>
 
 #define DEBRIS_MAX   40
 #define FADE_TIME    1.0f
@@ -17,6 +18,8 @@ typedef struct {
     PG_V3  size;                    /* half extents for box pieces (draw scale), x = 0 for wheels */
     float  age, rest, fade;
     int    drawn;
+    int    has_pan;                 /* 1: draw the car's own panel (br_cars_panel) instead of a stand-in box */
+    BR_Panel pan;
 } Piece;
 
 static Piece pc[DEBRIS_MAX];
@@ -68,12 +71,25 @@ static Piece *slot(void)
     return &pc[best];
 }
 
-void br_debris_spawn(int kind, int car, PG_V3 pos, PG_V3 vel, PG_V3 spin, const Mat3 *rot, float scale)
+void br_debris_spawn(int kind, int car, PG_V3 pos, PG_V3 vel, PG_V3 spin, const Mat3 *rot, float scale, int model, int paint, int part)
 {
     Piece *q = slot();
     memset(q, 0, sizeof *q);
     q->active = 1; q->kind = kind; q->car = car;
     PG_V3 h;
+    BR_Panel pan; int real = part >= 0 && br_cars_panel(model, paint, part, &pan) && pan.mesh && pan.mesh->nv > 0;
+    float wr = 0.34f, ww = 0.13f;
+    if (real) {                                                     /* the drawn car's own bonnet / door / wheel: size the body from its mesh */
+        PG_V3 lo = pg_v3(1e9f, 1e9f, 1e9f), hi = pg_v3(-1e9f, -1e9f, -1e9f);
+        for (int i = 0; i < pan.mesh->nv; i++) {
+            const PG_Vertex *v = &pan.mesh->v[i];
+            lo = pg_v3(fminf(lo.x, v->x), fminf(lo.y, v->y), fminf(lo.z, v->z));
+            hi = pg_v3(fmaxf(hi.x, v->x), fmaxf(hi.y, v->y), fmaxf(hi.z, v->z));
+        }
+        h = pg_v3(fmaxf(0.5f * (hi.x - lo.x), 0.03f), fmaxf(0.5f * (hi.y - lo.y), 0.03f), fmaxf(0.5f * (hi.z - lo.z), 0.03f));
+        wr = fmaxf(h.y, h.z); ww = h.x;
+        q->has_pan = 1; q->pan = pan;
+    }
     switch (kind) {
     case DB_BONNET:   h = pg_v3(0.80f, 0.045f, 0.58f); break;
     case DB_BOOT:     h = pg_v3(0.72f, 0.045f, 0.42f); break;
@@ -83,10 +99,11 @@ void br_debris_spawn(int kind, int car, PG_V3 pos, PG_V3 vel, PG_V3 spin, const 
     case DB_WHEEL: h = pg_v3(0, 0, 0); break;
     default: h = pg_v3(0.09f, 0.09f, 0.09f); break;
     }
-    h = pg_v3_scale(h, scale);
+    if (real && kind != DB_WHEEL) { h = pg_v3_scale(h, 1.0f); }
+    else h = pg_v3_scale(h, scale);
     q->size = h;
     float mass = 1.0f;
-    if (kind == DB_WHEEL) rb_prism(&q->b, 0.34f * scale, 0.13f * scale, 8, mass);
+    if (kind == DB_WHEEL) rb_prism(&q->b, wr * (real ? 1.0f : scale), ww * (real ? 1.0f : scale), 8, mass);
     else rb_box(&q->b, h, mass);
     q->b.p = pos; q->b.v = vel; q->b.w = spin;
     if (rot) q->b.R = *rot;
@@ -103,7 +120,7 @@ void br_debris_burst(int car, PG_V3 at, PG_V3 vel, int chunks, float speed)
         PG_V3 v = pg_v3_add(pg_v3_scale(vel, 0.6f), pg_v3_scale(dir, speed * pg_rand_range(0.3f, 1.0f)));
         PG_V3 sp = pg_v3(pg_rand_range(-14, 14), pg_rand_range(-14, 14), pg_rand_range(-14, 14));
         Mat3 r = m3_axis_angle(pg_v3(pg_rand_range(-1, 1), pg_rand_range(-1, 1), pg_rand_range(-1, 1)), pg_rand_range(0, 6.28f));
-        br_debris_spawn(DB_CHUNK, car, at, v, sp, &r, pg_rand_range(0.55f, 1.5f));
+        br_debris_spawn(DB_CHUNK, car, at, v, sp, &r, pg_rand_range(0.55f, 1.5f), 0, 0, -1);
     }
 }
 
@@ -143,7 +160,10 @@ void br_debris_render(SDL_Renderer *r, int phase)
         if (dx * dx + dz * dz > 260.0f * 260.0f) continue;
         PG_M4 m = m3_to_m4(&q->b.R, q->b.p);
         PG_Color tint = pg_rgba(255, 255, 255, (uint8_t)(255.0f * (q->fade < 0 ? 0 : q->fade)));
-        if (q->kind == DB_WHEEL) {
+        if (q->has_pan) {                                           /* the panel's mesh is centred on its own centroid: the body is too */
+            pg3d_mesh(q->pan.mesh, q->pan.tex, &m, tint, 0);
+            n += q->pan.tris;
+        } else if (q->kind == DB_WHEEL) {
             m = pg_m4_mul(m, pg_m4_rot_z(PG_PI * 0.5f));
             float sc = q->b.half.y / 0.34f;
             if (sc != 1.0f) m = pg_m4_mul(m, pg_m4_scale(sc, sc, sc));

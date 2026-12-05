@@ -69,6 +69,7 @@ void  br_traffic_clear(void);
 int   br_dev_class(void);                            /* BR_CLASS env: car class of the player */
 int   br_dev_rivals(void);                           /* BR_RIVALS env (default 5) */
 float br_dev_traffic(void);                          /* BR_TRAFFIC env: passes per 10 s, < 0 = default */
+int   br_dev_evlog(void);                          /* BR_EVLOG env: log the wreck events with their tick */
 int   br_dev_laps(void);                             /* BR_LAPS env, 0 = default */
 void  br_auto_account_events(void);                  /* dev statistics: called at the end of every traffic update */
 

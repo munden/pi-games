@@ -12,6 +12,7 @@
  * boost bar and its rules, car-to-car state lives in drive_contact.c, risk rewards in drive_risk.c.
  */
 #include "br.h"
+#include <stdlib.h>
 #include "drive_priv.h"
 
 #include <string.h>
@@ -320,12 +321,39 @@ static void wall_collide(BR_Car *c, const BR_TrackPoint *tp, float dt, float *u,
     br_event(EV_SCRAPE, c->index, -1, vt_abs);
 }
 
+/* ---------------------------------------------------------------- finite-state guard
+ * No car may ever carry a NaN or an infinity into the track queries.  The controls are sanitised on the way in, the state is
+ * checked before the position is integrated, and a car that is found broken is put back on the road at the last good s with a
+ * sane speed (logged once).  The track queries themselves also answer safely for non-finite input (track.c). */
+static inline float finf(float v, float fallback) { return isfinite(v) ? v : fallback; }
+int br_car_finite(const BR_Car *c)
+{
+    return isfinite(c->pos.x) && isfinite(c->pos.y) && isfinite(c->pos.z) && isfinite(c->yaw) && isfinite(c->heading) && isfinite(c->speed) &&
+           isfinite(c->slip) && isfinite(c->yaw_rate) && isfinite(c->vy) && isfinite(c->pitch) && isfinite(c->roll) && isfinite(c->s) && isfinite(c->d) &&
+           isfinite(c->lat_g) && isfinite(c->sim[SM_STEER]);
+}
+void br_car_recover(BR_Car *c)
+{
+    static int logged;
+    if (!logged) { logged = 1; pg_log("car %d: non-finite state repaired (flags %x)", c->index, (unsigned)c->flags); }
+    float s = finf(c->s, 0.0f), d = clampf(finf(c->d, 3.6f), -BR_ROAD_HALF, BR_ROAD_HALF);
+    float sp = clampf(finf(c->speed, 20.0f), -14.0f, 90.0f);
+    float total = finf(c->s_total, s);
+    uint32_t keep = c->flags & (BR_CF_GHOST | BR_CF_WRECKED);
+    br_car_place(c, s, d, sp, c->dir < 0 ? -1 : 1);
+    c->s_total = total; c->flags |= keep;
+    memset(&c->ctl, 0, sizeof c->ctl);
+}
+
 void br_car_step(BR_Car *c, float dt)
 {
     if (c->role == BR_ROLE_NONE || (c->flags & BR_CF_WRECKED)) return;
+    if (!br_car_finite(c)) br_car_recover(c);
     const CarClass *cc = cls_of(c);
     const BR_Handling *hd = &cc->h;
     BR_Controls in = c->ctl;
+    in.steer = finf(in.steer, 0.0f); in.throttle = finf(in.throttle, 0.0f); in.brake = finf(in.brake, 0.0f);
+    in.boost = finf(in.boost, 0.0f); in.handbrake = finf(in.handbrake, 0.0f);
     in.steer = clampf(in.steer, -1, 1); in.throttle = clampf(in.throttle, 0, 1); in.brake = clampf(in.brake, 0, 1);
     in.boost = clampf(in.boost, 0, 1); in.handbrake = clampf(in.handbrake, 0, 1);
     float u = c->speed, au = fabsf(u);
@@ -423,6 +451,7 @@ void br_car_step(BR_Car *c, float dt)
     float heading = c->heading + omega_path * dt;
 
     /* ---- integrate */
+    if (!isfinite(u) || !isfinite(heading) || !isfinite(c->slip) || !isfinite(omega_path)) { br_car_recover(c); return; }
     c->pos.x += u * sinf(heading) * dt;
     c->pos.z += -u * cosf(heading) * dt;
     float s_prev = c->s;
@@ -440,7 +469,7 @@ void br_car_step(BR_Car *c, float dt)
     c->lat_g = omega_path * u / BR_G;
     float ds = br_track_delta(s_prev, c->s);
     c->s_total += ds * (float)c->dir;
-    c->lap_time += dt;
+    if (c->role != BR_ROLE_PLAYER || !br_crash_clock_paused()) c->lap_time += dt;
     if (u < -0.5f) c->flags |= BR_CF_REVERSE; else c->flags &= ~(uint32_t)BR_CF_REVERSE;
     if (in.brake > 0.1f || (u < -0.5f)) c->flags |= BR_CF_BRAKING; else c->flags &= ~(uint32_t)BR_CF_BRAKING;
 
@@ -555,6 +584,8 @@ int br_car_init(void)
     int i = br_car_alloc(BR_ROLE_PLAYER);
     BR_Car *p = &cars[i];
     p->model = BR_MODEL_PLAYER;
+    if (getenv("BR_PMODEL")) { int m = atoi(getenv("BR_PMODEL")); p->model = m < 0 ? 0 : m >= BR_NUM_RACE_MODELS ? BR_NUM_RACE_MODELS - 1 : m; }   /* dev: choose the player's car model (0..7) */
+    if (getenv("BR_PPAINT")) p->paint = atoi(getenv("BR_PPAINT"));
     float s0 = br_dev_start_s();
     br_car_place(p, s0 >= 0 ? s0 : 0.0f, br_lane_centre(0), 0.0f, 1);
     float sp = br_dev_start_speed();
@@ -576,6 +607,7 @@ void br_car_update(void)
     BR_Input in; BR_Controls ctl;
     br_input_read(&in, &ctl);
     p->ctl = ctl;
+    { BR_Controls ap; if (br_crash_autopilot(p, &ap)) p->ctl = ap; }      /* a rival-wreck cutaway: the car drives itself (crash.c) */
     br_ai_think(dt);                         /* the rivals' controls for this tick (same controls struct as the player) */
     for (int i = 0; i < BR_MAX_CARS; i++)
         if (cars[i].role == BR_ROLE_PLAYER || cars[i].role == BR_ROLE_RIVAL) br_car_step(&cars[i], dt);
