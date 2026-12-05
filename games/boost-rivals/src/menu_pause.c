@@ -12,8 +12,9 @@ void menu_pause_update(const BR_Nav *n)
     BR_SaveData *s = br_sd();
     if (n->up) f->pause_sel = (f->pause_sel + PI_COUNT - 1) % PI_COUNT;
     if (n->down) f->pause_sel = (f->pause_sel + 1) % PI_COUNT;
-    if (n->start || n->b) { flow_pause_resume(); return; }
+    if (n->start || n->b) { pg_log("FLOW pause menu: resume (start/b)"); flow_pause_resume(); return; }
     int sel = f->pause_sel;
+    if (n->a) pg_log("FLOW pause menu: %s", sel == PI_RESUME ? "resume" : sel == PI_RESTART ? "restart" : sel == PI_MUSIC ? "music toggle" : sel == PI_RUMBLE ? "rumble toggle" : "quit to map");
     int toggle = n->a || n->left || n->right;
     if (sel == PI_MUSIC && toggle) { s->music = !s->music; br_music_set_enabled(s->music); br_save_commit("music setting"); }
     else if (sel == PI_RUMBLE && toggle) {

@@ -6,6 +6,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum { PK_FINISH, PK_POINTS, PK_STAND, PK_UCAR, PK_UCLASS, PK_UMISC, PK_CAREER, PK_END, PK_FAIL };
@@ -106,6 +107,7 @@ void menu_results_update(const BR_Nav *n)
     if (hold_a > 0.9f && p->kind != PK_END && p->kind != PK_FAIL && !series_mid(R)) { for (int i = 0; i < np; i++) if (pages[i].kind == PK_END) { cur = i; enter_page(); hold_a = -10.0f; break; } return; }
     if (hold_a > 0.9f && series_mid(R) && p->kind != PK_END) { cur = np - 1; enter_page(); hold_a = -10.0f; return; }
     if (p->kind == PK_END || p->kind == PK_FAIL) {
+        if (R->eliminated && getenv("BR_FAIL_PICK") && pt < 0.1f) end_sel = atoi(getenv("BR_FAIL_PICK")) ? 1 : 0;      /* dev auto player */
         if (n->left || n->up) end_sel = 0;
         if (n->right || n->down) end_sel = 1;
         if (n->a && pt > 0.4f) { do_option(R, end_sel); return; }
@@ -223,15 +225,15 @@ static void draw_points(SDL_Renderer *r, const BR_Result *R, int records_only)
     }
     /* right: the wreck tally and records */
     gx_panel(r, 590, 100, 310, 350, 16.0f, 1.0f);
-    gx_text(r, 620, 114, 18, GX_LAV, GX_LAV, GXT_LEFT | GXT_NOSHADOW, "WRECK TALLY");
-    gx_textf(r, 620, 142, 50, GX_WHITE, GXC(255, 190, 120), GXT_LEFT, "%d", R->wrecks);
+    gx_text(r, 620, 114, 18, GX_LAV, GX_LAV, GXT_LEFT | GXT_NOSHADOW, records_only ? "BEST" : "WRECK TALLY");
+    if (!records_only) gx_textf(r, 620, 142, 50, GX_WHITE, GXC(255, 190, 120), GXT_LEFT, "%d", R->wrecks);
     static const char *why[4] = { "WALL", "TRAFFIC", "SHUNT", "OFFROAD" };
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 4 && !records_only; i++) {
         float x = 620 + (float)(i % 2) * 130, y = 214 + (float)(i / 2) * 30;
         gx_textf(r, x, y, 15, GX_LAV, GX_LAV, GXT_LEFT | GXT_NOSHADOW, "%s %d", why[i], R->wrecks_by[i]);
     }
     char t[24];
-    float y = 290;
+    float y = records_only ? 150 : 290;
     if (R->best_lap > 0) { gx_fmt_time(t, sizeof t, R->best_lap, 1); gx_text(r, 620, y, 13, GX_LAV, GX_LAV, GXT_LEFT | GXT_NOSHADOW, "BEST LAP"); gx_text(r, 880, y - 2, 18, GX_WHITE, GX_WHITE, GXT_RIGHT | GXT_NOSHADOW, t); y += 34; }
     snprintf(b, sizeof b, "%d M", (int)R->longest_drift); gx_text(r, 620, y, 13, GX_LAV, GX_LAV, GXT_LEFT | GXT_NOSHADOW, "LONGEST DRIFT"); gx_text(r, 880, y - 2, 18, GX_ORANGE, GX_ORANGE, GXT_RIGHT | GXT_NOSHADOW, b); y += 34;
     snprintf(b, sizeof b, "%d M", (int)R->longest_oncoming); gx_text(r, 620, y, 13, GX_LAV, GX_LAV, GXT_LEFT | GXT_NOSHADOW, "LONGEST ONCOMING"); gx_text(r, 880, y - 2, 18, GX_RED, GX_RED, GXT_RIGHT | GXT_NOSHADOW, b);
@@ -375,9 +377,9 @@ void menu_results_render(SDL_Renderer *r)
     }
     case PK_FAIL: {
         gx_dim(r, 0.55f);
-        banner(r, 130, 130, GXA(120, 14, 28, 240), GXA(50, 6, 14, 240), pt / 0.4f);
+        banner(r, 130, 150, GXA(120, 14, 28, 240), GXA(50, 6, 14, 240), pt / 0.4f);
         gx_text(r, 90, 150, 70, GX_WHITE, GXC(255, 150, 140), GXT_LEFT, "ELIMINATED");
-        gx_text(r, 90, 232, 18, GXC(255, 220, 215), GXC(255, 170, 160), GXT_LEFT | GXT_NOSHADOW, "LAST PLACE GOES OUT AT EVERY LAP LINE");
+        gx_text(r, 94, 244, 18, GXC(255, 220, 215), GXC(255, 170, 160), GXT_LEFT | GXT_NOSHADOW, "LAST PLACE GOES OUT AT EVERY LAP LINE");
         draw_menu(r, R, 330, 1);
         break;
     }

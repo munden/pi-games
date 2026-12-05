@@ -169,7 +169,7 @@ void menu_car_render(SDL_Renderer *r)
     gx_text(r, 760 + 66, 190, 12, GX_LAV, GX_LAV, GXT_CENTER | GXT_NOSHADOW, "PAINT");
     if (!br_prog_paint_open(paint)) gx_text(r, 826, 212, 11, GX_GOLD, GX_GOLD, GXT_CENTER | GXT_NOSHADOW, PAINT_HOW[paint & 3]);
     /* the car chips */
-    float cw = 112, gap = 10, total = (float)nlist * cw + (float)(nlist - 1) * gap, x0 = PG_W * 0.5f - total * 0.5f;
+    float cw = 104, gap = 8, total = (float)nlist * cw + (float)(nlist - 1) * gap, x0 = PG_W * 0.5f - total * 0.5f;
     for (int i = 0; i < nlist; i++) {
         int c = list[i], op = br_prog_car_open(c), sel = i == idx;
         float x = x0 + (float)i * (cw + gap), y = 420;

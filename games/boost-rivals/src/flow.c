@@ -193,6 +193,12 @@ static void enter_title_world(void)
 /* ================================================================================================ starting, retrying, leaving */
 void flow_start_event(int ev, int car, int paint)
 {
+    const BR_EventDef *e = br_ev(ev);
+    if (e->mode != EM_HOTLAP && br_cardef(car)->cls != e->cls) {      /* the event is for another class (dev auto player, a stale choice): the best open car of its class */
+        int pick = -1;
+        for (int c = 0; c < BR_NCARS; c++) if (br_cardef(c)->cls == e->cls) { if (pick < 0) pick = c; if (br_prog_car_open(c)) pick = c; }
+        if (pick >= 0) { car = pick; paint = br_sd()->sel_paint[pick]; }
+    }
     F.ev = ev; F.car = car; F.paint = paint; F.leg = 0; F.loaded = 0;
     memset(F.series_pts, 0, sizeof F.series_pts);
     memset(F.series_places, 0, sizeof F.series_places);
@@ -432,8 +438,9 @@ void br_flow_tick(void)
     case EM_ELIM:
         for (int i = 0; i < br_event_count(); i++) {
             const BR_Event *ev = &br_events()[i];
-            if (ev->kind == EV_LAP && ev->a == BR_PLAYER && p->lap <= br_race_lap_count() && p->lap >= 2 && p->lap <= br_race_lap_count() - 1) {
+            if (ev->kind == EV_LAP && ev->a == BR_PLAYER && p->lap >= 2 && p->lap <= br_race_lap_count()) {
                 int out = br_race_eliminate_last();
+                if (getenv("BR_ELIM_ME")) out = BR_PLAYER;          /* dev: the player is the one who goes out (tests the fail screen and retry) */
                 pg_log("FLOW elimination at the end of lap %d: car %d out, %d left", p->lap - 1, out, br_race_count());
                 if (out == BR_PLAYER) { race_over(2); return; }
                 hud_notice_eliminated(out, br_race_count());
@@ -452,6 +459,7 @@ static void apply_pause(int on)
 {
     F.paused = on; F.pause_sel = 0;
     set_mode_for_screen();
+    pg_log("FLOW %s: race clock %.3f s, player lap time %.3f s, speed %.1f m/s", on ? "paused" : "resumed", br_race_clock(), br_player()->lap_time, br_player()->speed);
 }
 
 void flow_autoconfirm(float dwell)
@@ -467,7 +475,7 @@ static void update_race(void)
     F.phase_t += PG_DT;
     (void)e;
     if (F.paused) { menu_pause_update(&nav); return; }
-    if (nav.start && F.phase != RP_FINISH) { apply_pause(1); return; }
+    if (nav.start && F.phase != RP_FINISH) { apply_pause(1);  return; }
     if (F.phase == RP_INTRO) {
         /* the rolling start: the camera swings in from the front quarter and settles behind in 1.6 s; READY, then GO */
         float k = F.phase_t / 1.6f;

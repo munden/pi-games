@@ -91,6 +91,7 @@ int br_save_init(void)
     } else {
         /* nothing, or a truncated file (pg_load wants exactly the record size): the SDK cannot tell us which, both mean fresh */
         status = 0;
+        pg_log("SAVE no usable save file (missing, truncated or unreadable): starting fresh");
     }
     if (getenv("BR_SAVE_PRESET")) { br_save_preset(getenv("BR_SAVE_PRESET")); pg_log("SAVE preset: %s", getenv("BR_SAVE_PRESET")); }
     return 0;

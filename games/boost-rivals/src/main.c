@@ -70,7 +70,6 @@ static int game_init(SDL_Renderer *r)
 #define INIT(m) if (br_##m##_init() != 0) pg_fatal("boost-rivals: module " #m " failed to initialise");
     MODULES(INIT)
 #undef INIT
-    br_save_init();
     br_flow_start();
     br_camera_update();
     pg_log("boost-rivals: ready (car %d tris)", br_cars_tris());

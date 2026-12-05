@@ -37,10 +37,16 @@ static void draw_pad(SDL_Renderer *r, float cx, float cy, float k, float t)
         gx_slab(r, x - 36.0f * k, cy - 122.0f * k, 72.0f * k, 32.0f * k, (float)s * 6.0f * k, mixc_(GXC(150, 160, 210), GX_GOLD, glow), mixc_(GXC(80, 88, 140), GX_ORANGE, glow));
     }
     for (int s = -1; s <= 1; s += 2) gx_circle(r, cx + (float)s * 114.0f * k, cy + 48.0f * k, 66.0f * k + 3.0f, edge, edge);
-    gx_slab(r, cx - 152.0f * k, cy - 80.0f * k, 304.0f * k, 100.0f * k, 0, edge, edge);
-    for (int s = -1; s <= 1; s += 2) gx_circle(r, cx + (float)s * 114.0f * k, cy + 48.0f * k, 63.0f * k, mid, mid);
-    gx_slab(r, cx - 150.0f * k, cy - 78.0f * k, 300.0f * k, 120.0f * k, 0, body_t, mid);
-    gx_slab(r, cx - 150.0f * k, cy - 78.0f * k, 300.0f * k, 44.0f * k, 0, GXA(255, 255, 255, 36), GXA(255, 255, 255, 0));
+    {
+        static const float P[16] = { -150, -62, -128, -82, 128, -82, 150, -62, 154, 30, 122, 58, -122, 58, -154, 30 };
+        float o[16], f[16];
+        for (int i = 0; i < 8; i++) { o[2 * i] = cx + P[2 * i] * k; o[2 * i + 1] = cy + P[2 * i + 1] * k; f[2 * i] = cx + P[2 * i] * 0.975f * k; f[2 * i + 1] = cy + (P[2 * i + 1] + (P[2 * i + 1] < 0 ? 3.0f : -3.0f)) * k; }
+        gx_poly(r, o, 8, edge);
+        for (int s2 = -1; s2 <= 1; s2 += 2) gx_circle(r, cx + (float)s2 * 114.0f * k, cy + 48.0f * k, 63.0f * k, mid, mid);
+        gx_poly(r, f, 8, mixc_(body_t, mid, 0.35f));
+        gx_slab(r, cx - 140.0f * k, cy - 76.0f * k, 280.0f * k, 60.0f * k, 0, GXA(255, 255, 255, 46), GXA(255, 255, 255, 0));
+        gx_slab(r, cx - 140.0f * k, cy + 10.0f * k, 280.0f * k, 44.0f * k, 0, GXA(0, 0, 20, 0), GXA(0, 0, 20, 90));
+    }
     gx_glow(r, cx - 84.0f * k, cy - 16.0f * k, (50.0f + 12.0f * pulse) * k, GXA(255, 150, 40, (uint8_t)(70 + 90 * pulse)));
     gx_circle(r, cx - 84.0f * k, cy - 16.0f * k, 30.0f * k, GXC(20, 22, 44), GXC(8, 10, 24));
     gx_circle(r, cx - 84.0f * k, cy - 16.0f * k, 21.0f * k, GXC(190, 198, 230), GXC(96, 104, 150));

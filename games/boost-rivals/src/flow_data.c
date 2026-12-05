@@ -26,7 +26,7 @@ const char *br_mode_name(int m)
 #define RAMP(n, t, c, g, gm)          { n, EM_RAMPAGE, t, c, 12, 5, g, gm, 0, { 0, 0, 0 }, { 0, 0, 0 }, -1, -1, -1 }
 #define DUEL(n, t, c, g, gm, car)     { n, EM_DUEL, t, c, 1, 1, g, gm, 0, { 0, 0, 0 }, { 0, 0, 0 }, -1, car, -1 }
 #define HOT(n, t, g, gm, loan)        { n, EM_HOTLAP, t, 2, 1, 0, g, gm, 0, { 0, 0, 0 }, { 0, 0, 0 }, loan, -1, -1 }
-#define ELIM(n, t, c, g, gm)          { n, EM_ELIM, t, c, 5, 5, g, gm, 0, { 0, 0, 0 }, { 0, 0, 0 }, -1, -1, -1 }
+#define ELIM(n, t, c, g, gm)          { n, EM_ELIM, t, c, 3, 5, g, gm, 0, { 0, 0, 0 }, { 0, 0, 0 }, -1, -1, -1 }
 #define SER(n, t, c, g, gm, a, b, d, la, lb, ld, cls)  { n, EM_SERIES, t, c, 0, 5, g, gm, 3, { a, b, d }, { la, lb, ld }, -1, -1, cls }
 
 static const BR_EventDef EV[] = {
@@ -183,12 +183,13 @@ int br_target_rampage(int cls, int medal)
     return t[cls < 0 ? 0 : cls > 2 ? 2 : cls][medal < 1 ? 0 : medal > 3 ? 2 : medal - 1];
 }
 
-/* Hot lap times.  GOLD = reference lap of that track for the loaned car with unlimited boost x 1.00, SILVER = gold x 1.10, BRONZE = gold x 1.22
- * (reference: 1:13 / 1:20 / 1:28 is 1 : 1.096 : 1.205 and 1:35 / 1:45 / 2:00 is 1 : 1.105 : 1.263).  The gold reference per track is the
- * time the dev autopilot needs for a clean lap in the loaned car with unlimited boost (BR_AUTO=1 hot lap, measured, see README) times 1.04,
- * so that gold asks for a slightly better lap than the autopilot's clean line and silver / bronze leave room for a crash (about 5 s each). */
-static const float HOT_REF[BR_NTRACKS][2] = {      /* [track][loaned car model class: Halcyon, Nimbus] seconds, filled from the measurement */
-    { 78.0f, 76.0f }, { 80.0f, 78.0f }, { 82.0f, 80.0f }, { 82.0f, 80.0f }, { 84.0f, 82.0f }, { 84.0f, 82.0f },
+/* Hot lap times.  GOLD = the reference lap of that track for the loaned car with unlimited boost, SILVER = gold x 1.10, BRONZE = gold x 1.22
+ * (reference: 1:13 / 1:20 / 1:28 is 1 : 1.096 : 1.205 and 1:35 / 1:45 / 2:00 is 1 : 1.105 : 1.263).  The gold times are calibrated on the dev
+ * autopilot (BR_AUTO=1, loaned car, unlimited boost after 4 s, measured on this machine, see README): its lap x 0.97 with its crash time taken
+ * out (about 4 s per crash).  A clean human lap can beat gold, the autopilot lands on silver.  Measured laps: coast-a 83.89 s (0 crashes),
+ * coast-b 83.55 s (0), city-b 127.13 s (2 crashes), mountain-a 94.06 s (1 crash).  Columns: Halcyon, Nimbus. */
+static const float HOT_REF[BR_NTRACKS][2] = {
+    { 81.4f, 81.4f }, { 81.0f, 81.0f }, { 100.0f, 100.0f }, { 115.5f, 115.5f }, { 88.0f, 87.3f }, { 100.0f, 100.0f },
 };
 float br_target_hotlap(int ev, int medal)
 {
