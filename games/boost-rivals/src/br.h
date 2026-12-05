@@ -422,6 +422,48 @@ void     br_auto_controls(BR_Car *c, BR_Controls *out);   /* what the autopilot 
  * Phase 2: this block belongs to T6. Append new shared declarations HERE and nowhere else in this file.
  * Everything above the phase-2 blocks is frozen. */
 
+/* ---- AUDIO ENTRY POINTS (audio.c, music.c).  Everything is also driven from the event queue and the car state, so the game
+ * sounds right without any call below; these let other modules say what the queue cannot (crash camera, slow motion, impacts with
+ * a strength) and are all safe to call from any update(), any number of times (each is rate limited or idempotent).
+ * Who calls what:
+ *   T4 crash.c/camera.c : br_audio_crashcam(1) when the crash camera cuts in and (0) when control returns (the respawn), br_audio_wreck()
+ *                         when a wreck starts (EV_WRECK already does it), br_audio_impact()/br_audio_debris() for each tumble impact,
+ *                         br_audio_rivalcam(1/0) around the rival wreck cutaway, br_audio_slowmo(k) when the time scale changes
+ *                         (the audio also follows br_timescale() by itself), br_audio_respawn() at the respawn.
+ *   T3 car.c/ai.c/traffic.c : br_audio_shunt() for car to car contact with a strength (EV_HIT_CAR is handled), br_audio_boom() when
+ *                         the bar grows after a takedown (EV_TAKEDOWN schedules it by itself 1.9 s later), br_audio_reward(grade),
+ *                         br_audio_set_class() when a rival gets a car.
+ *   T7 flow/hud/save : br_music_play() on the title (BR_TRK_MENU), at event start (the region's track), br_music_stop() on leaving, the
+ *                         pause menu option calls br_music_set_enabled(), br_music_results() on the results screen, br_audio_sting()
+ *                         for medals, unlocks and the start; br_audio_set_class() at car select. */
+enum { BR_ENG_COMPACT, BR_ENG_SPORT, BR_ENG_SUPER, BR_ENG_COUNT };
+enum { BR_STING_LAP, BR_STING_FINISH, BR_STING_MEDAL_BRONZE, BR_STING_MEDAL_SILVER, BR_STING_MEDAL_GOLD, BR_STING_START,
+       BR_STING_TAKEDOWN, BR_STING_RESPAWN, BR_STING_UNLOCK, BR_STING_COUNT };
+enum { BR_TRK_COAST, BR_TRK_CITY, BR_TRK_MOUNTAIN, BR_TRK_MENU, BR_TRK_COUNT };       /* music tracks: one per region, and the menu loop */
+
+void  br_audio_set_class(int car_index, int engine_class);       /* BR_ENG_*: which engine a car sounds like (player default sport; rivals index % 3) */
+void  br_audio_impact(float strength, PG_V3 pos);                /* 0..1: < 0.2 tap, < 0.5 thud, < 0.8 crunch, above that a big crunch; pos zero = at the player */
+void  br_audio_shunt(float strength, PG_V3 pos);                 /* car to car metal, 0..1                                                      */
+void  br_audio_debris(float strength, PG_V3 pos);                /* parts clattering                                                            */
+void  br_audio_wreck(int victim_car, int reason);                /* the big layered wreck (about 4.6 s); reason = BR_WRECK_*; 3 s lockout per car */
+void  br_audio_duck(float db, float attack_ms, float hold_ms, float release_ms);   /* duck music and engine by db (negative or magnitude) */
+void  br_audio_crashcam(int on);                                 /* player crash camera: -11.5 dB, low-passed feel, back in 0.5 s after off      */
+void  br_audio_rivalcam(int on);                                 /* rival wreck cutaway: -7.5 dB                                                */
+void  br_audio_slowmo(float factor);                             /* 0 < factor < 1 pitches sustained sounds down; 1 or 0 = follow br_timescale() */
+void  br_audio_reward(int grade);                                /* 0 tick, 1 near miss, 2 big, 3 takedown                                      */
+void  br_audio_boom(void);                                       /* the low boom when the boost bar grows                                       */
+void  br_audio_sting(int kind);                                  /* BR_STING_*                                                                  */
+void  br_audio_respawn(void);                                    /* revs restart low, ducks release                                             */
+
+void  br_music_play(int track);                                  /* BR_TRK_*; the same track again keeps playing                                 */
+void  br_music_stop(void);                                       /* fade out (0.6 s)                                                           */
+void  br_music_set_enabled(int on);                              /* the pause menu switch: off silences and stops scheduling                     */
+int   br_music_enabled(void);
+int   br_music_playing(void);                                    /* current BR_TRK_* or -1                                                      */
+void  br_music_results(int then_track);                          /* results sting on the music bus, then then_track (or silence for -1)          */
+int   br_music_key(void);                                        /* tonic pitch class (0..11) of the current track, -1 when none                  */
+void  br_music_volume(float v);                                  /* 0..1 user level, default 1                                                  */
+
 /* end of T6 additions */
 
 
