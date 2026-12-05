@@ -845,5 +845,8 @@ void br_flow_render_scene(SDL_Renderer *r);   /* the garage scene when scene == 
 int  br_dev_auto_env(void);              /* 1 only when the developer set BR_AUTO (not the attract override)                                */
 void br_auto_pilot(int on);             /* flow: switch the dev autopilot override on / off (title attract flyby)                         */
 /* end of T7 additions */
+/* ===== FX polish additions ================================================================================================ */
+void br_fx_wreck_cloud(PG_V3 pos, PG_V3 vel, float size, float level);   /* layered dust / smoke that trails a tumbling wreck (call every ~0.1 s) */
+void br_fx_glitter(PG_V3 pos, PG_V3 vel, int n);                         /* glass glitter: small bright bits that twinkle slowly                  */
 
 #endif /* BR_H */
