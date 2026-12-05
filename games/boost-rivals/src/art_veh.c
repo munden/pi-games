@@ -6,12 +6,15 @@
 #include <stdlib.h>
 #include <string.h>
 
-const ALayout ART_LAY_CAR = { 128, 64,
-    { { 0, 0, 64, 24 }, { 0, 24, 64, 24 } }, { 64, 0, 32, 64 }, { 96, 0, 32, 24 }, { 96, 24, 32, 24 },
-    { 0, 48, 16, 16 }, { 16, 48, 16, 8 }, { 16, 56, 8, 8 }, { 24, 56, 8, 8 }, { 32, 48, 16, 16 } };
-const ALayout ART_LAY_SMALL = { 96, 48,
-    { { 0, 0, 48, 18 }, { 0, 18, 48, 18 } }, { 48, 0, 24, 48 }, { 72, 0, 24, 18 }, { 72, 18, 24, 18 },
-    { 0, 36, 12, 12 }, { 12, 36, 12, 6 }, { 12, 42, 6, 6 }, { 18, 42, 6, 6 }, { 24, 36, 12, 12 } };
+const ALayout ART_LAY_CAR = { 120, 84,
+    { { 0, 40, 72, 20 }, { 0, 60, 72, 20 } }, { 84, 18, 36, 66 }, { 72, 0, 48, 18 }, { 0, 0, 72, 40 },
+    { 72, 18, 12, 12 }, { 72, 30, 12, 6 }, { 72, 36, 12, 6 }, { 72, 42, 12, 6 }, { 72, 48, 6, 6 }, { 78, 48, 6, 6 } };
+const ALayout ART_LAY_SMALL = { 96, 64,
+    { { 0, 28, 60, 16 }, { 0, 44, 60, 16 } }, { 72, 0, 24, 64 }, { 48, 0, 24, 22 }, { 0, 0, 48, 28 },
+    { 60, 22, 12, 12 }, { 0, 60, 16, 4 }, { 60, 40, 12, 10 }, { 60, 50, 12, 8 }, { 60, 34, 6, 6 }, { 66, 34, 6, 6 } };
+const ALayout ART_LAY_BIG = { 128, 64,
+    { { 0, 0, 128, 16 }, { 0, 16, 128, 16 } }, { 96, 32, 32, 32 }, { 48, 32, 32, 24 }, { 0, 32, 48, 32 },
+    { 80, 32, 16, 16 }, { 48, 56, 16, 8 }, { 64, 56, 16, 8 }, { 80, 48, 16, 8 }, { 80, 56, 8, 8 }, { 88, 56, 8, 8 } };
 
 enum { K_SIDE_L, K_SIDE_R, K_TOP, K_FRONT, K_REAR };
 
@@ -34,6 +37,28 @@ ASec art_prof(const VDef *d, float z)
     return o;
 }
 
+float art_crown(const VDef *d, const ASec *s)
+{
+    float c = d->crown > 0.0f ? d->crown : 0.035f;
+    return c * fminf(1.0f, s->wr / 0.6f);
+}
+
+int art_ring_pt(const ASec *s, int i, float crown, float *x, float *y)
+{
+    switch (i) {
+        case 0: *x = -s->ws; *y = s->ys; break;
+        case 1: *x = -s->wf; *y = s->yf; break;
+        case 2: *x = -s->wb; *y = s->yb; break;
+        case 3: *x = -s->wr; *y = s->yr; break;
+        case 4: *x = 0.0f;   *y = s->yr + crown; break;
+        case 5: *x =  s->wr; *y = s->yr; break;
+        case 6: *x =  s->wb; *y = s->yb; break;
+        case 7: *x =  s->wf; *y = s->yf; break;
+        default: *x = s->ws; *y = s->ys; break;
+    }
+    return 1;
+}
+
 static void extents(const VDef *d, VMesh *m)
 {
     m->zmin = d->sec[0].z; m->zmax = d->sec[d->nsec - 1].z;
@@ -41,7 +66,7 @@ static void extents(const VDef *d, VMesh *m)
     for (int i = 0; i < d->nsec; i++) {
         const ASec *s = &d->sec[i];
         wm = fmaxf(wm, fmaxf(fmaxf(s->ws, s->wf), fmaxf(s->wb, s->wr)));
-        hs = fmaxf(hs, fmaxf(s->yb, s->yr));
+        hs = fmaxf(hs, fmaxf(s->yb, s->yr + art_crown(d, s)));
     }
     for (int a = 0; a < d->nax; a++) wm = fmaxf(wm, d->axx[a] + d->wheel_w * 0.5f);
     m->wm = wm; m->hs = hs + 0.06f; m->hf = m->hs;
@@ -66,6 +91,7 @@ static const ARect *rect_of(const ALayout *L, int kind)
 {
     switch (kind) { case K_SIDE_L: return &L->side[0]; case K_SIDE_R: return &L->side[1]; case K_TOP: return &L->top; case K_FRONT: return &L->front; default: return &L->rear; }
 }
+ARect art_rect(const ALayout *L, int kind) { return *rect_of(L, kind); }
 static void uv_of(const VDef *d, const VMesh *m, int kind, PG_V3 p, float *u, float *v)
 {
     float px, py;
@@ -112,24 +138,17 @@ static void tri_out(BR_MB *a, BR_MB *b, const PG_V3 p[3], PG_V3 n, const float u
     }
 }
 
-static PG_V3 ring_pt(const ASec *s, int i)
+static PG_V3 ring_pt(const VDef *d, const ASec *s, int i)
 {
-    switch (i) {
-        case 0: return pg_v3(-s->ws, s->ys, s->z);
-        case 1: return pg_v3(-s->wf, s->yf, s->z);
-        case 2: return pg_v3(-s->wb, s->yb, s->z);
-        case 3: return pg_v3(-s->wr, s->yr, s->z);
-        case 4: return pg_v3( s->wr, s->yr, s->z);
-        case 5: return pg_v3( s->wb, s->yb, s->z);
-        case 6: return pg_v3( s->wf, s->yf, s->z);
-        default: return pg_v3( s->ws, s->ys, s->z);
-    }
+    float x, y;
+    art_ring_pt(s, i, art_crown(d, s), &x, &y);
+    return pg_v3(x, y, s->z);
 }
 static float ring_ao(int i, int bumper)
 {
-    static const float ao[8] = { 0.60f, 0.90f, 1.0f, 1.0f, 1.0f, 1.0f, 0.90f, 0.60f };
-    float k = ao[i & 7];
-    return bumper ? k * 0.92f : k;
+    static const float ao[9] = { 0.55f, 0.88f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.88f, 0.55f };
+    float k = ao[i % 9];
+    return bumper ? k * 0.94f : k;
 }
 
 typedef struct { BR_MB *grp[AP_PANELS + 1]; BR_MB *full; } Out;
@@ -138,9 +157,9 @@ static int group_of(const VDef *d, int s, int q, int nstr)
 {
     if (s == 0) return AP_FBUMP;
     if (s == nstr - 1) return AP_RBUMP;
-    if (d->bonnet0 >= 0 && s >= d->bonnet0 && s < d->bonnet1 && q >= 2 && q <= 4) return AP_BONNET;
-    if (d->boot0 >= 0 && s >= d->boot0 && s < d->boot1 && q >= 2 && q <= 4) return AP_BOOT;
-    if (d->door0 >= 0 && s >= d->door0 && s < d->door1) { if (q == 1 || q == 2) return AP_DOOR_L; if (q == 4 || q == 5) return AP_DOOR_R; }
+    if (d->bonnet0 >= 0 && s >= d->bonnet0 && s < d->bonnet1 && q >= 2 && q <= 5) return AP_BONNET;
+    if (d->boot0 >= 0 && s >= d->boot0 && s < d->boot1 && q >= 2 && q <= 5) return AP_BOOT;
+    if (d->door0 >= 0 && s >= d->door0 && s < d->door1) { if (q == 1 || q == 2) return AP_DOOR_L; if (q == 5 || q == 6) return AP_DOOR_R; }
     return AP_PANELS;
 }
 
@@ -148,9 +167,9 @@ static int group_of(const VDef *d, int s, int q, int nstr)
 static void loft(const VDef *d, const VMesh *m, const int *sel, int ns, const int *ring, int nr, Out *o, int lod0)
 {
     int nstr = ns - 1, nq = nr - 1;
-    PG_V3 P[ART_MAXSEC][8];
-    PG_V3 F[ART_MAXSEC][7];
-    for (int a = 0; a < ns; a++) for (int i = 0; i < nr; i++) P[a][i] = ring_pt(&d->sec[sel[a]], ring[i]);
+    PG_V3 P[ART_MAXSEC][ART_NR];
+    PG_V3 F[ART_MAXSEC][ART_NR - 1];
+    for (int a = 0; a < ns; a++) for (int i = 0; i < nr; i++) P[a][i] = ring_pt(d, &d->sec[sel[a]], ring[i]);
     for (int s = 0; s < nstr; s++)
         for (int q = 0; q < nq; q++) {
             PG_V3 f = pg_v3_cross(pg_v3_sub(P[s][q + 1], P[s][q]), pg_v3_sub(P[s + 1][q], P[s][q]));
@@ -168,7 +187,7 @@ static void loft(const VDef *d, const VMesh *m, const int *sel, int ns, const in
         for (int q = 0; q < nq; q++) {
             PG_V3 fq = F[s][q];
             int kind;
-            if (fabsf(fq.z) > 0.80f) kind = fq.z < 0 ? K_FRONT : K_REAR;
+            if (fabsf(fq.z) > 0.50f) kind = fq.z < 0 ? K_FRONT : K_REAR;
             else if (fq.y > 0.55f) kind = K_TOP;
             else {
                 float cx = P[s][q].x + P[s][q + 1].x + P[s + 1][q].x + P[s + 1][q + 1].x;
@@ -186,7 +205,7 @@ static void loft(const VDef *d, const VMesh *m, const int *sel, int ns, const in
                         int s2 = a + da, q2 = b + db;
                         if (s2 < 0 || s2 >= nstr || q2 < 0 || q2 >= nq) continue;
                         if (s2 != s && d->sec[sel[a]].hard) continue;
-                        if (q2 != q && d->crisp && (ring[b] == 3 || ring[b] == 4 || ring[b] == 2)) continue;
+                        if (q2 != q && d->crisp && (ring[b] == 2 || ring[b] == 3 || ring[b] == 5 || ring[b] == 6)) continue;
                         acc = pg_v3_add(acc, F[s2][q2]);
                     }
                 nr4[k] = pg_v3_norm(pg_v3_len(acc) > 1e-6f ? acc : fq);
@@ -237,47 +256,62 @@ static void add_box(Out *o, int grp, PG_V3 c, float hx, float hy, float hz, BR_U
     br_mb_box(o->grp[grp], c, x, y, z, hx, hy, hz, uv, pg_rgb(235, 235, 235), open_bottom);
     br_mb_box(o->full, c, x, y, z, hx, hy, hz, uv, pg_rgb(235, 235, 235), open_bottom);
 }
-static void add_quad2(Out *o, int grp, const PG_V3 p[4], BR_UV uv)
+static void add_pipe(Out *o, int grp, PG_V3 a, PG_V3 b, float r, int n, BR_UV uv)
 {
-    PG_V3 hint = pg_v3_norm(pg_v3_cross(pg_v3_sub(p[1], p[0]), pg_v3_sub(p[2], p[0])));
-    br_mb_quad_uv(o->grp[grp], p, uv, NULL, &hint, 1);
-    br_mb_quad_uv(o->full, p, uv, NULL, &hint, 1);
+    br_mb_prism(o->grp[grp], a, b, r, r, n, uv, pg_rgb(240, 240, 240), 0);
+    br_mb_prism(o->full, a, b, r, r, n, uv, pg_rgb(240, 240, 240), 0);
 }
 
 static void extras(const VDef *d, const VMesh *m, Out *o)
 {
     const ALayout *L = d->lay;
-    BR_UV dark = tile_uv(L, L->dark), sw = tile_uv(L, L->swatch);
-    const ASec *tail = &d->sec[d->nsec - 2], *roof = &d->sec[d->s_roof_r];
+    BR_UV dark = tile_uv(L, L->dark), sw = tile_uv(L, L->swatch), ch = tile_uv(L, L->chrome);
+    const ASec *tail = &d->sec[d->wing_sec > 0 ? d->wing_sec : d->nsec - 2], *last = &d->sec[d->nsec - 1], *roof = &d->sec[d->s_roof_r];
     float wm = m->wm;
+    float tcr = art_crown(d, tail);
     if (d->wing == 1) {                                   /* duck tail lip on the boot deck */
-        add_box(o, AP_BOOT, pg_v3(0, tail->yr + 0.04f, tail->z - 0.02f), tail->wr * 1.25f, 0.03f, 0.10f, sw, 0);
-    } else if (d->wing == 2) {                            /* big wing on two struts */
-        float y = tail->yr + 0.34f, z = tail->z + 0.02f, hw = fminf(wm * 0.86f, tail->wf * 0.98f);
-        add_box(o, AP_BOOT, pg_v3(0, y, z), hw, 0.028f, 0.17f, dark, 0);
+        add_box(o, AP_BOOT, pg_v3(0, tail->yr + tcr + 0.025f, tail->z - 0.04f), tail->wr * 1.30f, 0.028f, 0.09f, sw, 0);
+    } else if (d->wing == 2) {                            /* big wing on two struts with end plates */
+        float y = tail->yr + 0.36f, z = tail->z + 0.02f, hw = fminf(wm * 0.90f, tail->wf * 1.0f);
+        add_box(o, AP_BOOT, pg_v3(0, y, z), hw, 0.022f, 0.115f, dark, 0);
         for (int sd = -1; sd <= 1; sd += 2) {
-            PG_V3 p[4] = { pg_v3(sd * hw * 0.55f, tail->yr - 0.02f, z - 0.05f), pg_v3(sd * hw * 0.55f, tail->yr - 0.02f, z + 0.05f), pg_v3(sd * hw * 0.55f, y, z + 0.05f), pg_v3(sd * hw * 0.55f, y, z - 0.05f) };
-            add_quad2(o, AP_BOOT, p, dark);
-            PG_V3 e[4] = { pg_v3(sd * hw, y - 0.07f, z - 0.17f), pg_v3(sd * hw, y - 0.07f, z + 0.17f), pg_v3(sd * hw, y + 0.07f, z + 0.17f), pg_v3(sd * hw, y + 0.07f, z - 0.17f) };
-            add_quad2(o, AP_BOOT, e, sw);
+            add_box(o, AP_BOOT, pg_v3(sd * (hw + 0.012f), y + 0.015f, z), 0.012f, 0.085f, 0.15f, sw, 0);
+            add_box(o, AP_BOOT, pg_v3(sd * hw * 0.5f, 0.5f * (y + tail->yr + tcr) - 0.01f, z), 0.022f, 0.5f * (y - tail->yr - tcr) - 0.02f, 0.045f, ch, 1);
         }
     } else if (d->wing == 3) {                            /* twin fins and a lip */
-        float z = tail->z - 0.05f;
-        add_box(o, AP_BOOT, pg_v3(0, tail->yr + 0.04f, z), tail->wr * 1.1f, 0.025f, 0.12f, dark, 0);
-        for (int sd = -1; sd <= 1; sd += 2) {
-            float x = sd * tail->wr * 1.05f;
-            PG_V3 p[4] = { pg_v3(x, tail->yr, z - 0.5f), pg_v3(x, tail->yr, z + 0.16f), pg_v3(x, tail->yr + 0.42f, z + 0.16f), pg_v3(x, tail->yr + 0.12f, z - 0.5f) };
-            add_quad2(o, AP_BOOT, p, sw);
-        }
+        float z = tail->z - 0.02f;
+        add_box(o, AP_BOOT, pg_v3(0, tail->yr + tcr + 0.025f, z), tail->wr * 1.1f, 0.022f, 0.10f, dark, 0);
+        for (int sd = -1; sd <= 1; sd += 2)
+            add_box(o, AP_BOOT, pg_v3(sd * tail->wf * 0.97f, tail->yr + 0.17f, z - 0.30f), 0.016f, 0.17f, 0.32f, sw, 0);
     } else if (d->wing == 4) {                            /* roof sign (taxi) */
         add_box(o, AP_PANELS, pg_v3(0, roof->yr + 0.07f, flerp(d->sec[d->s_roof_f].z, d->sec[d->s_roof_r].z, 0.45f)), 0.30f, 0.07f, 0.12f, sw, 0);
+    } else if (d->wing == 6) {                            /* ducktail with a small blade */
+        add_box(o, AP_BOOT, pg_v3(0, tail->yr + tcr + 0.05f, tail->z - 0.02f), tail->wr * 1.35f, 0.04f, 0.08f, sw, 0);
+    }
+    if (d->hoops) {                                       /* roll hoop behind the seats */
+        const ASec *h = &d->sec[d->s_roof_r];
+        float z = h->z - 0.25f, y1 = h->yr + 0.30f;
+        ASec hp = art_prof(d, z);
+        float y0 = hp.yb;
+        add_box(o, AP_PANELS, pg_v3(0, y1, z), hp.wr + 0.04f, 0.028f, 0.035f, ch, 1);
+        for (int sd = -1; sd <= 1; sd += 2)
+            add_box(o, AP_PANELS, pg_v3(sd * (hp.wr + 0.02f), 0.5f * (y0 + y1) - 0.02f, z), 0.028f, 0.5f * (y1 - y0), 0.035f, ch, 1);
     }
     if (d->mirrors && d->door0 >= 0) {
         const ASec *a = &d->sec[d->door0];
+        for (int sd = -1; sd <= 1; sd += 2)
+            add_box(o, sd < 0 ? AP_DOOR_L : AP_DOOR_R, pg_v3(sd * (a->wb + 0.045f), a->yb + 0.07f, a->z + 0.10f), 0.065f, 0.042f, 0.035f, sw, 1);
+    }
+    /* exhaust tips: the fx flames start at (+-exh_x, last.ys + 0.12, last.z + 0.05) */
+    if (d->exh_x > 0 && (d->style == ASTYLE_CAR || d->style == ASTYLE_TAXI)) {
+        float r = d->exh_r > 0 ? d->exh_r : 0.045f;
+        if (d->exh_style == 2) r *= 1.35f;
+        int race = d->lay == &ART_LAY_CAR;
         for (int sd = -1; sd <= 1; sd += 2) {
-            float x = sd * (a->wb + 0.02f);
-            PG_V3 p[4] = { pg_v3(x, a->yb + 0.02f, a->z - 0.02f), pg_v3(x + sd * 0.13f, a->yb + 0.03f, a->z + 0.06f), pg_v3(x + sd * 0.13f, a->yb + 0.12f, a->z + 0.06f), pg_v3(x, a->yb + 0.12f, a->z - 0.02f) };
-            add_quad2(o, sd < 0 ? AP_DOOR_L : AP_DOOR_R, p, sw);
+            if (!race && sd < 0) continue;
+            float x = sd * d->exh_x, y = last->ys + 0.12f;
+            if (d->exh_style == 1) add_box(o, AP_RBUMP, pg_v3(x, y, last->z - 0.04f), r * 1.5f, r * 0.8f, 0.11f, ch, 1);
+            else add_pipe(o, AP_RBUMP, pg_v3(x, y, last->z - 0.18f), pg_v3(x, y, last->z + 0.07f), r, 6, ch);
         }
     }
 }
@@ -310,18 +344,27 @@ static PG_Mesh *build_wheel(const VDef *d, int side, int n, int cap)
         PG_Color c[4] = { pg_rgb(255, 255, 255), pg_rgb(255, 255, 255), pg_rgb(255, 255, 255), pg_rgb(255, 255, 255) };
         quad_out(mb, NULL, p, n4, uv, c);
     }
-    if (cap) {
+    if (cap) {                                    /* dished face: a fan around a hub pushed in a little */
         float xo = side * hw;
         float cx = ((float)L->rim.x + (float)L->rim.w * 0.5f) / (float)L->w, cy = ((float)L->rim.y + (float)L->rim.h * 0.5f) / (float)L->h;
         float rx = ((float)L->rim.w * 0.5f - 0.7f) / (float)L->w, ry = ((float)L->rim.h * 0.5f - 0.7f) / (float)L->h;
-        for (int i = 1; i + 1 < n; i++) {
-            float a[3] = { 0, PG_TAU * (float)i / (float)n, PG_TAU * (float)(i + 1) / (float)n };
-            PG_V3 p[3]; float uv[6];
-            for (int k = 0; k < 3; k++) {
-                p[k] = pg_v3(xo, cosf(a[k]) * R, sinf(a[k]) * R);
-                uv[k * 2] = cx + cosf(a[k]) * rx; uv[k * 2 + 1] = cy + sinf(a[k]) * ry;
-            }
-            tri_out(mb, NULL, p, pg_v3((float)side, 0, 0), uv, pg_rgb(255, 255, 255));
+        float dish = fminf(0.045f, hw * 0.4f);
+        PG_Color wc = pg_rgb(255, 255, 255);
+        int ids[24];
+        int nn = n > 24 ? 24 : n;
+        int hub = br_mb_vertex(mb, pg_v3(xo - side * dish, 0, 0), pg_v3((float)side, 0, 0), cx, cy, wc);
+        for (int i = 0; i < nn; i++) {
+            float a = PG_TAU * (float)i / (float)nn, ca = cosf(a), sa = sinf(a);
+            PG_V3 nv = pg_v3_norm(pg_v3((float)side, ca * 0.35f, sa * 0.35f));
+            ids[i] = br_mb_vertex(mb, pg_v3(xo, ca * R, sa * R), nv, cx + ca * rx, cy + sa * ry, wc);
+        }
+        for (int i = 0; i < nn; i++) {
+            int j = (i + 1) % nn;
+            PG_V3 pa = pg_v3(xo - side * dish, 0, 0);
+            float a0 = PG_TAU * (float)i / (float)nn, a1 = PG_TAU * (float)j / (float)nn;
+            PG_V3 pb = pg_v3(xo, cosf(a0) * R, sinf(a0) * R), pc = pg_v3(xo, cosf(a1) * R, sinf(a1) * R);
+            PG_V3 g = pg_v3_cross(pg_v3_sub(pb, pa), pg_v3_sub(pc, pa));
+            if (g.x * (float)side >= 0) br_mb_index(mb, hub, ids[i], ids[j]); else br_mb_index(mb, hub, ids[j], ids[i]);
         }
     }
     PG_Mesh *me = br_mb_finish(mb, pg_v3(0, 0, 0), 0);
@@ -352,9 +395,9 @@ void art_veh_build(const VDef *d, VMesh *out)
     for (int g = 0; g <= AP_PANELS; g++) o.grp[g] = br_mb_new();
     o.full = br_mb_new();
     BR_MB *innermb = br_mb_new();
-    int sel[ART_MAXSEC], ring[8] = { 0, 1, 2, 3, 4, 5, 6, 7 };
+    int sel[ART_MAXSEC], ring[ART_NR] = { 0, 1, 2, 3, 4, 5, 6, 7, 8 };
     for (int i = 0; i < d->nsec; i++) sel[i] = i;
-    loft(d, out, sel, d->nsec, ring, 8, &o, 1);
+    loft(d, out, sel, d->nsec, ring, ART_NR, &o, 1);
     floor_quads(d, out, &o, 1);
     extras(d, out, &o);
     {   Out oi = o; oi.grp[AP_PANELS] = innermb; inner_box(d, out, &oi); }
@@ -370,15 +413,14 @@ void art_veh_build(const VDef *d, VMesh *out)
     out->wheel[1] = build_wheel(d, 1, d->wseg, 1);
     out->tris_wheel = out->wheel[0]->ni / 3;
 
-    /* LOD 1 */
+    /* LOD 1: same silhouette, fewer sections and no roof crown; the tail lamps live in the texture */
     {
         BR_MB *mb = br_mb_new();
         Out o1; for (int g = 0; g <= AP_PANELS; g++) o1.grp[g] = mb; o1.full = NULL;
         int s1[ART_MAXSEC], n1 = 0;
         for (int i = 0; i < ART_MAXSEC && d->lod1_sec[i] >= 0; i++) s1[n1++] = d->lod1_sec[i];
-        int ring1[6] = { 0, 2, 3, 4, 5, 7 };
-        loft(d, out, s1, n1, ring1, 6, &o1, 0);
-        /* floor */
+        int ring1[8] = { 0, 1, 2, 3, 5, 6, 7, 8 };
+        loft(d, out, s1, n1, ring1, 8, &o1, 0);
         {
             const ALayout *L = d->lay;
             BR_UV t = tile_uv(L, L->floor);
@@ -389,25 +431,26 @@ void art_veh_build(const VDef *d, VMesh *out)
             PG_V3 p[4] = { pg_v3(-a->ws, a->ys, a->z), pg_v3(a->ws, a->ys, a->z), pg_v3(b->ws, b->ys, b->z), pg_v3(-b->ws, b->ys, b->z) };
             quad_out(mb, NULL, p, dn, uv, w);
         }
-        if (d->wing >= 2) {          /* a single flat plane for the wing */
+        if (d->wing == 2 || d->wing == 3 || d->wing == 6) {          /* a single flat plane for the wing */
             const ALayout *L = d->lay;
             BR_UV dark = tile_uv(L, L->dark);
-            const ASec *tail = &d->sec[d->nsec - 2];
-            float y = tail->yr + (d->wing == 2 ? 0.34f : 0.2f), hw = tail->wf * (d->wing == 2 ? 0.95f : 1.0f);
-            PG_V3 p[4] = { pg_v3(-hw, y, tail->z - 0.15f), pg_v3(-hw, y, tail->z + 0.15f), pg_v3(hw, y, tail->z + 0.15f), pg_v3(hw, y, tail->z - 0.15f) };
+            const ASec *tail = &d->sec[d->wing_sec > 0 ? d->wing_sec : d->nsec - 2];
+            float y = tail->yr + (d->wing == 2 ? 0.36f : 0.12f), hw = tail->wf * (d->wing == 2 ? 0.95f : 1.0f);
+            PG_V3 p[4] = { pg_v3(-hw, y, tail->z - 0.12f), pg_v3(-hw, y, tail->z + 0.12f), pg_v3(hw, y, tail->z + 0.12f), pg_v3(hw, y, tail->z - 0.12f) };
             PG_V3 hint = pg_v3(0, 1, 0);
             br_mb_quad_uv(mb, p, dark, NULL, &hint, 1);
         }
         out->lod1 = br_mb_finish(mb, pg_v3(0, 0, 0), 0);
         br_mb_free(mb);
         out->tris_lod1 = out->lod1->ni / 3;
-        int n5 = d->wseg > 6 ? 5 : (d->wseg > 5 ? 5 : 4);
+        int n5 = d->nax > 2 ? 4 : d->wseg > 6 ? 6 : 5;
         out->wheel1[0] = build_wheel(d, -1, n5, 1);
         out->wheel1[1] = build_wheel(d, 1, n5, 1);
         out->tris_wheel1 = out->wheel1[0]->ni / 3;
     }
     out->tris_total = out->tris_full + out->tris_wheel * 2 * d->nax;
     out->tris_total1 = out->tris_lod1 + out->tris_wheel1 * 2 * d->nax;
+    art_veh_bake(d, out);
 }
 
 void art_veh_free(VMesh *m)
@@ -415,5 +458,6 @@ void art_veh_free(VMesh *m)
     pg_mesh_free(m->full); pg_mesh_free(m->hull); pg_mesh_free(m->inner); pg_mesh_free(m->lod1);
     for (int g = 0; g < AP_PANELS; g++) pg_mesh_free(m->panel[g]);
     for (int i = 0; i < 2; i++) { pg_mesh_free(m->wheel[i]); pg_mesh_free(m->wheel1[i]); }
+    for (int k = 0; k < 5; k++) free(m->bake[k]);
     memset(m, 0, sizeof *m);
 }
