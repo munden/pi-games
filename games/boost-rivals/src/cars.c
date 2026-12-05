@@ -242,17 +242,18 @@ void br_cars_draw_ex(const BR_CarDraw *cd)
         /* additive glows are not hidden by the body: a lamp only shines toward the side it faces (head lamps forward, tail lamps backward),
          * so the camera behind a car sees its tail lamps and never the head lamps through the roof */
         PG_V3 fwd3 = pg_v3_norm(pg_v3_sub(pg_m4_apply(M, pg_v3(0, 0, -1)), org));
+        float lsz = 0.75f * fmaxf(d->lamp_w, d->lamp_h);        /* a glow no bigger than the painted lamp (the halo grows with distance in fx.c) */
         for (int s = -1; s <= 1; s += 2) {
             PG_V3 t = pg_m4_apply(M, pg_v3(s * d->tl.x, d->tl.y, d->tl.z));
-            float tv = clamp01(-pg_v3_dot(pg_v3_norm(pg_v3_sub(v->eye, t)), fwd3) * 1.6f + 0.15f);       /* 1 seen from behind, 0 from the front */
-            br_fx_light(t, 0.55f + 0.85f * cd->brake, pg_rgb(255, 28, 22), tv * br * (0.55f + 0.45f * (hl + cd->brake > 1 ? 1 : hl + cd->brake)));
+            float tv = clamp01(-pg_v3_dot(pg_v3_norm(pg_v3_sub(v->eye, t)), fwd3) * 2.4f - 0.35f);       /* 1 seen from behind, 0 from the front */
+            br_fx_light(t, lsz * (0.8f + 0.7f * cd->brake), pg_rgb(255, 28, 22), tv * br * (0.55f + 0.45f * (hl + cd->brake > 1 ? 1 : hl + cd->brake)));
             if (cd->reverse > 0.5f) {
                 PG_V3 rv = pg_m4_apply(M, pg_v3(s * d->tl.x * 0.55f, d->tl.y - 0.02f, d->tl.z));
-                br_fx_light(rv, 0.5f, pg_rgb(255, 255, 240), 0.95f * tv);
+                br_fx_light(rv, lsz * 0.6f, pg_rgb(255, 255, 240), 0.95f * tv);
             }
             PG_V3 h = pg_m4_apply(M, pg_v3(s * d->hl.x, d->hl.y, d->hl.z));
-            float hv = clamp01(pg_v3_dot(pg_v3_norm(pg_v3_sub(v->eye, h)), fwd3) * 1.6f + 0.15f);        /* 1 seen from the front */
-            br_fx_light(h, 0.40f + 0.95f * hl, pg_rgb(255, 242, 205), hv * (0.30f + 0.70f * hl));
+            float hv = clamp01(pg_v3_dot(pg_v3_norm(pg_v3_sub(v->eye, h)), fwd3) * 2.4f - 0.35f);        /* 1 seen from the front */
+            br_fx_light(h, lsz * (0.8f + 0.5f * hl), pg_rgb(255, 242, 205), hv * (0.30f + 0.70f * hl));
         }
     }
     if (cd->boost_fx > 0.02f && model < BR_NUM_RACE_MODELS && dist < 200.0f) {
@@ -314,7 +315,7 @@ void br_cars_shadow(const BR_Car *c)
     float sy = sinf(c->yaw), cy = cosf(c->yaw);
     PG_V3 F = pg_v3(sy, 0, -cy), R = pg_v3(cy, 0, sy);
     float air = c->air_time > 0.05f ? 1.0f : 0.0f;
-    float a = 0.50f - 0.20f * air;
+    float a = 0.74f - 0.28f * air;
     if (wreck) a = fmaxf(0.16f, 0.52f - 0.10f * height);
     float base_y = wreck ? gy : c->pos.y;
     float zc = 0.5f * (m->zmax + m->zmin);                              /* the mesh runs from zmin (nose, -z) to zmax; the footprint centre is its middle */
@@ -323,9 +324,9 @@ void br_cars_shadow(const BR_Car *c)
     if (fade > 0.0f) {
         /* three layers: a wide soft penumbra, the footprint, and a dark core under the body; the tyres add four contact spots */
         PG_Color c1 = pg_rgba(255, 255, 255, (uint8_t)(255.0f * a * 0.55f * fade)), c2 = pg_rgba(255, 255, 255, (uint8_t)(255.0f * a * 0.80f * fade)), c3 = pg_rgba(255, 255, 255, (uint8_t)(255.0f * a * 0.70f * fade));
-        road_quad(shadow_tex, c, n, base_y, 0, -zc, hw * 1.28f, hl * 1.14f, 0.032f, c1, fl, F, R);
-        road_quad(shadow_tex, c, n, base_y, 0, -zc, hw * 1.0f, hl * 1.0f, 0.036f, c2, fl, F, R);
-        road_quad(shadow_tex, c, n, base_y, 0, -zc, hw * 0.74f, hl * 0.80f, 0.040f, c3, fl, F, R);
+        road_quad(shadow_tex, c, n, base_y, 0, -zc, hw * 1.55f + 0.15f, hl * 1.30f + 0.2f, 0.032f, c1, fl, F, R);
+        road_quad(shadow_tex, c, n, base_y, 0, -zc, hw * 1.22f, hl * 1.12f, 0.036f, c2, fl, F, R);
+        road_quad(shadow_tex, c, n, base_y, 0, -zc, hw * 0.92f, hl * 0.92f, 0.040f, c3, fl, F, R);
         if (!wreck && !air && d2 < 90.0f * 90.0f) {
             PG_Color cw = pg_rgba(255, 255, 255, (uint8_t)(255.0f * 0.55f * fade));
             for (int w = 0; w < 4; w++) {
@@ -398,12 +399,33 @@ static void showroom_draw(void)
     }
 }
 
+/* dev: BR_SHOWROOM models get the same shadow as race cars, so the footprint fit of every model can be checked on a screenshot */
+static void showroom_shadow(void)
+{
+    const char *sy = getenv("BR_ART_YAW");
+    float yaw = sy ? (float)atof(sy) * PG_PI / 180.0f : 0.0f;
+    const BR_Car *p = br_player();
+    float tot = 0;
+    for (int i = 0; i < n_show; i++) tot += (vm[showroom[i]].zmax - vm[showroom[i]].zmin) + 1.2f;
+    float x = -0.5f * tot;
+    for (int i = 0; i < n_show; i++) {
+        float len = vm[showroom[i]].zmax - vm[showroom[i]].zmin;
+        BR_Car fake = *p;
+        fake.model = showroom[i]; fake.yaw = p->yaw + yaw; fake.flags &= ~(BR_CF_WRECKED | BR_CF_AIRBORNE); fake.air_time = 0;
+        fake.pos = pg_v3(p->pos.x + (x + len * 0.5f) * cosf(p->yaw), p->pos.y, p->pos.z + (x + len * 0.5f) * sinf(p->yaw));
+        if (getenv("FXDBG")) pg_log("showroom shadow %d at %.1f %.1f %.1f", showroom[i], fake.pos.x, fake.pos.y, fake.pos.z);
+        br_cars_shadow(&fake);
+        x += len + 1.2f;
+    }
+}
+
 void br_cars_render(SDL_Renderer *r, int phase)
 {
     (void)r;
     BR_Car *cs = br_cars();
     if (phase == BR_PH_BACKDROP) { tris_frame = 0; cars_frame = 0; }
     if (phase == BR_PH_OBJECTS && n_show > 0) showroom_draw();
+    if (phase == BR_PH_SHADOW && n_show > 0) showroom_shadow();
     if (phase == BR_PH_BACKDROP)                                       /* T4's damage per car, every tick (0 and nothing missing once the wreck is gone) */
         for (int i = 0; i < BR_MAX_CARS; i++) {
             BR_Damage dd; br_crash_damage(i, &dd);

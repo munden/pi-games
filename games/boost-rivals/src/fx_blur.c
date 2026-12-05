@@ -1,15 +1,16 @@
 /* fx_blur.c - the radial edge blur (feedback blur) of Boost Rivals.
  *
  * The reference smears the OUTER part of the frame radially at speed (much more on boost) while the car and the centre stay sharp.
- * Method, all GPU work and a handful of quads:
- *   1. the finished 3D scene (the canvas) is copied once into a half-resolution texture (480x270, bilinear);
- *   2. that copy is drawn back over the canvas as N zoomed layers (N = 1..4 by strength).  Layer i samples the copy scaled about the
- *      focus point by k_i < 1, so the picture lands magnified by 1/k_i: the layers together average a short radial streak;
- *   3. every layer is a ring of 40 x 2 vertices whose alpha runs from 0 at the inner edge (the sharp centre) to the layer weight at
- *      the outer edge, so there is no visible seam; weights 1/(i+2) make the layers an even average.
- * Boost adds a warm additive tint on the same ring.  Strength is smoothed by the caller (no popping, nothing flickers).
- * Cost in blended fill: the copy is 0.25 of a screen, every layer about 0.25 x (ring share of the screen, 0.45..0.65) at the
- * half-res copy's cost... see fxb_fill() for the exact number of full-screen equivalents of the last call.
+ * Method, all GPU work, a few quads, no per-pixel CPU work.  Two half-resolution (480x270) textures A and B are ping-ponged:
+ *   1. B = the finished 3D scene (the canvas, downsampled);
+ *   2. B = B*(1-a) + zoom(A)*a : the previous accumulated frame, magnified a little about the focus point, is blended in.  Because the
+ *      result is fed back every frame, the picture trails outward from the focus: long smooth radial smears from one layer;
+ *   3. B is drawn back over the canvas as one ring whose alpha ramps from 0 (sharp centre) up to the edge, so there is no seam;
+ *   4. A and B swap.
+ * Boost tints the edges by modulating the ring colour warm (no extra blended layer).
+ * Blended fill in full-screen equivalents (fxb_fill): copy 0.25 (opaque, quarter size) + feedback 0.25 (quarter size)
+ * + ring (1 - 0.785 f0^2 of the screen: 0.80 at f0 = 0.5, the boost case, down to 0.58 for f0 = 0.74) -> at most about 1.3.
+ * Strength is smoothed by the caller (no popping, nothing flickers).
  */
 #include "fx_priv.h"
 
@@ -20,16 +21,16 @@
 #define HW      480
 #define HH      270
 
-static SDL_Texture *t_half;
+static SDL_Texture *t_acc[2];
+static int          acc_cur, acc_valid;
 static int          layers_last;
 static float        fill_last;
 static int          failed;
 
 static float clamp01f(float x) { return x < 0 ? 0 : (x > 1 ? 1 : x); }
-static float smooth01(float t) { t = clamp01f(t); return t * t * (3.0f - 2.0f * t); }
 
-void fxb_init(void) { t_half = NULL; layers_last = 0; fill_last = 0; failed = 0; }
-void fxb_shutdown(void) { if (t_half) SDL_DestroyTexture(t_half); t_half = NULL; }
+void fxb_init(void) { t_acc[0] = t_acc[1] = NULL; acc_cur = acc_valid = 0; layers_last = 0; fill_last = 0; failed = 0; }
+void fxb_shutdown(void) { for (int i = 0; i < 2; i++) { if (t_acc[i]) SDL_DestroyTexture(t_acc[i]); t_acc[i] = NULL; } acc_valid = 0; }
 int  fxb_layers(void) { return layers_last; }
 float fxb_fill(void) { return fill_last; }
 
@@ -45,6 +46,7 @@ static int ring(SDL_Vertex *v, int *idx, float cx, float cy, float f0, float f1,
         float ang = PG_TAU * (float)j / (float)SEG, ca = cosf(ang), sa = sinf(ang);
         for (int s = 0; s < 3; s++) {
             float x = cx + ca * fs[s] * rx, y = cy + sa * fs[s] * ry;
+            x = x < 0 ? 0 : (x > PG_W ? (float)PG_W : x); y = y < 0 ? 0 : (y > PG_H ? (float)PG_H : y);   /* uv must stay inside the texture */
             SDL_Vertex q;
             q.position.x = x; q.position.y = y;
             q.color = col; q.color.a = (uint8_t)(255.0f * clamp01f(as[s]));
@@ -66,50 +68,62 @@ void fxb_draw(SDL_Renderer *r, float blur01, float boost01)
 {
     layers_last = 0; fill_last = 0;
     float b = clamp01f(blur01);
-    if (b < 0.02f || failed) return;
+    if (b < 0.02f || failed) { acc_valid = 0; return; }
     SDL_Texture *canvas = pg_canvas();
     if (!canvas) return;
-    if (!t_half) {
+    if (!t_acc[0]) {
         Uint32 fmt = SDL_PIXELFORMAT_ARGB8888;
         SDL_QueryTexture(canvas, &fmt, NULL, NULL, NULL);
-        t_half = SDL_CreateTexture(r, fmt, SDL_TEXTUREACCESS_TARGET, HW, HH);
-        if (!t_half) { failed = 1; pg_log("fx: no half-size target for the edge blur (%s): blur off", SDL_GetError()); return; }
-        SDL_SetTextureScaleMode(t_half, SDL_ScaleModeLinear);
-        SDL_SetTextureBlendMode(t_half, SDL_BLENDMODE_BLEND);
+        for (int i = 0; i < 2; i++) {
+            t_acc[i] = SDL_CreateTexture(r, fmt, SDL_TEXTUREACCESS_TARGET, HW, HH);
+            if (!t_acc[i]) { failed = 1; pg_log("fx: no half-size target for the edge blur (%s): blur off", SDL_GetError()); fxb_shutdown(); return; }
+            SDL_SetTextureScaleMode(t_acc[i], SDL_ScaleModeLinear);
+            SDL_SetTextureBlendMode(t_acc[i], SDL_BLENDMODE_BLEND);
+        }
+        acc_valid = 0;
     }
-    /* 1. copy the scene down */
-    if (SDL_SetRenderTarget(r, t_half) != 0) { failed = 1; return; }
+    SDL_Texture *A = t_acc[acc_cur], *B = t_acc[1 - acc_cur];
+    const float cx = PG_W * 0.5f, cy = PG_H * 0.53f;
+
+    /* 1. B = the scene */
+    if (SDL_SetRenderTarget(r, B) != 0) { failed = 1; return; }
     SDL_SetTextureBlendMode(canvas, SDL_BLENDMODE_NONE);
     SDL_SetTextureScaleMode(canvas, SDL_ScaleModeLinear);
     SDL_RenderCopy(r, canvas, NULL, NULL);
     SDL_SetTextureBlendMode(canvas, SDL_BLENDMODE_BLEND);
+    fill_last += 0.25f;
+
+    /* 2. feed the previous result back, magnified about the focus */
+    float zoom = 0.012f + 0.034f * b;                  /* per-frame magnification: 5 .. 17 px at the frame edge */
+    float keep = 0.64f + 0.24f * b;                    /* how much of the previous frame survives             */
+    if (acc_valid) {
+        float k = 1.0f - zoom;
+        float xs[4] = { 0, PG_W, PG_W, 0 }, ys[4] = { 0, 0, PG_H, PG_H };
+        SDL_Vertex q[4];
+        for (int i = 0; i < 4; i++) {
+            q[i].position.x = xs[i] * 0.5f; q[i].position.y = ys[i] * 0.5f;      /* B is half size */
+            q[i].color = (SDL_Color){ 255, 255, 255, (uint8_t)(255.0f * keep) };
+            q[i].tex_coord.x = (cx + (xs[i] - cx) * k) / (float)PG_W;
+            q[i].tex_coord.y = (cy + (ys[i] - cy) * k) / (float)PG_H;
+        }
+        int ix[6] = { 0, 1, 2, 0, 2, 3 };
+        if (SDL_RenderGeometry(r, A, q, 4, ix, 6) != 0 && getenv("FXDBG")) pg_log("fb fail %s", SDL_GetError());
+        fill_last += 0.25f;
+    }
     SDL_SetRenderTarget(r, canvas);
 
-    /* 2. the layers */
-    int n = b < 0.25f ? 2 : b < 0.55f ? 3 : 4;
-    float zoom = 0.10f + 0.30f * b + 0.08f * clamp01f(boost01);          /* total zoom of the last layer at the very edge */
-    float f0 = 0.60f - 0.16f * smooth01((b - 0.2f) / 0.8f);               /* the sharp centre shrinks with strength */
-    float cx = PG_W * 0.5f, cy = PG_H * 0.53f;
+    /* 3. B over the canvas as an alpha-ramped ring; boost warms it */
+    float bo = clamp01f(boost01);
+    float f0 = 0.74f - 0.24f * b;
     static SDL_Vertex v[(SEG + 1) * 3];
     static int idx[SEG * 12];
-    float ring_share = 1.0f - 0.785f * f0 * f0;
-    for (int i = 0; i < n; i++) {
-        float k = 1.0f - zoom * (float)(i + 1) / (float)n;
-        float w = (1.0f / ((float)i + 1.6f)) * (0.70f + 0.30f * b);
-        int ni = ring(v, idx, cx, cy, f0, 1.55f, clamp01f(w), k, cx, cy, (SDL_Color){ 255, 255, 255, 255 }, 1);
-        SDL_RenderGeometry(r, t_half, v, (SEG + 1) * 3, idx, ni);
-        fill_last += ring_share;
-    }
-    layers_last = n;
-    fill_last += 0.25f;                                                    /* the copy (quarter-size target) */
+    SDL_Color col = { 255, (uint8_t)(255.0f - 22.0f * bo), (uint8_t)(255.0f - 70.0f * bo), 255 };
+    int ni = ring(v, idx, cx, cy, f0, 1.55f, 0.55f + 0.42f * b, 1.0f, cx, cy, col, 1);
+    for (int i = 0; i < (SEG + 1) * 3; i++) { v[i].tex_coord.x = v[i].position.x / (float)PG_W; v[i].tex_coord.y = v[i].position.y / (float)PG_H; }
+    if (SDL_RenderGeometry(r, B, v, (SEG + 1) * 3, idx, ni) != 0 && getenv("FXDBG")) pg_log("ring fail %s", SDL_GetError());
+    fill_last += 1.0f - 0.785f * f0 * f0;
+    layers_last = 2; if (getenv("FXDBG")) pg_log("blur b=%.2f acc=%d", b, acc_valid);
 
-    /* 3. warm tint at the edges on boost (additive, steady) */
-    float bo = clamp01f(boost01);
-    if (bo > 0.03f) {
-        int ni = ring(v, idx, cx, cy, f0 + 0.05f, 1.55f, 0.30f * bo, 1.0f, cx, cy, (SDL_Color){ 255, 118, 36, 255 }, 0);
-        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_ADD);
-        SDL_RenderGeometry(r, NULL, v, (SEG + 1) * 3, idx, ni);
-        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-        fill_last += ring_share;
-    }
+    acc_cur = 1 - acc_cur;                             /* 4. B is the new A */
+    acc_valid = 1;
 }

@@ -2,9 +2,9 @@
  * speed overlay (the radial edge blur lives in fx_blur.c, painted sprites in fx_tex.c, road decals in fx_crash.c).
  *
  * Every pool has a fixed size; nothing is allocated per frame.  Worst-case triangles (pg3d), all effect pools together:
- *     puffs 240 x 2 = 480     sparks 150 x 2 = 300     bits 72 x 2 = 144 (glass glitter is a sprite, the rest one triangle)
+ *     puffs 360 x 2 = 720     sparks 150 x 2 = 300     bits 72 x 2 = 144 (glass glitter is a sprite, the rest one triangle)
  *     skid marks 160 x 2 = 320     light glow + core + smear 52 x 6 = 312     boost jets 4 x 22 = 88    road decals 92 x 2 = 184
- * which is 1,828 if EVERY pool were full at once; that cannot happen (the pools compete for the same few seconds of a crash).
+ * which is 2,068 if EVERY pool were full at once; that cannot happen (the pools compete for the same few seconds of a crash).
  * br_fx_tris_worst() reports the pool sum; the measured frame cost is in the smoke output.
  * The overlay: one half-resolution copy and 2..4 ring layers (fx_blur.c), a warm edge tint on boost, and 72 soft streak quads.
  *
@@ -22,13 +22,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAXP    240
+#define MAXP    360
 #define MAXSP   150
 #define MAXB     72
 #define MAXSK   160
 #define MAXL     52
 #define MAXJET    4
-#define NSTREAK  72
 #define NKEYS    128
 
 #define TRIS_WORST (MAXP * 2 + MAXSP * 2 + MAXB * 2 + MAXSK * 2 + MAXL * 6 + MAXJET * 22 + 184)
@@ -60,8 +59,6 @@ static float dev_blur = -1.0f;
 static int   dev_demo;
 static float blur_cur, blur_set;
 static int   blur_set_on;
-static struct { float ang, r, spd, w; } streak[NSTREAK];
-static SDL_Texture *t_streak;
 
 static float clamp01f(float x) { return x < 0 ? 0 : (x > 1 ? 1 : x); }
 static float lerpf(float a, float b, float t) { return a + (b - a) * t; }
@@ -176,8 +173,9 @@ void br_fx_wreck_cloud(PG_V3 pos, PG_V3 vel, float size, float level)
     float k = day_k();
     PG_V3 v = pg_v3_scale(vel, 0.20f);
     v.y = pg_rand_range(0.4f, 1.3f);
-    puff(pg_v3_add(pos, rnd3(0.35f)), v, size * pg_rand_range(2.0f, 3.0f), pg_rand_range(2.6f, 4.0f), 0.50f, K_PUFF, shade(pg_rgb(232, 226, 216), k), shade(pg_rgb(158, 154, 150), k), 1.1f, 0.5f);
-    puff(pg_v3_add(pos, rnd3(0.30f)), pg_v3_scale(v, 0.7f), size * pg_rand_range(1.2f, 1.9f), pg_rand_range(1.8f, 2.8f), 0.55f, K_DUST, shade(pg_rgb(206, 186, 152), k), shade(pg_rgb(144, 130, 108), k), 1.4f, 0.7f);
+    puff(pg_v3_add(pos, rnd3(0.35f)), v, size * pg_rand_range(3.0f, 4.4f), pg_rand_range(3.4f, 5.0f), 0.60f, K_PUFF, shade(pg_rgb(232, 226, 216), k), shade(pg_rgb(158, 154, 150), k), 1.1f, 0.5f);
+    puff(pg_v3_add(pos, rnd3(0.30f)), pg_v3_scale(v, 0.7f), size * pg_rand_range(2.0f, 3.0f), pg_rand_range(2.6f, 3.6f), 0.64f, K_DUST, shade(pg_rgb(206, 186, 152), k), shade(pg_rgb(144, 130, 108), k), 1.4f, 0.7f);
+    puff(pg_v3_sub(pg_v3_add(pos, rnd3(0.4f)), pg_v3_scale(vel, 0.10f)), pg_v3_scale(v, 0.5f), size * pg_rand_range(2.2f, 3.2f), pg_rand_range(3.2f, 4.4f), 0.42f, K_PUFF, shade(pg_rgb(226, 220, 210), k), shade(pg_rgb(156, 152, 148), k), 1.0f, 0.5f);
     if (level > 0.45f) br_fx_smoke_dark(pos, level);
     if (((tick + (int)(pos.x * 3.0f)) & 3) == 0)
         puff(pg_v3_add(pos, rnd3(0.8f)), pg_v3(pg_rand_range(-0.3f, 0.3f), 0.5f, pg_rand_range(-0.3f, 0.3f)), size * pg_rand_range(3.6f, 5.0f), pg_rand_range(4.0f, 5.5f), 0.20f, K_HAZE,
@@ -309,7 +307,7 @@ void br_fx_flames(const PG_M4 *car, const PG_V3 *ex, int n, float s)
     s = clamp01f(s);
     if (s < 0.03f) return;
     PG_V3 eye = br_view()->eye;
-    unsigned fa = PG3D_ADDITIVE | PG3D_UNLIT | PG3D_NOFOG;
+    unsigned fa = PG3D_ADDITIVE | PG3D_UNLIT | PG3D_NOFOG | PG3D_TWOSIDED;
     for (int i = 0; i < n && jets_frame < MAXJET; i++) {
         jets_frame++;
         PG_V3 root = pg_m4_apply(car, ex[i]);
@@ -317,16 +315,31 @@ void br_fx_flames(const PG_M4 *car, const PG_V3 *ex, int n, float s)
         float ph = ex[i].x * 3.1f + (float)i * 1.7f;
         /* the flame changes SHAPE (length, width) a little, slowly; its brightness is steady */
         float fl = 1.0f + 0.13f * sinf(PG_TAU * 2.3f * ftime + ph) + 0.07f * sinf(PG_TAU * 1.1f * ftime + ph * 1.7f);
-        float L = (0.8f + 1.9f * s) * fl, W = (0.10f + 0.10f * s) * (2.0f - fl);
+        float L = (1.1f + 3.4f * s) * fl, W = (0.10f + 0.13f * s) * (2.0f - fl);       /* length follows the boost: an afterburner */
         PG_V3 tip = pg_v3_add(root, pg_v3_scale(dir, L));
-        PG_V3 mid = pg_v3_add(root, pg_v3_scale(dir, L * 0.45f));
+        PG_V3 mid = pg_v3_add(root, pg_v3_scale(dir, L * 0.50f));
         const FX_Tex *tx = fxs_tex();
-        /* outer orange tongue, yellow body, blue-white core */
-        bb_quad(tx->streak, root, tip, W * 1.5f, W * 0.15f, pg_rgba(255, 110, 28, (uint8_t)(170.0f * s)), pg_rgba(255, 80, 20, 0), fa, eye);
-        bb_quad(tx->streak, root, mid, W * 1.1f, W * 0.4f, pg_rgba(255, 190, 90, (uint8_t)(200.0f * s)), pg_rgba(255, 150, 60, 0), fa, eye);
-        bb_quad(tx->streak, root, pg_v3_add(root, pg_v3_scale(dir, L * 0.30f)), W * 0.75f, W * 0.2f, pg_rgba(190, 215, 255, (uint8_t)(235.0f * s)), pg_rgba(120, 170, 255, 0), fa, eye);
-        pg3d_sprite(tx->spark_core, root, 0.26f + 0.26f * s, 0.26f + 0.26f * s, 0, pg_rgba(120, 170, 255, (uint8_t)(200.0f * s)), fa);
-        pg3d_sprite(pg3d_builtin(PG3D_TEX_GLOW), root, 0.60f + 0.50f * s, 0.60f + 0.50f * s, 0, pg_rgba(70, 120, 255, (uint8_t)(110.0f * s)), fa);
+        /* outer orange falloff, yellow-orange body, white-hot core with a blue edge near the nozzle */
+        bb_quad(tx->streak, root, tip, W * 1.6f, W * 0.10f, pg_rgba(255, 96, 20, (uint8_t)(150.0f * s)), pg_rgba(255, 60, 10, 0), fa, eye);
+        bb_quad(tx->streak, root, mid, W * 1.2f, W * 0.35f, pg_rgba(255, 170, 70, (uint8_t)(200.0f * s)), pg_rgba(255, 120, 40, 0), fa, eye);
+        bb_quad(tx->streak, root, pg_v3_add(root, pg_v3_scale(dir, L * 0.34f)), W * 0.80f, W * 0.18f, pg_rgba(255, 246, 225, (uint8_t)(245.0f * s)), pg_rgba(255, 200, 140, 0), fa, eye);
+        pg3d_sprite(tx->spark_core, root, 0.30f + 0.26f * s, 0.30f + 0.26f * s, 0, pg_rgba(255, 244, 225, (uint8_t)(230.0f * s)), fa);
+        pg3d_sprite(pg3d_builtin(PG3D_TEX_GLOW), root, 0.70f + 0.60f * s, 0.70f + 0.60f * s, 0, pg_rgba(255, 130, 50, (uint8_t)(120.0f * s)), fa);
+        /* a soft warm bloom lying on the road behind the car (alpha blended in the background layer, steady) */
+        {
+            float gy = ground_y(root, root.y - 0.5f) + 0.03f;
+            PG_V3 bc = pg_v3_add(root, pg_v3_scale(dir, 0.35f * L + 0.8f));
+            PG_V3 sd = pg_v3_cross(pg_v3(0, 1, 0), dir);
+            float hr = 0.9f + 1.4f * s, hl2 = 1.6f + 3.0f * s;
+            PG_Color bcol = pg_rgba(255, 140, 60, (uint8_t)(105.0f * s));
+            PG_V3 p0 = pg_v3(bc.x - sd.x * hr - dir.x * hl2, gy, bc.z - sd.z * hr - dir.z * hl2), p1 = pg_v3(bc.x + sd.x * hr - dir.x * hl2, gy, bc.z + sd.z * hr - dir.z * hl2);
+            PG_V3 p2 = pg_v3(bc.x + sd.x * hr + dir.x * hl2, gy, bc.z + sd.z * hr + dir.z * hl2), p3 = pg_v3(bc.x - sd.x * hr + dir.x * hl2, gy, bc.z - sd.z * hr + dir.z * hl2);
+            PG_Vertex v[4] = { { p0.x, p0.y, p0.z, 0, 1, 0, 0, 1, bcol }, { p1.x, p1.y, p1.z, 0, 1, 0, 1, 1, bcol }, { p2.x, p2.y, p2.z, 0, 1, 0, 1, 0, bcol }, { p3.x, p3.y, p3.z, 0, 1, 0, 0, 0, bcol } };
+            unsigned fb = PG3D_BG | PG3D_UNLIT | PG3D_TWOSIDED | PG3D_NOFOG;
+            pg3d_tri(pg3d_builtin(PG3D_TEX_GLOW), &v[0], &v[1], &v[2], fb);
+            pg3d_tri(pg3d_builtin(PG3D_TEX_GLOW), &v[0], &v[2], &v[3], fb);
+            tris_cnt += 2;
+        }
         tris_cnt += 4;
     }
 }
@@ -358,9 +371,6 @@ int br_fx_init(void)
         const char *b = getenv("BR_FX_BLUR"), *d = getenv("BR_FX_DEMO");
         dev_blur = b ? (float)atof(b) : -1.0f;
         dev_demo = !d ? 0 : !strcmp(d, "smoke") ? 1 : !strcmp(d, "scrape") ? 2 : !strcmp(d, "land") ? 3 : !strcmp(d, "impact") ? 4 : 0;
-    }
-    for (int i = 0; i < NSTREAK; i++) {
-        streak[i].ang = pg_rand_range(0, PG_TAU); streak[i].r = pg_randf(); streak[i].spd = pg_rand_range(0.7f, 1.3f); streak[i].w = pg_rand_range(0.7f, 1.4f);
     }
     pg_log("fx: pool triangles: puffs %d, sparks %d, bits %d, skid marks %d, lights %d, jets %d, road decals 184, total %d (never all at once)",
            MAXP * 2, MAXSP * 2, MAXB * 2, MAXSK * 2, MAXL * 6, MAXJET * 22, TRIS_WORST);
@@ -463,9 +473,9 @@ void br_fx_update(void)
                 br_fx_skid(key, wp, 1);
                 skid_strength = 1.0f;
                 /* many small, lit puffs that stay where they were made: the car drives out of them, they billow and linger */
-                if (ok && near && pg_randf() < 0.55f + 0.3f * inten) {
+                if (ok && near && pg_randf() < 0.80f + 0.2f * inten) {
                     PG_V3 v = pg_v3_add(pg_v3_scale(cv, 0.90f), pg_v3(pg_rand_range(-2.6f, 2.6f), pg_rand_range(0.6f, 1.6f), pg_rand_range(-2.6f, 2.6f)));
-                    Part *sq = puff(pg_v3(wp.x + pg_rand_range(-0.15f, 0.15f), wp.y + 0.18f, wp.z + pg_rand_range(-0.15f, 0.15f)), v, 0.75f + 0.65f * pg_randf(), 1.5f + 0.9f * pg_randf(), 0.50f * inten + 0.12f,
+                    Part *sq = puff(pg_v3(wp.x + pg_rand_range(-0.15f, 0.15f), wp.y + 0.18f, wp.z + pg_rand_range(-0.15f, 0.15f)), v, 1.3f + 1.0f * pg_randf(), 2.4f + 1.4f * pg_randf(), 0.50f * inten + 0.16f,
                          K_SMOKE, shade(pg_rgb(242, 240, 236), dk), shade(pg_rgb(168, 168, 176), dk), 2.4f, 0.9f);
                     sq->drag = 2.2f;
                 }
@@ -509,17 +519,17 @@ void br_fx_update(void)
 
     /* blur target: speed default unless a module set it this tick; smoothed so it never pops */
     const BR_View *vw = br_view();
-    float tgt = clamp01f((vw->speed01 - 0.45f) / 0.55f) * 0.45f + 0.55f * clamp01f(vw->boost01);
+    const BR_Car *pc = br_player();
+    float kmh = pc ? 3.6f * fabsf(pc->speed) : 0.0f;
+    /* none below 120 km/h, about half strength at the no-boost top speed, full on boost */
+    float tgt = 0.5f * clamp01f((kmh - 120.0f) / 70.0f) + 0.5f * clamp01f(vw->boost01);
+    if (vw->boost01 > 0.02f) tgt = fmaxf(tgt, clamp01f(vw->boost01));
     /* the camera's own blur / streaks / whip (crash shots, cutaway whip, respawn): br_fx_set_blur() semantics, taken from the camera each tick */
-    tgt = fmaxf(tgt, fmaxf(br_camera_edge_blur(), fmaxf(0.8f * br_camera_streaks(), br_camera_whip())));
+    tgt = fmaxf(tgt, fmaxf(br_camera_edge_blur(), br_camera_whip()));
     if (dev_blur >= 0) tgt = dev_blur;
     if (blur_set_on) tgt = blur_set;
     blur_set_on = 0;
     blur_cur += (tgt - blur_cur) * (1.0f - expf(-6.0f * dt));
-    for (int i = 0; i < NSTREAK; i++) {
-        streak[i].r += dt * (0.40f + 0.9f * blur_cur) * streak[i].spd;
-        if (streak[i].r > 1.0f) { streak[i].r -= 1.0f; streak[i].ang = pg_rand_range(0, PG_TAU); streak[i].spd = pg_rand_range(0.7f, 1.3f); streak[i].w = pg_rand_range(0.7f, 1.4f); }
-    }
     nlights = 0;                                    /* lights are queued again during the next draw */
 }
 
@@ -571,22 +581,6 @@ static void draw_lights(const BR_View *vw)
     }
 }
 
-static void make_overlay_tex(SDL_Renderer *r)
-{
-    PG_Image *s = pg_img_new(8, 64, 0);
-    if (!s) return;
-    for (int y = 0; y < 64; y++)
-        for (int x = 0; x < 8; x++) {
-            float u = ((float)x + 0.5f) / 8.0f, vv = ((float)y + 0.5f) / 64.0f;
-            float prof = 1.0f - fabsf(2.0f * u - 1.0f);
-            float a = prof * prof * (3.0f - 2.0f * prof) * powf(vv, 1.2f);
-            s->px[y * 8 + x] = PG_ARGB((int)(255.0f * a), 255, 255, 255);
-        }
-    t_streak = pg_texture_from_image(r, s, true);
-    if (t_streak) SDL_SetTextureBlendMode(t_streak, SDL_BLENDMODE_ADD);
-    pg_img_free(s);
-}
-
 static void draw_overlay(SDL_Renderer *r)
 {
     float b = blur_cur;
@@ -594,30 +588,6 @@ static void draw_overlay(SDL_Renderer *r)
     const BR_View *vw = br_view();
     float boost = clamp01f(vw->boost01);
     fxb_draw(r, b, boost);
-    if (!t_streak) make_overlay_tex(r);
-    if (t_streak && boost > 0.12f) {                  /* warm light streaks that radiate from the vanishing point, boost only */
-        static SDL_Vertex sv[NSTREAK * 6];
-        float rin = 0.62f - 0.12f * boost;
-        int n = (int)((float)NSTREAK * fminf(1.0f, 0.2f + boost)), nv = 0;
-        float cx = PG_W * 0.5f, cy = PG_H * 0.5f, Rx = PG_W * 0.5f * 1.04f, Ry = PG_H * 0.5f * 1.04f;
-        for (int i = 0; i < n; i++) {
-            float rr = streak[i].r;
-            float f0 = rin + rr * (1.30f - rin), f1 = f0 + (0.08f + 0.22f * boost) * (0.4f + rr);
-            float ca = cosf(streak[i].ang), sa = sinf(streak[i].ang);
-            float x0 = cx + ca * f0 * Rx, y0 = cy + sa * f0 * Ry, x1 = cx + ca * f1 * Rx, y1 = cy + sa * f1 * Ry;
-            float dx = x1 - x0, dy = y1 - y0, dl = sqrtf(dx * dx + dy * dy);
-            if (dl < 1.0f) continue;
-            float w = (2.0f + 4.5f * boost) * streak[i].w * (0.5f + rr) * 0.5f;
-            float px = -dy / dl * w, py = dx / dl * w;
-            float env = (rr < 0.25f ? rr / 0.25f : 1.0f) * (rr > 0.8f ? (1.0f - rr) / 0.2f : 1.0f);
-            float al = clamp01f(boost * 0.55f * env);
-            SDL_Color c = { 255, (uint8_t)lerpf(236, 176, streak[i].w - 0.7f), (uint8_t)lerpf(200, 96, streak[i].w - 0.7f), (uint8_t)(255.0f * al) };
-            SDL_Vertex a0 = { { x0 - px, y0 - py }, c, { 0, 0 } }, a1 = { { x0 + px, y0 + py }, c, { 1, 0 } };
-            SDL_Vertex h0 = { { x1 - px, y1 - py }, c, { 0, 1 } }, h1 = { { x1 + px, y1 + py }, c, { 1, 1 } };
-            sv[nv++] = a0; sv[nv++] = a1; sv[nv++] = h0; sv[nv++] = a1; sv[nv++] = h1; sv[nv++] = h0;
-        }
-        if (nv) SDL_RenderGeometry(r, t_streak, sv, nv, NULL, 0);
-    }
 }
 
 void br_fx_render(SDL_Renderer *r, int phase)
@@ -654,7 +624,7 @@ void br_fx_render(SDL_Renderer *r, int phase)
                 tris_cnt += 2;
                 continue;
             }
-            float a = q->alpha * (age < 0.12f ? age / 0.12f : 1.0f) * (f < 0.7f ? f / 0.7f : 1.0f) * clamp01f((dist - 0.8f) / 1.8f);   /* soft in, long soft out, fades before it reaches the lens */
+            float a = q->alpha * (age < 0.12f ? age / 0.12f : 1.0f) * (f < 0.7f ? f / 0.7f : 1.0f) * clamp01f((dist - 0.8f) / (1.8f + 0.9f * q->size));   /* soft in, long soft out; big puffs fade earlier so a cloud never walls off the wreck */
             if (a < 0.01f) continue;
             PG_Color c = lerpc(q->c0, q->c1, age, a);
             PG_Tex t = q->kind == K_DUST ? tx->dust : q->tex == 0 ? tx->puff : q->tex == 1 ? tx->puff2 : tx->puff;
@@ -709,8 +679,6 @@ void br_fx_render(SDL_Renderer *r, int phase)
 
 void br_fx_shutdown(void)
 {
-    if (t_streak) SDL_DestroyTexture(t_streak);
-    t_streak = NULL;
     fxb_shutdown();
     art_hud_shutdown();
 }

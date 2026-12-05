@@ -639,9 +639,9 @@ static void wreck_smoke(Wreck *w, BR_Car *c)
     if (sp < 3.0f && w->level < 0.25f) return;
     w->smoke_t -= PG_DT;
     if (w->smoke_t > 0 || w->real_age > 12.0f) return;
-    w->smoke_t = 0.07f + 0.10f * (1.0f - w->level);
+    w->smoke_t = 0.04f + 0.06f * (1.0f - w->level);
     PG_V3 at = pg_v3_add(w->b.p, m3_mul(&w->b.R, pg_v3(0, 0.1f, -1.3f * c->half_len / 2.2f)));
-    br_fx_wreck_cloud(at, w->b.v, 0.9f + 0.7f * w->level, w->level);
+    br_fx_wreck_cloud(at, w->b.v, 1.1f + 0.8f * w->level, w->level);
 }
 
 static void retire(Wreck *w)
