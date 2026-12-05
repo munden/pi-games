@@ -36,12 +36,12 @@ static void blit(PG_Image *dst, const PG_Image *src, int dx, int dy)
 static uint32_t glass_col(const PC *c, float x, float y, float z, float v)
 {
     float k = fclampf(v, 0.0f, 1.0f);                  /* 0 low edge .. 1 top edge of the pane */
-    uint32_t base = c->d->glass_dark ? RGB(0x0b1612) : RGB(0x0a1420);
-    uint32_t hi = c->d->glass_dark ? RGB(0x39625a) : RGB(0x4a6d8e);
-    uint32_t col = mix(base, hi, k * k * 0.75f);
-    float st = fmodf(x * 2.3f + z * 1.7f + y * 2.9f + 8.0f, 1.9f);
-    if (st < 0.14f) col = mix(col, hi, 0.65f);
-    else if (st > 0.36f && st < 0.43f) col = mix(col, hi, 0.35f);
+    uint32_t base = c->d->glass_dark ? RGB(0x07100e) : RGB(0x08101a);
+    uint32_t hi = c->d->glass_dark ? RGB(0x4a7d72) : RGB(0x6290b8);
+    uint32_t col = mix(base, hi, k * k * 0.85f);
+    float st = x * 1.6f + z * 1.2f + y * 2.0f;          /* one soft diagonal sheen */
+    float w = 0.5f + 0.5f * cosf((fmodf(st + 40.0f, 3.2f) - 1.0f) * 3.1416f * 1.1f);
+    if (w > 0.80f) col = mix(col, hi, 0.40f * (w - 0.80f) / 0.20f);
     return col;
 }
 
@@ -230,12 +230,16 @@ uint32_t art_car_col(const PC *c, const ATexel *t, int kind)
     uint32_t base = (c->roof && up && z >= c->zrf - 0.02f && z <= c->zrr + 0.02f && cabin) ? c->roof : bodyc;
     if (top) {
         float edge = fclampf(ax / (s.wb + 1e-3f), 0, 1.3f);
-        col = shade(base, 1.10f - 0.30f * edge * edge);
+        float lz = 0.5f + 0.5f * cosf((z - c->zc) * 1.1f);                   /* a broad sky reflection that drifts along the length */
+        col = shade(base, 1.12f - 0.34f * edge * edge + 0.06f * lz);
+        float zn1 = d->sec[1].z, zt1 = d->sec[lastsec - 1].z;                /* round off the nose and the tail */
+        if (z < zn1 + 0.30f) col = shade(col, 0.80f + 0.20f * fclampf((z - zn1) / 0.30f, 0, 1));
+        if (z > zt1 - 0.25f) col = shade(col, 0.82f + 0.18f * fclampf((zt1 - z) / 0.25f, 0, 1));
     } else if (up) {
-        col = shade(base, 0.92f);                                           /* tumblehome / shoulder facing out and up */
+        col = shade(base, 0.96f);                                           /* tumblehome / shoulder facing out and up */
     } else {
         float h = fclampf((y - s.ys) / (s.yb - s.ys + 1e-3f), 0, 1);
-        col = shade(base, 0.70f + 0.36f * h);
+        col = shade(base, 0.62f + 0.46f * sqrtf(h));                       /* sills dark, shoulder bright */
     }
     /* front and rear faces: a gentle vertical gradient */
     if (kind >= 3 && (q <= 1 || q >= 6 || tail || nose)) {
@@ -249,8 +253,9 @@ uint32_t art_car_col(const PC *c, const ATexel *t, int kind)
 
     /* ---- belt highlight and body crease: a believable shoulder line */
     if (q == 1 || q == 2 || q == 5 || q == 6) {
-        if (fabsf(y - (s.yb - 0.025f)) <= 0.5f * ty * 1.0f) col = shade(col, 1.22f);
-        else if (fabsf(y - s.yf) <= 0.5f * ty && !up) col = shade(col, 0.86f);
+        float dy = (y - (s.yb - 0.05f)) / 0.07f;
+        col = shade(col, 1.0f + 0.30f * expf(-dy * dy));                        /* soft light band along the shoulder */
+        if (fabsf(y - s.yf) <= 0.5f * ty && !up) col = shade(col, 0.88f);       /* crease below it */
     }
 
     /* ---- panel seams */
@@ -405,8 +410,8 @@ uint32_t art_car_col(const PC *c, const ATexel *t, int kind)
     if (flank || q == 0 || q == 7) {
         float r2;
         if (in_arch(c, z, y, &r2) && ax > 0.4f * s.wf) {
-            if (r2 < 1.0f) col = RGB(0x08080b);
-            else col = shade(col, 0.55f);
+            if (r2 < 0.95f) col = RGB(0x08080b);
+            else col = shade(col, 0.45f + 0.55f * fclampf((r2 - 0.95f) / 0.30f, 0, 1));
         }
         if (y < s.ys + 0.075f && !(tail || nose)) col = mix(col, RGB(0x24252a), 0.82f);       /* sill */
         if (d->cls >= 1 && d->style == ASTYLE_CAR && d->door0 >= 0) {                          /* fender vent + rear intake */
@@ -460,6 +465,12 @@ uint32_t art_util_col(const PC *c, const ATexel *t, int kind)
             }
         }
         if (top) { if (fmodf((z + 40.0f) * 2.0f, 1.0f) < 0.15f) col = shade(col, 0.88f); }
+        if (sideq && y > s.ys + 0.10f && y < s.ys + 0.17f && z < d->sec[lastsec - 1].z - 0.1f)
+            col = fmodf((z + 40.0f) * 2.2f, 1.0f) < 0.5f ? RGB(0xd0202a) : RGB(0xf0f0ee);                          /* reflective side marker strip */
+        if (sideq && y > s.ys + 0.20f) {                                                                          /* ribs get a crisp highlight edge */
+            float fz = fmodf((z + 40.0f) * 1.25f, 1.0f);
+            if (fz > 0.5f * tz * 1.25f + 0.012f && fz < 0.5f * tz * 1.25f + 0.06f) col = shade(col, 1.10f);
+        }
         /* rear doors */
         if (z > d->sec[lastsec - 1].z - 0.03f) {
             col = shade(c->body, 0.88f);
@@ -467,6 +478,7 @@ uint32_t art_util_col(const PC *c, const ATexel *t, int kind)
             if (ax > 0.06f && ax < 0.12f && y > s.ys + 0.9f && y < s.ys + 1.5f) col = RGB(0xb9bec6);                   /* handles */
             for (int sd = -1; sd <= 1; sd += 2) { if (fabsf(ax - 0.95f) < 0.04f) col = RGB(0x22232a); }
             if (y < s.ys + 0.55f) col = RGB(0x2a2b31);                                                           /* bumper beam */
+            if (y > s.ys + 0.30f && y < s.ys + 0.52f) col = fmodf(ax * 5.0f + y * 5.0f + 20.0f, 1.0f) < 0.5f ? RGB(0xd0202a) : RGB(0xf0f0ee);   /* red and white marker chevrons */
             if (fabsf(y - (s.ys + 0.58f)) <= 0.5f * ty) col = RGB(0xc8ccd2);
             if (fabsf(y - (s.ys + 1.25f)) < 0.04f) col = shade(c->stripe, 0.95f);
             float u = (ax - d->tl.x) / (0.5f * d->lamp_w), v = (y - d->tl.y) / (0.5f * d->lamp_h);
@@ -497,66 +509,94 @@ uint32_t art_util_col(const PC *c, const ATexel *t, int kind)
             if (top && fabsf(z - 0.5f * (d->sec[1].z + d->sec[lastsec - 1].z)) < 0.9f && ax < 0.45f) col = shade(c->body, 1.15f);
         }
     }
+    if (d->nax >= 2 && d->style != ASTYLE_CAR && (q == 1 || q == 6)) {                                              /* mudflaps behind the last axle */
+        float zf = d->axz[d->nax - 1] + d->wheel_r + 0.06f;
+        if (z > zf && z < zf + 0.20f && y < s.ys + 0.60f && y > s.ys + 0.08f && ax > 0.8f * s.wf) col = fabsf(z - zf - 0.10f) < 0.02f ? RGB(0x3b3d44) : RGB(0x131316);
+    }
+    if (d->style == ASTYLE_BUS && z > d->sec[lastsec - 1].z - 0.02f) {                                              /* coach rear: window, engine grille, chevrons */
+        float lx = d->tl.x - 0.5f * d->lamp_w - 0.05f;
+        if (ax < 0.98f && y > 1.55f && y < 2.65f) col = glass_col(c, x, y, z, (y - 1.55f) / 1.10f);
+        else if (ax < lx && y > 1.0f && y < 1.45f) {
+            col = RGB(0x101114);
+            if (fmodf(y * 14.0f, 1.0f) < 0.45f) col = RGB(0x3a3d45);
+        }
+        if (y > s.ys + 0.05f && y < s.ys + 0.24f) col = fmodf(ax * 5.0f + y * 5.0f + 20.0f, 1.0f) < 0.5f ? RGB(0xd0202a) : RGB(0xf0f0ee);
+        if (fabsf(y - 2.75f) < 0.05f) col = shade(c->stripe, 0.95f);
+        float u = (ax - d->tl.x) / (0.5f * d->lamp_w), v = (y - d->tl.y) / (0.5f * d->lamp_h);
+        uint32_t lc = tail_lamp(c, u, v, 0);
+        if (lc) col = lc;
+    }
     (void)up; (void)ty;
     return col;
 }
 
 /* ---------------------------------------------------------------- tiles */
-static void paint_rim(const VDef *d, PG_Image *im)
+static PG_Image *down(PG_Image *big, int f)
 {
-    int n = im->w;
-    float R = (float)n * 0.5f, cx = R, cy = R;
-    int style = d->rim_style;
-    uint32_t sil = RGB(0xe9ecf0), sil2 = RGB(0xb4bac4), lip = RGB(0xd6dae0);
-    if (style == 1) { sil = RGB(0x7d848f); sil2 = RGB(0x555b66); lip = RGB(0x9aa1ac); }          /* gunmetal */
-    if (style == 3) { sil = RGB(0xe6c25a); sil2 = RGB(0xb08a2a); lip = RGB(0xf0d98a); }          /* gold mesh */
-    if (style == 4) { sil = RGB(0x2e3036); sil2 = RGB(0x1e2024); lip = RGB(0x8f959f); }          /* black with a polished lip */
-    for (int j = 0; j < n; j++)
-        for (int i = 0; i < n; i++) {
-            float dx = ((float)i + 0.5f - cx) / R, dy = ((float)j + 0.5f - cy) / R, r = sqrtf(dx * dx + dy * dy);
-            uint32_t col = RGB(0x101013);
-            if (r < 1.0f && r >= 0.86f) col = mix(RGB(0x0d0d10), RGB(0x24242a), (1.0f - r) * 3.0f + (dy < 0 ? 0.25f : 0));   /* sidewall */
-            else if (r < 0.86f && r >= 0.80f) col = RGB(0x2e3036);                                                           /* tyre bead */
-            else if (r < 0.80f && r >= 0.66f) col = mix(lip, sil2, (dy + 1.0f) * 0.5f);                                       /* rim lip */
-            else if (r < 0.66f) col = mix(RGB(0x2b2e35), RGB(0x14161a), r);                                                  /* dish: brake disc */
-            im->px[j * n + i] = col;
+    int w = big->w / f, h = big->h / f;
+    PG_Image *o = pg_img_new(w, h, 0xFF000000u);
+    for (int j = 0; j < h; j++)
+        for (int i = 0; i < w; i++) {
+            int r = 0, g = 0, b = 0;
+            for (int v = 0; v < f; v++)
+                for (int u = 0; u < f; u++) { uint32_t p = big->px[(j * f + v) * big->w + i * f + u]; r += (int)((p >> 16) & 255); g += (int)((p >> 8) & 255); b += (int)(p & 255); }
+            int nn = f * f;
+            o->px[j * w + i] = 0xFF000000u | (uint32_t)((r / nn) << 16) | (uint32_t)((g / nn) << 8) | (uint32_t)(b / nn);
         }
-    if (n >= 12) {                                                                                   /* brake caliper behind the spokes */
-        for (int j = 0; j < n; j++)
-            for (int i = 0; i < n; i++) {
-                float dx = ((float)i + 0.5f - cx) / R, dy = ((float)j + 0.5f - cy) / R, r = sqrtf(dx * dx + dy * dy);
-                float a = atan2f(dy, dx);
-                if (r > 0.30f && r < 0.62f && a > 0.15f && a < 1.05f) im->px[j * n + i] = RGB(0xc2202a);
-            }
-    }
-    int spokes = style == 0 ? 5 : style == 1 ? 6 : style == 2 ? 3 : style == 3 ? 10 : 0;
-    float th = style == 2 ? 2.8f : style == 3 ? 1.1f : style == 1 ? 1.5f : 2.0f;
-    th *= (float)n / 16.0f;
+    pg_img_free(big);
+    return o;
+}
+
+/* wheel face: a bright lip, a dark tyre wall with a thin highlight, clear spokes with dark gaps (painted at 4x, then averaged) */
+static PG_Image *paint_rim(const VDef *d, int n)
+{
+    int N = n * 4;
+    PG_Image *im = pg_img_new(N, N, RGB(0x0b0b0e));
+    float R = (float)N * 0.5f, cx = R, cy = R;
+    int style = d->rim_style;
+    uint32_t sil = RGB(0xe9ecf0), sil2 = RGB(0xaab1bc), lip = RGB(0xf2f4f7);
+    if (style == 1) { sil = RGB(0x8a919c); sil2 = RGB(0x5d6370); lip = RGB(0xc2c8d1); }          /* gunmetal */
+    if (style == 3) { sil = RGB(0xe8c458); sil2 = RGB(0xb08a2a); lip = RGB(0xf6e39a); }          /* gold */
+    if (style == 4) { sil = RGB(0x3a3d45); sil2 = RGB(0x24262b); lip = RGB(0xc2c8d1); }          /* black with a polished lip */
+    uint32_t dish = RGB(0x08090b);
+    for (int j = 0; j < N; j++)
+        for (int i = 0; i < N; i++) {
+            float dx = ((float)i + 0.5f - cx) / R, dy = ((float)j + 0.5f - cy) / R, r = sqrtf(dx * dx + dy * dy);
+            uint32_t col = RGB(0x0b0b0e);
+            if (r < 1.0f && r >= 0.88f) col = RGB(0x0e0e11);                                                 /* tyre wall */
+            if (r < 0.93f && r >= 0.89f) col = RGB(0x3a3c43);                                                /* thin highlight on the wall */
+            else if (r < 0.88f && r >= 0.80f) col = RGB(0x15161a);                                            /* bead */
+            else if (r < 0.80f && r >= 0.68f) col = mix(lip, sil2, (dy + 1.0f) * 0.4f);                       /* bright rim lip */
+            else if (r < 0.68f) col = dish;                                                                  /* dark dish: gaps between spokes */
+            im->px[j * N + i] = col;
+        }
+    int spokes = style == 0 ? 5 : style == 1 ? 6 : style == 2 ? 3 : style == 3 ? 8 : 0;
+    float th = (style == 2 ? 0.38f : style == 3 ? 0.20f : style == 1 ? 0.24f : 0.30f) * R;
     for (int k = 0; k < spokes; k++) {
-        float a = (float)k * PG_TAU / (float)spokes + 0.3f;
-        pg_img_line(im, cx, cy, cx + cosf(a) * R * 0.74f, cy + sinf(a) * R * 0.74f, th, k & 1 ? sil2 : sil);
+        float a = (float)k * PG_TAU / (float)spokes + 0.35f;
+        float ca = cosf(a), sa = sinf(a);
+        pg_img_line(im, cx + ca * R * 0.16f, cy + sa * R * 0.16f, cx + ca * R * 0.72f, cy + sa * R * 0.72f, th, sil);
     }
     if (style == 4) {
-        pg_img_disc(im, cx, cy, R * 0.66f, sil);
-        for (int k = 0; k < 5; k++) { float a = (float)k * PG_TAU / 5.0f; pg_img_disc(im, cx + cosf(a) * R * 0.42f, cy + sinf(a) * R * 0.42f, R * 0.12f, RGB(0x090a0c)); }
-        pg_img_ring(im, cx, cy, R * 0.66f, 1.0f, lip);
+        pg_img_disc(im, cx, cy, R * 0.68f, sil);
+        for (int k = 0; k < 5; k++) { float a = (float)k * PG_TAU / 5.0f + 0.3f; pg_img_disc(im, cx + cosf(a) * R * 0.44f, cy + sinf(a) * R * 0.44f, R * 0.14f, dish); }
     }
-    pg_img_disc(im, cx, cy, R * 0.20f, lip);
+    pg_img_disc(im, cx, cy, R * 0.22f, lip);
     pg_img_disc(im, cx, cy, R * 0.09f, RGB(0x2a2c33));
+    return down(im, 4);
 }
 
 static void paint_tiles(const PC *c, PG_Image *sheet)
 {
     const ALayout *L = c->d->lay;
-    PG_Image *im = pg_img_new(L->rim.w, L->rim.h, RGB(0x16161a));
-    paint_rim(c->d, im); blit(sheet, im, L->rim.x, L->rim.y); pg_img_free(im);
+    PG_Image *im = paint_rim(c->d, L->rim.w);
+    blit(sheet, im, L->rim.x, L->rim.y); pg_img_free(im);
     im = pg_img_new(L->tread.w, L->tread.h, RGB(0x151518));                    /* tread: transverse blocks and a centre rib */
     for (int i = 0; i < L->tread.w; i++)
         for (int j = 0; j < L->tread.h; j++) {
             uint32_t col = RGB(0x17171b);
             if ((j & 3) == 1) col = RGB(0x09090b);
             if (i > L->tread.w / 2 - 2 && i < L->tread.w / 2 + 1) col = RGB(0x222227);
-            if (((i + (j >> 2) * 3) % 5) == 0) col = shade(col, 0.7f);
             im->px[j * L->tread.w + i] = col;
         }
     blit(sheet, im, L->tread.x, L->tread.y); pg_img_free(im);
@@ -566,7 +606,6 @@ static void paint_tiles(const PC *c, PG_Image *sheet)
         for (int i = 0; i < L->dark.w; i++) {
             uint32_t col = ((i + j) & 1) ? RGB(0x1d1f26) : RGB(0x14151a);
             if ((i % 6) == 0) col = RGB(0x2c2f38);
-            if (hf((uint32_t)(i * 31 + j * 17 + 5)) > 0.93f) col = RGB(0x4a3426);
             im->px[j * L->dark.w + i] = col;
         }
     blit(sheet, im, L->dark.x, L->dark.y); pg_img_free(im);
@@ -576,7 +615,6 @@ static void paint_tiles(const PC *c, PG_Image *sheet)
             uint32_t col = RGB(0x1d1d22);
             if (j == L->floor.h / 2) col = RGB(0x121215);
             if ((i % 7) == 3) col = RGB(0x2a2a31);
-            if (hf((uint32_t)(i * 13 + j * 71 + 9)) > 0.9f) col = RGB(0x33302c);
             im->px[j * L->floor.w + i] = col;
         }
     blit(sheet, im, L->floor.x, L->floor.y); pg_img_free(im);
@@ -612,32 +650,60 @@ PG_Image *art_veh_paint(const VDef *d, const VMesh *m, int variant)
         if (k == 2) c.ty[k] = 0.02f;
         if (k >= 3) c.tz[k] = 0.02f;
     }
+    if (!m->bake[0]) art_veh_bake(d, (VMesh *)m);                         /* freed after the last paint scheme: rebuild on demand */
     PG_Image *sheet = pg_img_new(L->w, L->h, shade(c.body, 0.8f));
     for (int k = 0; k < 5; k++) {
         ARect r = art_rect(L, k);
+        int bw = r.w * ART_SS;
         PG_Image *im = pg_img_new(r.w, r.h, c.body);
         for (int j = 0; j < r.h; j++)
             for (int i = 0; i < r.w; i++) {
-                const ATexel *t = &m->bake[k][j * r.w + i];
-                uint32_t col;
-                if (!t->ok) col = shade(c.body, 0.55f);
-                else if (d->style == ASTYLE_CAR || d->style == ASTYLE_TAXI || d->style == ASTYLE_PICKUP) col = art_car_col(&c, t, k);
-                else col = art_util_col(&c, t, k);
-                im->px[j * r.w + i] = col;
+                int ar = 0, ag = 0, ab = 0;
+                for (int sj = 0; sj < ART_SS; sj++)
+                    for (int si = 0; si < ART_SS; si++) {
+                        const ATexel *t = &m->bake[k][(j * ART_SS + sj) * bw + i * ART_SS + si];
+                        uint32_t col;
+                        if (!t->ok) col = shade(c.body, 0.55f);
+                        else if (d->style == ASTYLE_CAR || d->style == ASTYLE_TAXI || d->style == ASTYLE_PICKUP) col = art_car_col(&c, t, k);
+                        else col = art_util_col(&c, t, k);
+                        ar += (int)((col >> 16) & 255); ag += (int)((col >> 8) & 255); ab += (int)(col & 255);
+                    }
+                int nn = ART_SS * ART_SS;
+                im->px[j * r.w + i] = 0xFF000000u | (uint32_t)((ar / nn) << 16) | (uint32_t)((ag / nn) << 8) | (uint32_t)(ab / nn);
             }
-        if (k <= 1 && d->num > 0 && d->door0 >= 0 && d->style != ASTYLE_BUS) {             /* the number in the door roundel */
+        if (k <= 1 && d->num > 0 && d->door0 >= 0 && d->style != ASTYLE_BUS) {             /* the number in the door roundel, drawn at 4x and averaged */
             float zm = 0.5f * (c.zd0 + c.zd1);
             ASec mm = art_prof(d, zm);
             float u = (zm - m->zmin) / c.Lz;
             if (k == 1) u = 1.0f - u;
             int px = (int)(u * (float)r.w) - 2, py = (int)((1.0f - (0.5f * (mm.ys + mm.yb) + 0.02f) / m->hs) * (float)r.h) - 3;
+            PG_Image *big = pg_img_new(24, 32, RGB(0x16161c));
             char nb[2] = { (char)('0' + d->num % 10), 0 };
-            pg_img_text(im, px, py, 1, RGB(0x16161c), nb);
+            pg_img_text(big, 2, 2, 4, RGB(0xfdfdfd), nb);                                  /* white glyph on dark: its brightness is the coverage */
+            for (int j = 0; j < 8; j++)
+                for (int i = 0; i < 6; i++) {
+                    int cov = 0;
+                    for (int v = 0; v < 4; v++) for (int w = 0; w < 4; w++) cov += (int)(big->px[(j * 4 + v) * 24 + i * 4 + w] & 255);
+                    float f = (float)(cov - 16 * 0x16) / (16.0f * (253.0f - 22.0f));
+                    f = fclampf(f, 0.0f, 1.0f);
+                    int x = px + i, y = py + j;
+                    if (f > 0.02f && x >= 0 && y >= 0 && x < r.w && y < r.h) im->px[y * r.w + x] = mix(im->px[y * r.w + x], RGB(0x16161c), f);
+                }
+            pg_img_free(big);
         }
         blit(sheet, im, r.x, r.y);
         pg_img_free(im);
     }
     paint_tiles(&c, sheet);
-    pg_img_noise(sheet, 3, (uint32_t)(d->num * 31 + variant * 7 + 3));
+    for (int i = 0; i < sheet->w * sheet->h; i++) {                      /* snap to the centre of each 5-bit step: the SDK's dither then leaves it alone (no speckle) */
+        uint32_t p = sheet->px[i];
+        uint32_t o = 0xFF000000u;
+        for (int sh = 0; sh <= 16; sh += 8) { uint32_t v = (p >> sh) & 255; v = (v >> 3 << 3) + 4; o |= v << sh; }
+        sheet->px[i] = o;
+    }
+    if (variant >= d->nvar - 1) {                                          /* the bake is only needed while painting */
+        VMesh *mm = (VMesh *)m;
+        for (int k = 0; k < 5; k++) { free(mm->bake[k]); mm->bake[k] = NULL; }
+    }
     return sheet;
 }

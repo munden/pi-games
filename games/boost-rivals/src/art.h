@@ -28,7 +28,8 @@ extern const ALayout ART_LAY_BIG;     /* 128x64: coach and trucks (long flanks);
 
 /* ---------------------------------------------------------------- vehicle description */
 #define ART_MAXSEC 12
-#define ART_NR 9                      /* ring points: sill L, flank L, belt L, roof edge L, roof centre, roof edge R, belt R, flank R, sill R */
+#define ART_NR 9
+#define ART_SS 2                           /* the bake and the painters run at ART_SS x ART_SS samples per texel (anti-aliasing) */                      /* ring points: sill L, flank L, belt L, roof edge L, roof centre, roof edge R, belt R, flank R, sill R */
 #define ART_MAXAXLE 5
 typedef struct { float z, ws, ys, wf, yf, wb, yb, wr, yr; int hard; } ASec;   /* z, then (half width, height) of sill, flank, belt, roof edge */
 

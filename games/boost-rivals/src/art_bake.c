@@ -72,12 +72,13 @@ void art_veh_bake(const VDef *d, VMesh *m)
     for (int k = 0; k < 5; k++) {
         ARect r = art_rect(L, k);
         free(m->bake[k]);
-        m->bake[k] = calloc((size_t)r.w * (size_t)r.h, sizeof(ATexel));
+        int bw = r.w * ART_SS, bh = r.h * ART_SS;
+        m->bake[k] = calloc((size_t)bw * (size_t)bh, sizeof(ATexel));
         if (!m->bake[k]) pg_fatal("art_bake: out of memory");
-        for (int j = 0; j < r.h; j++)
-            for (int i = 0; i < r.w; i++) {
-                ATexel *t = &m->bake[k][j * r.w + i];
-                float u = ((float)i + 0.5f) / (float)r.w, v = ((float)j + 0.5f) / (float)r.h;
+        for (int j = 0; j < bh; j++)
+            for (int i = 0; i < bw; i++) {
+                ATexel *t = &m->bake[k][j * bw + i];
+                float u = ((float)i + 0.5f) / (float)bw, v = ((float)j + 0.5f) / (float)bh;
                 Poly pl;
                 if (k == 2) {                                   /* top: x from u, z from v; highest point of the section at x */
                     float x = (u - 0.5f) * 2.0f * m->wm, z = m->zmin + v * Lz;

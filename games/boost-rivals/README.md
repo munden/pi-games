@@ -58,11 +58,13 @@ BR_AUTO=1 BR_LOG=1 build/games/boost-rivals/boost-rivals --headless --frames 160
 8-point cross sections (closed, with a floor, wheel arches, glass, lamps) made once at init. Model ids: race cars 0..7 (Rook, Pico, Wasp compact;
 Vesper, Argo, Talon sport; Halcyon, Nimbus super) with 4 paint schemes each; traffic 8..15 (Mite, Hauler, Carrier, Ranger, Coach, Cargo, Mover,
 Cabby) with 2-3 paints. All shapes, liveries and numbers are original; glass is dark so nobody is visible inside.
-Triangles (body + 4 wheels, LOD 0 / LOD 1): race cars 344..400 / 156..160, traffic 212..288 / 142..178. Atlas: 57 vehicle textures,
-about 546k of the 1024x1024 atlas pixels (52%), the HUD sheet and the font live outside the atlas. Body panels are baked: every texel of a sheet is
-ray-cast to its 3D point on the hull (`art_bake.c`) and painted there (`art_tex.c`), so glass, lamps, plates, seams and exhaust openings sit on the geometry
-from any angle. The hull cross-section is a 9-point crowned ring (greenhouse narrower than the body), wheels have 10 sides on race cars and a dished spoked
-face. Damage (`art_dmg.c`) paints soot, crumples with dark structure, chips, scratches and glass cracks.
+Triangles (body + wheels, LOD 0 / LOD 1): race cars 344..400 / 156..160, traffic 212..288 / 128..142 (Mover has six wheels). Atlas: 49 vehicle textures,
+about 454k of the 1024x1024 atlas pixels (43.3%); Coach and Mover have one paint scheme (`nvar`), the rest two (traffic) or four (race). The HUD sheet and the font live
+outside the atlas. Paint is baked: every texel of a sheet is ray-cast to its 3D point on the hull (`art_bake.c`, 2x2 samples per texel) and painted there
+(`art_tex.c`), so glass, lamps, plates, seams and exhaust openings sit on the geometry from any angle and every edge is anti-aliased. Body paint has no noise: only soft
+gradients, and each sheet is snapped to the centre of the 5-bit colour steps so the SDK dither in `cars.c` cannot add speckle. The bake is freed after the last paint scheme
+(and rebuilt on demand). The hull cross-section is a 9-point crowned ring, race wheels have 10 sides and a dished spoked face (painted at 4x, then averaged).
+Damage (`art_dmg.c`) paints directional scrapes, crumples with dark structure and pale lips, soft soot and glass cracks.
 `BR_CarDraw` / `br_cars_draw_ex` take damage 0..1, a `missing` panel bitmask (bonnet, boot, bumpers, doors, wheels), brake / reverse / headlight levels,
 and a model matrix (non-uniform squash is safe: meshes are closed and share vertices). `br_cars_panel()` returns the centred mesh of a detached part.
 
