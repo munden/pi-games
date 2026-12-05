@@ -101,14 +101,14 @@ float ai_race_pace_mul(const BR_Car *c, AiDriver *d, float *vcap_out, int *catch
     float lead = br_ai_gap_to_player(c->index);                 /* + = rival ahead of the player */
     int p_down = (P->flags & BR_CF_WRECKED) != 0;
     float dd = g_diff;
-    float ease_from = EASE_FROM + 0.8f * dd, down = RB_DOWN * (1.0f - 0.25f * dd);
+    float ease_from = EASE_FROM + AI_TUNE("EASEF", 1.2f) * dd, down = RB_DOWN * (1.0f - AI_TUNE("RBD", 0.5f) * dd);
     float slot = d->slot;
     if (g_mode == BR_AIMODE_DUEL) { ease_from = 1.0f; slot = 0.9f; down = 0.22f; }
     else if (g_mode == BR_AIMODE_RAMPAGE) { ease_from = 0.5f; slot = 0.15f + 0.2f * (float)(c->index % 4); down = 0.22f; }
     if (br_race_count() <= 1) { *catching = 0; *vcap_out = vcap; return 1.0f; }
 
     d->far_behind = 0;
-    if (g_mode == BR_AIMODE_DUEL) pm *= 1.055f;          /* the duel rival is a match for an average player */
+    if (g_mode == BR_AIMODE_DUEL) pm *= AI_TUNE("DUELP", 1.10f);          /* the duel rival is a match for an average player */
     if (lead > 0.0f) {
         float e = ai_clampf((lead - ease_from) / EASE_SPAN, 0.0f, 1.0f);
         if (p_down) e = fmaxf(e, ai_clampf((lead - 0.25f) / 1.0f, 0.0f, 1.0f));
@@ -252,7 +252,7 @@ void ai_race_intents(BR_Car *c, AiDriver *d, const AiObj *ob, int n, float dt)
             if (d->shove_cool <= 0 && ag > 0.03f && o->s > -6.0f && o->s < 30.0f && dlat < 6.5f) {
                 int dir; float sc = squeeze(o, ob, n, &x, &dir);
                 float rate = ag * (0.035f + 0.55f * sc);
-                if (o->kind == AI_K_PLAYER) rate *= AI_TUNE("AGGP", 1.0f) * (AI_TUNE("AGGP0", 0.8f) + AI_TUNE("AGGP1", 0.6f) * g_diff); else rate *= AI_TUNE("AGGR", 0.3f);     /* rivals mostly leave each other alone: the player is the target */
+                if (o->kind == AI_K_PLAYER) rate *= AI_TUNE("AGGP", 0.7f) * (AI_TUNE("AGGP0", 0.8f) + AI_TUNE("AGGP1", 0.6f) * g_diff); else rate *= AI_TUNE("AGGR", 0.15f);     /* rivals mostly leave each other alone: the player is the target */
                 if (g_mode == BR_AIMODE_RAMPAGE) rate *= o->kind == AI_K_PLAYER ? 2.2f : 1.4f;
                 if (d->urgency > 0.3f && o->s > 2.0f) rate *= 1.0f + 3.0f * d->urgency;
                 float w = rate * dt;
