@@ -1021,6 +1021,18 @@ int   br_ai_forks_taken(void);                   /* branches entered by racers s
 typedef struct { int spawned, unfair, racer_hits, passed; } BR_CrossStats;
 void  br_traffic_cross_stats(BR_CrossStats *out);
 void  br_traffic_cross_stats_reset(void);
+/* Route and direction of an event (flow_route.c).  An open (link) route allows race, duel and series legs only. */
+void     br_flow_set_event_route(int ev, int route, int reverse);
+void     br_flow_event_route(int ev, int *route, int *reverse);
+int      br_flow_mode_allowed(int mode, int open_route);
+int      br_flow_load_for_event(int ev, int layout, int mode);     /* 0 on success; safe fallbacks */
+uint32_t br_route_best_ms(int layout, int route, int rev);
+int      br_route_record(int layout, int route, int rev, float seconds);
+/* HUD pieces of hud_route.c (open-route plate, cues, minimap) */
+void hud_route_reset(void);
+void hud_route_update(void);
+void hud_draw_minimap(SDL_Renderer *r);
+void hud_draw_route_plate(SDL_Renderer *r, void (*plate_fn)(SDL_Renderer *, float, float, float, float, PG_Color));
 /* end of Adoption additions */
 
 #endif /* BR_H */

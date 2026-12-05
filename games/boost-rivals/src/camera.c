@@ -96,6 +96,13 @@ void br_camera_update(void)
     PG_V3 eye = pg_v3(p->pos.x - fwd.x * dist_s, y_s + h_s, p->pos.z - fwd.z * dist_s);
     PG_V3 aimf = pg_v3(sinf(aim_yaw), 0, -cosf(aim_yaw));
     PG_V3 target = pg_v3(p->pos.x + aimf.x * CAM.aim_dist, y_s + h_s - CAM.aim_drop, p->pos.z + aimf.z * CAM.aim_dist);
+    {   /* the eye must not end up inside the road (the crest behind the car, a steep climb) or through a roof (a tunnel, a deck over the road) */
+        float se = br_track_norm(p->s + (look_back ? dist_s : -dist_s));
+        float ground = br_track_height(se, p->d), clr = 0;
+        float lo = ground + 0.9f;
+        if (eye.y < lo) eye.y = lo;
+        if (br_track_overhead(se, &clr) && clr > 1.5f) { float hi = ground + clr - 0.6f; if (hi < lo) hi = lo; if (eye.y > hi) eye.y = hi; }
+    }
     eye.x += sx; eye.y += sy; eye.z += sz;
     float ang, dd, hh;
     float fov_out = fov_s, rr = roll_s + sz * 0.01f;

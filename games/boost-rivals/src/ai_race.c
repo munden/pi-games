@@ -153,7 +153,7 @@ int ai_race_rampage_respawn(BR_Car *c, float *s, float *d, float *speed)
     float vp = fmaxf(fabsf(P->speed), 30.0f);
     if (g_mode == BR_AIMODE_RAMPAGE) ahead = pg_rand_range(45.0f, 80.0f);
     else ahead = -pg_rand_range(1.0f, 2.3f) * vp;                    /* a wrecked rival rejoins 1 to 2.3 s behind the player, out of its view, ghosted, at pack speed */
-    AiRoad rd; *s = br_track_wrap(P->s + ahead); ai_road_at(*s, &rd);
+    AiRoad rd; *s = geo_advance(P->s, ahead); ai_road_at(*s, &rd);
     int lane = -1; int pick = pg_rand_int(0, 7);
     for (int k = 0; k < rd.n; k++) { int i = (pick + k) % rd.n; if (rd.dir[i] > 0) { lane = i; break; } }
     if (lane < 0) return 0;

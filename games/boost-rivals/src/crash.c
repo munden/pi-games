@@ -19,6 +19,7 @@
  * All numbers are in the table T just below.
  */
 #include "crash_priv.h"
+#include "drive_priv.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -659,7 +660,7 @@ static void retire(Wreck *w)
             const BR_Handling *hd = c->hd;
             float vmax = hd ? hd->top_speed * hd->boost_speed : 80.0f;
             c->susp = 0; c->boost = 0;
-            br_car_place(c, w->b.s + 50.0f, br_lane_centre(1), T.respawn_speed * vmax, 1);
+            { float rs = geo_advance(w->b.s, 50.0f); br_car_place(c, rs, br_track_snap_lane(rs, br_lane_centre(1), 1), T.respawn_speed * vmax, 1); }
             c->flags |= BR_CF_GHOST; c->wreck_t = 0;
         }
     }
@@ -814,8 +815,8 @@ static void player_respawn(Wreck *w, BR_Car *p)
     float vmax = hd ? hd->top_speed * hd->boost_speed : 80.0f;
     float s_site = w ? w->b.s : p->s, s, d, frac = T.respawn_speed;
     int off = w && (w->left_road || (w->b.state & RB_OFF_ROAD));
-    s = s_site + (off ? T.respawn_ahead_off : T.respawn_ahead);
-    d = br_lane_centre(1);
+    s = geo_advance(s_site, off ? T.respawn_ahead_off : T.respawn_ahead);
+    d = br_track_snap_lane(s, br_lane_centre(1), 1);
     if (hooks.respawn_pose) {
         float hs = s, hd2 = d, hf = frac;
         if (hooks.respawn_pose(s_site, &hs, &hd2, &hf)) { s = hs; d = hd2; frac = hf; }
@@ -828,7 +829,7 @@ static void player_respawn(Wreck *w, BR_Car *p)
      * br_drive_wreck() when the wreck was registered: nothing is paid or refunded here. */
     p->flags &= ~(uint32_t)(BR_CF_WRECKED | BR_CF_AIRBORNE);
     br_car_place(p, s, d, frac * vmax, 1);
-    p->s_total = total0 + br_track_delta(s0, p->s);                         /* the lap count must not lose what was driven before the crash */
+    p->s_total = total0 + geo_total_delta(s0, p->s);                         /* the lap count must not lose what was driven before the crash */
     br_drive_respawn(p, T.respawn_speed);
     p->susp = 0; p->boost_fx = 0; p->wreck_t = 0; p->air_time = 0;
     br_audio_crashcam(0);                                                  /* the respawn sting itself comes from audio.c when the WRECKED flag drops */
@@ -1015,7 +1016,12 @@ static void hk_reward(BR_Car *p, int victim) { (void)victim; br_boost_wreck_rewa
 static int  hk_pose(float near_s, float *s, float *d, float *frac)
 {
     BR_Respawn r; (void)frac;
-    br_track_respawn(near_s + T.respawn_ahead, &r);                           /* T2: the road centre of the player's half, never inside a jump */
+    br_track_respawn(geo_advance(near_s, T.respawn_ahead), &r);               /* T2: the road centre of the player's half, never inside a jump or a crossing */
+    {   /* never on a gore: if a fork's divergence is just ahead on the spine, come back a little earlier */
+        BR_Branch b;
+        if (br_track_strand(r.s) == 0 && br_track_fork_ahead(r.s, 60.0f, &b) && br_track_delta(r.s, b.s_from) < 50.0f && br_track_delta(r.s, b.s_to) > 0.0f) br_track_respawn(geo_advance(r.s, -90.0f), &r);
+    }
+    if (br_track_is_open() && br_track_strand(r.s) == 0 && r.s > br_track_finish_s() - 40.0f) br_track_respawn(br_track_finish_s() - 60.0f, &r);   /* not past the finish line */
     *s = r.s; *d = r.d;
     return 1;
 }
