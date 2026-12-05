@@ -367,13 +367,21 @@ void kx_scree(KCtx *c)
 }
 void kx_canyonwall(KCtx *c)
 {
-    float L = 48.0f, h = sz(c, 34.0f);
-    kwall(c, KR_CANYON, 0, L * 0.5f, 0, -L * 0.5f, -1.0f, h * 0.4f, 12.0f, 8.0f, 1.0f, 0);
-    kroof_flat(c, KR_ROCK, 2.5f, 0, 2.5f, L * 0.5f, h * 0.4f, 0.9f);
-    kwall(c, KR_CANYON, 5.0f, L * 0.45f, 5.0f, -L * 0.5f, h * 0.4f, h * 0.75f, 12.0f, 8.0f, 0.9f, 0);
-    kroof_flat(c, KR_ROCK, 8.0f, 0, 3.0f, L * 0.5f, h * 0.75f, 0.85f);
-    kwall(c, KR_CANYON, 11.0f, L * 0.4f, 11.0f, -L * 0.45f, h * 0.75f, h, 12.0f, 8.0f, 0.8f, 0);
-    if (c->lod == 0) kwall(c, KR_CANYON, 0, -L * 0.5f, 5.0f, -L * 0.5f, 0, h * 0.4f, 0, 0, 0.7f, 1);
+    /* round 3: a stepped butte with thickness, not a slab: a broad base, a set-back middle tier and a capped top whose outline differs from tile to tile,
+     * talus boulders at the foot; every end is a closed box face, so nothing shows a paper-thin edge */
+    float L = 56.0f, h = sz(c, 34.0f);
+    float h0 = h * (0.30f + 0.12f * kr(c, 1)), h1 = h * (0.62f + 0.12f * kr(c, 2));
+    float zo1 = (kr(c, 3) - 0.5f) * 10.0f, zo2 = (kr(c, 4) - 0.5f) * 16.0f;
+    kbox(c, KR_CANYON, KR_ROCK, 11.0f, 0, 11.0f, L * 0.5f, -1.5f, h0, 12.0f, 8.0f, 1.0f, 1 | 2 | 4 | 8 | 16);
+    if (c->lod < 2) kbox(c, KR_CANYON, KR_ROCK, 14.0f, zo1, 7.5f, L * (0.30f + 0.06f * kr(c, 5)), h0, h1, 12.0f, 8.0f, 0.9f, 1 | 2 | 4 | 8 | 16);
+    if (c->lod < 2) kbox(c, KR_CANYON, KR_CLIFF, 17.0f, zo2, 5.0f, L * (0.16f + 0.06f * kr(c, 6)), h1, h, 12.0f, 8.0f, 0.82f, 1 | 2 | 4 | 8 | 16);
+    if (c->lod == 0) {
+        kbox(c, KR_ROCK, KR_ROCK, 20.0f, zo2 + L * 0.2f, 1.6f, 3.0f, h, h + 3.0f + 3.0f * kr(c, 7), 4.0f, 4.0f, 0.78f, 1 | 2 | 4 | 8 | 16);   /* a cap stone on the summit */
+        for (int i = 0; i < 5; i++) {
+            float z = -L * 0.45f + L * 0.9f * ((float)i + kr(c, 20 + i)) / 5.0f, r = 1.6f + 1.8f * kr(c, 30 + i);
+            kprism_a(c, KR_ROCK, kp(c, -0.5f + 0.5f * kr(c, 40 + i), -0.3f, z), kp(c, 0.2f, r * 0.9f, z), r * 1.5f, r * 0.5f, 5, 0.8f + 0.2f * kr(c, 50 + i), 1);
+        }
+    }
 }
 void kx_snowbank(KCtx *c)
 {

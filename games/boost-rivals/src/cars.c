@@ -267,8 +267,10 @@ void br_cars_draw_ex(const BR_CarDraw *cd)
                 PG_V3 ia = pg_m4_apply(M, pg_v3(s * (d->tl.x + 0.08f), d->tl.y + 0.1f, d->tl.z)), ih = pg_m4_apply(M, pg_v3(s * (d->hl.x + 0.05f), d->hl.y + 0.02f, d->hl.z));
                 float iv = clamp01(-pg_v3_dot(pg_v3_norm(pg_v3_sub(v->eye, ia)), fwd3) * 2.4f - 0.35f);
                 float fv = clamp01(pg_v3_dot(pg_v3_norm(pg_v3_sub(v->eye, ih)), fwd3) * 2.4f - 0.35f);
-                br_fx_light(ia, lsz * 1.1f, pg_rgb(255, 150, 20), 0.95f * iv);
-                br_fx_light(ih, lsz * 1.0f, pg_rgb(255, 150, 20), 0.9f * fv);
+                br_fx_light(ia, lsz * 2.0f, pg_rgb(255, 160, 10), 1.0f * iv);
+                br_fx_light(ia, lsz * 3.4f, pg_rgb(255, 120, 0), 0.45f * iv);
+                br_fx_light(ih, lsz * 1.9f, pg_rgb(255, 160, 10), 1.0f * fv);
+                br_fx_light(ih, lsz * 3.2f, pg_rgb(255, 120, 0), 0.4f * fv);
             }
             PG_V3 h = pg_m4_apply(M, pg_v3(s * d->hl.x, d->hl.y, d->hl.z));
             float hv = clamp01(pg_v3_dot(pg_v3_norm(pg_v3_sub(v->eye, h)), fwd3) * 2.4f - 0.35f);        /* 1 seen from the front */

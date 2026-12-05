@@ -328,6 +328,7 @@ void w_road_marks(BR_MB *mb, float s_a, float cell, int lod)
     int inbox = ((A.p.xflags | B.p.xflags) & XF_JUNC) != 0;
     int med = A.x.med;
     float mhA = A.mh, mhB = B.mh;
+    if (med < BR_MED_KERB && (mhA > 0.2f || mhB > 0.2f)) med = B.x.med >= BR_MED_KERB ? B.x.med : BR_MED_KERB;   /* a median that is still growing in a profile blend (the old type is nearer): never leave the strip a hole to the ground under it */
     int one_way = A.x.nl_f < 0.01f && B.x.nl_f < 0.01f;
     int taper = ((A.p.xflags | B.p.xflags) & (XF_TAPER_L | XF_TAPER_R)) != 0;
     /* edge lines */
