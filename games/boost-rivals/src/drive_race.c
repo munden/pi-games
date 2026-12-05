@@ -30,6 +30,7 @@ static struct {
     int   wreck_n[BR_MAX_RACERS], streak[BR_MAX_RACERS];
     float streak_t[BR_MAX_RACERS];
     int   last_wrecker_of[BR_MAX_RACERS];
+    float odo_s[BR_MAX_CARS];                       /* where a rival last was when it was not wrecked (the odometer follows it, not the wreck's slide) */
     uint8_t reg[BR_MAX_CARS], standin[BR_MAX_CARS], we_ghost[BR_MAX_CARS];
     float reg_t[BR_MAX_CARS], ghost_t[BR_MAX_CARS];
     int   press_by[BR_MAX_CARS]; float press_t[BR_MAX_CARS], press_acc[BR_MAX_CARS];
@@ -194,8 +195,14 @@ void br_drive_respawn(BR_Car *c, float speed)
     {   /* the odometer is re-derived from the position: a wreck's own travel is not in it, so adding a delta would make the car lose metres at every respawn */
         float pos = br_track_progress(use_s) - br_track_start_s();
         if (br_track_is_open()) c->s_total = pos;
-        else c->s_total = old_total + geo_total_delta(old_s, use_s);          /* a loop keeps the established accounting: a wreck costs the metres it cost before */
+        else {
+            /* the odometer does not follow a rival's wreck sliding down the road (the wreck already costs its time out of the race): count the slide as travel,
+             * or a rival that tumbled 300 m looks 300 m behind a player it is standing next to, and the pack falls apart */
+            if (c->role == BR_ROLE_RIVAL) { float slide = geo_total_delta(R.odo_s[i], old_s); if (slide > 0.0f && slide < 400.0f) old_total += slide; }
+            c->s_total = old_total + geo_total_delta(old_s, use_s);
+        }          /* a loop keeps the established accounting: a wreck costs the metres it cost before */
     }
+    if (getenv("BR_AIS_DBG3")) pg_log("RESP wr=%d odo=%.0f car %d old_s=%.0f old_tot=%.0f use_s=%.0f new_tot=%.0f adv=%.0f found=%d delta=%.0f", 0, R.odo_s[i], i, old_s, old_total, use_s, c->s_total, respawn_advance, found, geo_total_delta(old_s, use_s));
     c->flags &= ~(uint32_t)(BR_CF_WRECKED | BR_CF_DRIFTING | BR_CF_BOOSTING | BR_CF_AIRBORNE | BR_CF_SCRAPING | BR_CF_REVERSE | BR_CF_BRAKING);
     c->flags |= BR_CF_GHOST;
     memset(&c->ctl, 0, sizeof c->ctl);
@@ -310,6 +317,7 @@ void br_drive_tick(float dt)
     for (int i = 0; i < BR_MAX_CARS; i++) {
         if (cs[i].role == BR_ROLE_NONE) continue;
         if (cs[i].last_hit_by >= 0) cs[i].last_hit_t += dt;
+        if (!(cs[i].flags & BR_CF_WRECKED)) R.odo_s[i] = cs[i].s;
         if (R.press_t[i] > 0) { R.press_t[i] -= dt; if (R.press_t[i] <= 0) R.press_acc[i] = 0; }
         if (i < BR_MAX_RACERS) R.streak_t[i] += dt;
         if (R.ghost_t[i] > 0) { R.ghost_t[i] -= dt; if (R.ghost_t[i] <= 0) { R.ghost_t[i] = 0; if (R.we_ghost[i]) { cs[i].flags &= ~(uint32_t)BR_CF_GHOST; R.we_ghost[i] = 0; } } }

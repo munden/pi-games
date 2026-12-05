@@ -34,6 +34,7 @@ void ai_driver_reset(AiDriver *d, const BR_Car *c)
     d->v_allow = 1e9f; d->gap_ahead = 1e9f; d->v_obs = 0; d->danger = 0; d->obs_car = -1; d->wrong = 0; d->changing = 0; d->nob = 0;
     d->defend_cool = d->shove_cool = d->follow_cool = 0; d->boost_hold = 0; d->catching = 0; d->recover_t = 0;
     ai_fork_reset(d); d->last_strand = br_track_strand(c->s);
+    d->wrong_t = 0; d->noprog_t = 0; d->prog_ref = c->s_total; d->prog_t = 0;
 }
 
 void ai_driver_setup(AiDriver *d, int ch, float dd, int is_rival)
@@ -46,8 +47,8 @@ void ai_driver_setup(AiDriver *d, int ch, float dd, int is_rival)
     d->pace = k->pace; d->aggr = k->aggr; d->risk = k->risk; d->cons = k->cons; d->defend = k->defend; d->grudge_k = k->grudge; d->drift_p = k->drift; d->boost_k = k->boost;
     d->pace_f = 0.885f + 0.062f * k->pace + 0.055f * dd + env_pace_adj();
     d->notice_m = 115.0f + 95.0f * k->cons + 45.0f * dd;
-    d->lapse_rate = 0.003f + (1.0f - k->cons) * 0.026f * (1.15f - 0.7f * dd);
-    d->mistake_rate = 0.0020f + (1.0f - k->cons) * 0.018f * (1.2f - 0.8f * dd);
+    d->lapse_rate = AI_TUNE("LAPSE", 1.0f) * (0.003f + (1.0f - k->cons) * 0.026f * (1.15f - 0.7f * dd));
+    d->mistake_rate = AI_TUNE("MIST", 1.0f) * (0.0020f + (1.0f - k->cons) * 0.018f * (1.2f - 0.8f * dd));
     d->lat_margin = 1.15f - 0.75f * k->risk;
     d->head_t = 0.85f - 0.50f * k->risk;
     d->allow_oncoming = k->risk >= 0.30f;
@@ -178,7 +179,7 @@ void ai_drive(BR_Car *c, AiDriver *d, BR_Controls *o, float dt)
         if (ai_look_on_branch(c, d, s_look)) o->steer = br_line_steer_s(c, s_look, d->fk_d, NULL);      /* the branch's own lane */
         else o->steer = br_line_steer_s(c, s_look, d->d_cmd, NULL);
     }
-    {   /* shoved sideways: the car slides on, the driver has lost the steering for a moment */
+    if (d->is_rival) {   /* shoved sideways: the car slides on, the driver has lost the steering for a moment (a person at the pad keeps the stick: the autopilot is a stand-in for a person) */
         float st = br_contact_side_push_t(c->index);
         if (st < 0.5f && fabsf(c->speed) > 15.0f) o->steer *= (st / 0.5f) * (st / 0.5f);
         float oc = br_contact_ooc(c->index);                         /* out of control: no steering, regained over the last part of the state */

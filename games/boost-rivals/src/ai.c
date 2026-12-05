@@ -14,6 +14,11 @@
 int br_drive_standin(int car);
 
 #define STUCK_S        2.2f
+#define RECOV_STUCK_S  3.0f          /* no 6 m of progress for this long: reset to the race path */
+#define RECOV_WRONG_S  2.5f          /* facing / driving the wrong way for this long: reset */
+static int g_recov_stuck, g_recov_wrong;
+int  br_ai_recoveries(int *stuck, int *wrong) { if (stuck) *stuck = g_recov_stuck; if (wrong) *wrong = g_recov_wrong; return g_recov_stuck + g_recov_wrong; }
+void br_ai_recoveries_clear(void) { g_recov_stuck = g_recov_wrong = 0; }
 
 static AiDriver drv[BR_MAX_RACERS];
 static float g_aggr = 0.6f, g_skill = 1.0f;
@@ -50,6 +55,20 @@ void ai_debug_line(int car, char *buf, int n)
     snprintf(buf, (size_t)n, "v=%.0f vt=%.0f allow=%.0f gap=%.0f vobs=%.0f danger=%.2f obs=%d d=%.1f goal=%.1f cmd=%.1f wrong=%d lapse=%.1f mist=%.1f(%d) nob=%d plan_ch=%d rec=%.1f ghost=%d int=%d",
              c->speed, d->v_target, d->v_allow > 1e8f ? 999.0f : d->v_allow, d->gap_ahead > 1e8f ? 999.0f : d->gap_ahead, d->v_obs, d->danger, d->obs_car, c->d, d->d_goal, d->d_cmd,
              d->wrong, d->lapse_t, d->mistake_t, d->mistake_kind, d->nob, d->changing, d->recover_t, br_drive_ghost(car), d->intent);
+}
+
+/* dev: what a rival's driver knows about the cars around it (those within 15 m behind to 90 m ahead), for the stats harness */
+void ai_debug_objs(int car, char *buf, int n)
+{
+    buf[0] = 0;
+    if (car < 1 || car >= BR_MAX_RACERS) return;
+    const AiDriver *d = &drv[car];
+    int o = 0;
+    for (int k = 0; k < d->nob && o < n - 48; k++) {
+        const AiObj *b = &d->ob[k];
+        if (b->s < -15.0f || b->s > 90.0f) continue;
+        o += snprintf(buf + o, (size_t)(n - o), " [%c%d s%.0f d%.1f v%.0f%s]", b->kind == AI_K_TRAFFIC ? 'T' : b->kind == AI_K_RACER ? 'R' : b->kind == AI_K_PLAYER ? 'P' : 'W', b->idx, b->s, b->d, b->vs, b->t_lc > 0 ? "lc" : "");
+    }
 }
 
 /* ---------------------------------------------------------------- lifecycle */
@@ -162,6 +181,28 @@ static void think_one(BR_Car *c, AiDriver *d, float dt)
     d->mistake_rate = mr0;
     c->ctl = o;
 
+    /* the safety net: a rival that has made no progress for RECOV_STUCK_S, or has faced (or driven) the wrong way for RECOV_WRONG_S, is put back on the race path
+     * (br_drive_respawn: br_track_nearest_race, a free lane, ghosted).  Wrecks, ghosts, the stand-in and the finished are not judged. */
+    {
+        int judged = clock > 3.0f && !(c->flags & (BR_CF_WRECKED | BR_CF_GHOST)) && !br_drive_standin(c->index) && !br_race_finished(c->index) && !br_race_eliminated(c->index);
+        if (!judged) { d->wrong_t = 0; d->noprog_t = 0; d->prog_ref = c->s_total; }
+        else {
+            BR_TrackPoint tp; br_track_at(c->s, &tp);
+            float da = c->heading - tp.yaw; while (da > PG_PI) da -= PG_TAU; while (da < -PG_PI) da += PG_TAU;
+            int wrong = (fabsf(da) > 2.0f && fabsf(c->speed) > 2.0f) || c->speed < -3.0f;
+            d->wrong_t = wrong ? d->wrong_t + dt : 0.0f;
+            if (c->s_total - d->prog_ref > 6.0f) { d->prog_ref = c->s_total; d->noprog_t = 0; } else d->noprog_t += dt;
+            int is_wrong = d->wrong_t > RECOV_WRONG_S, is_stuck = d->noprog_t > RECOV_STUCK_S;
+            if (is_wrong || is_stuck) {
+                if (is_wrong) g_recov_wrong++; else g_recov_stuck++;
+                if (getenv("BR_AIS_ROWS")) pg_log("AISRECOV car %d %s at s=%.0f d=%.1f v=%.1f t=%.0f", c->index, is_wrong ? "wrong way" : "no progress", c->s, c->d, c->speed, clock);
+                d->wrong_t = 0; d->noprog_t = 0;
+                br_traffic_free_parked_near(c, 14.0f);
+                br_drive_respawn_ahead(c, 20.0f, fmaxf(18.0f, 0.55f * fabsf(br_player()->speed)));
+                return;
+            }
+        }
+    }
     /* never stuck */
     if (fabsf(c->speed) < 4.0f && clock > 5.0f) { d->stuck_t += dt; if (d->stuck_t > 1.2f && d->stuck_t < 1.2f + dt * 1.5f) br_traffic_free_parked_near(c, 14.0f); if (d->stuck_t > STUCK_S) { d->stuck_t = 0; br_drive_respawn_ahead(c, 22.0f, 30.0f); } }
     else d->stuck_t = 0;
@@ -171,9 +212,9 @@ static void think_one(BR_Car *c, AiDriver *d, float dt)
         static float strag_t[BR_MAX_CARS];
         int i = c->index;
         float lead = br_ai_gap_to_player(i);
-        if (clock > 15.0f && lead < (mode == BR_AIMODE_RAMPAGE ? -2.5f : -4.0f) && !(br_player()->flags & BR_CF_WRECKED) && !(c->flags & (BR_CF_WRECKED | BR_CF_GHOST))) {
+        if (clock > 15.0f && lead < (mode == BR_AIMODE_RAMPAGE ? -2.5f : -AI_TUNE("STRAG", 4.0f)) && !(br_player()->flags & BR_CF_WRECKED) && !(c->flags & (BR_CF_WRECKED | BR_CF_GHOST))) {
             strag_t[i] += dt;
-            if (strag_t[i] > 2.0f) { strag_t[i] = -10.0f; br_drive_respawn(c, 0.95f * fabsf(br_player()->speed)); }
+            if (strag_t[i] > AI_TUNE("STRAGT", 2.0f)) { strag_t[i] = -10.0f; if (getenv("BR_AIS_DBG")) pg_log("STRAG car %d lead %.1f t=%.0f", i, lead, clock); { float s0 = c->s, t0 = c->s_total; br_drive_respawn(c, 0.95f * fabsf(br_player()->speed)); if (getenv("BR_AIS_DBG")) pg_log("STRAGR car %d s %.0f->%.0f total %.0f->%.0f player s=%.0f total=%.0f", i, s0, c->s, t0, c->s_total, br_player()->s, br_player()->s_total); } }
         } else if (strag_t[i] < 0.0f) strag_t[i] = fminf(0.0f, strag_t[i] + dt);
         else strag_t[i] = 0.0f;
     }
