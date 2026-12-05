@@ -201,8 +201,9 @@ static void poly_extract(const Poly *src, float a0, float len, Poly *out)
     }
     float xe, ze;
     float ae = fmodf(end, src->total);
-    poly_at(src, len >= src->total - 0.01f ? 0.0f : ae, &xe, &ze);
-    if (len >= src->total - 0.01f) { xe = out->x[0]; ze = out->z[0]; }
+    int wraps = len >= src->total - 0.01f && g_route_kind != ROUTE_LINK;                  /* a whole closed loop ends where it began; a link chain is open */
+    poly_at(src, wraps ? 0.0f : (g_route_kind == ROUTE_LINK ? fminf(end, src->total) : ae), &xe, &ze);
+    if (wraps) { xe = out->x[0]; ze = out->z[0]; }
     out->x[n] = xe; out->z[n] = ze; n++;
     out->n = n;
     poly_cum(out);
@@ -650,6 +651,7 @@ void trk_build_all(const WTrackDef *T, int reverse, int route)
         float lead = 0, run = 0;
         if (R->kind == ROUTE_LINK) { lead = ceilf((T->lead_in > 0 ? T->lead_in : 60.0f) / BR_SEG_LEN) * BR_SEG_LEN; run = ceilf((T->run_out > 0 ? T->run_out : 120.0f) / BR_SEG_LEN) * BR_SEG_LEN; }
         s0 -= lead; s1 += run;
+        if (R->kind == ROUTE_LINK && (s1 - s0) * ds_full > full.total) s1 = s0 + full.total / ds_full;     /* an open chain never wraps */
         g_route_off = (int)s0; g_route_len = s1 - s0; g_route_kind = R->kind;
         g_lead = lead; g_run = run;
         poly_extract(&full, (s0 + (float)shift) * ds_full, (s1 - s0) * ds_full, &use);
@@ -657,6 +659,7 @@ void trk_build_all(const WTrackDef *T, int reverse, int route)
     } else {
         poly_extract(&full, (float)shift * ds_full, full.total, &use);
     }
+    if (getenv("BR_CHAINDBG")) pg_log("build: full %.1f m, use %.1f m, route off %d len %.1f lead %.0f run %.0f", (double)full.total, (double)use.total, g_route_off, (double)g_route_len, (double)g_lead, (double)g_run);
     poly_free(&full);
 
     int closed = !(R && R->kind == ROUTE_LINK);
@@ -754,4 +757,46 @@ void trk_build_all(const WTrackDef *T, int reverse, int route)
     trk_build_grid();
     trk_dev_after_build();
     (void)g_valid_flags;
+}
+
+/* a control-polygon track as turtle commands, for link routes (trk_compose): the range [s0, s1] of the legacy layout, cut every 20 m into
+ * short arcs whose turn is the change of the tangent heading.  Returns the number of commands (at most `max`). */
+int trk_cp_to_path(const WTrackDef *T, float s0, float s1, TCmd *out, int max)
+{
+    if (!T->cp || T->ncp < 4 || s1 <= s0 || max < 4) return 0;
+    Poly full;
+    memset(&full, 0, sizeof full);
+    poly_from_cp(T, &full);
+    int nseg_full = (int)floorf(full.total / BR_SEG_LEN + 0.5f);
+    float ds_full = full.total / (float)(nseg_full * (int)BR_SEG_LEN);
+    float shift = (float)(int)T->start_off;
+    const float STEP = 20.0f;
+    int n = (int)ceilf((s1 - s0) / STEP);
+    if (n > max - 1) n = max - 1;
+    if (n > 419) n = 419;
+    float st = (s1 - s0) / (float)n;
+    float px[420], pz[420], hd[420];
+    for (int i = 0; i <= n; i++) {
+        float a = (s0 + st * (float)i + shift) * ds_full;
+        a = fmodf(a, full.total); if (a < 0) a += full.total;
+        poly_at(&full, a, &px[i], &pz[i]);
+    }
+    poly_free(&full);
+    for (int i = 0; i <= n; i++) {
+        int a = i > 0 ? i - 1 : 0, b = i < n ? i + 1 : n;
+        hd[i] = atan2f(px[b] - px[a], -(pz[b] - pz[a]));
+    }
+    int m = 0;
+    float chord = 0;
+    for (int i = 0; i < n; i++) chord += hypotf(px[i + 1] - px[i], pz[i + 1] - pz[i]);
+    float fit = chord > 1.0f ? (s1 - s0) / chord : 1.0f;                  /* the commands add up to exactly s1 - s0 */
+    for (int i = 0; i < n && m < max; i++) {
+        float turn = wrap_pi(hd[i + 1] - hd[i]);
+        float len = hypotf(px[i + 1] - px[i], pz[i + 1] - pz[i]) * fit;
+        if (len < 0.05f) continue;
+        float deg = turn * 180.0f / PG_PI;
+        if (fabsf(deg) < 0.03f) out[m++] = (TCmd)T_STRAIGHT(len);
+        else out[m++] = (TCmd){ TC_ARC, len / fabsf(turn), deg };
+    }
+    return m;
 }

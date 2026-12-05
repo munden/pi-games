@@ -19,7 +19,7 @@ static float hf(uint32_t i) { return w_hf(i * 2654435761u + 77u); }
 /* fog density along the lap: dust and fog banks drift in and out so the fog is not a constant wall */
 float w_atmo_fog_k(float s)
 {
-    const WTheme *t = w_theme();
+    const WTheme *t = w_theme_now();
     if (t->weather != WW_FOG && t->weather != WW_DUST) return 0.0f;
     float a = 0.5f + 0.5f * sinf(s * 0.0042f) * sinf(s * 0.0011f + 1.3f);
     return t->weather_amt * (t->weather == WW_FOG ? (0.35f + 0.65f * a) : 0.5f);
@@ -28,7 +28,7 @@ float w_atmo_fog_k(float s)
 /* reflections of lamps and neon in a wet road: a tall soft streak under every light (called from the light loop of scenery.c) */
 void w_atmo_wet_glow(const BR_Light *l, float d, float fade)
 {
-    const WTheme *t = w_theme();
+    const WTheme *t = w_theme_now();
     if (t->wet < 0.05f || (l->kind != BR_LIGHT_LAMP && l->kind != BR_LIGHT_NEON && l->kind != BR_LIGHT_TUNNEL)) return;
     if (d > 160.0f) return;
     BR_TrackPoint tp;
@@ -153,9 +153,26 @@ static void anim_props(const BR_View *v)
     }
 }
 
+/* fog banks and dust: the SDK's fog fades vertex colours before the texture multiplies them, so a pale fog cannot wash a dark road out.  The
+ * haze is therefore drawn as a few big soft additive glows ahead of the car, brightest where the bank is thickest (alpha follows the bank). */
+static void veil(const BR_View *v, int kind, float k)
+{
+    if (k < 0.04f) return;
+    PG_Color c = kind == WW_DUST ? pg_rgb(214, 168, 104) : pg_rgb(196, 204, 218);
+    PG_Tex glow = pg3d_builtin(PG3D_TEX_GLOW);
+    PG_V3 f = pg_v3_norm(pg_v3(v->fwd.x, 0.0f, v->fwd.z));
+    for (int i = 0; i < 5; i++) {
+        float d = 60.0f + 55.0f * (float)i, size = 260.0f + 150.0f * (float)i;
+        PG_V3 p = pg_v3_add(v->eye, pg_v3_scale(f, d));
+        p.y = v->eye.y - 4.0f + 2.0f * (float)i;
+        float a = (kind == WW_DUST ? 34.0f : 40.0f) * k;
+        pg3d_sprite(glow, p, size, size * 0.5f, 0, pg_rgba(c.r, c.g, c.b, (uint8_t)(a > 90.0f ? 90.0f : a)), PG3D_ADDITIVE | PG3D_UNLIT | PG3D_NOFOG);
+    }
+}
+
 void w_atmo_draw(void)
 {
-    const WTheme *t = w_theme();
+    const WTheme *t = w_theme_now();
     const BR_View *v = br_view();
     if (!v) return;
     if (br_track_tunnel(br_player()->s) < 0.3f) {
@@ -163,5 +180,6 @@ void w_atmo_draw(void)
         else if (t->weather == WW_SNOW) snow(v, t->weather_amt);
         if (t->shimmer > 0.01f) glitter(v, t->shimmer);
     }
+    if (t->weather == WW_FOG || t->weather == WW_DUST) veil(v, t->weather, w_atmo_fog_k(br_player()->s) * (1.0f - br_track_tunnel(br_player()->s)));
     anim_props(v);
 }

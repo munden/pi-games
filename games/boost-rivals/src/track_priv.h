@@ -131,5 +131,7 @@ extern const WTrackDef W_TEST_TRACK;
 void  trk_make_long(WTrackDef *out, float km);
 const WTrackDef *trk_compose(const WLeg *legs, int n, float lead, float run);
 const WTrackDef *trk_chain_test(void);
+int  trk_cp_to_path(const WTrackDef *T, float s0, float s1, TCmd *out, int max);   /* legacy control polygon as turtle commands (link routes) */
+int  trk_chain_leg(int l, float *route_s0, float *src_a, float *src_b);   /* where leg l of the last composed route lies */
 
 #endif

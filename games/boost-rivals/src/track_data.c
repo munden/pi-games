@@ -118,6 +118,10 @@ static WProfile c_prof[24];
 static WPSec c_ps[24];
 static WKitSec c_kit[24];
 static WRoute c_rt[1];
+static TCmd c_leg[240];                                   /* a legacy leg as turtle commands (one leg at a time) */
+static WSide c_sd[24];
+static float c_leg_off[8], c_leg_a[8], c_leg_b[8];       /* per leg: route s where it starts, source range */
+static char c_id[64];
 static WTrackDef g_chain;
 
 static float cmd_len(const TCmd *c) { return c->op == TC_STRAIGHT ? c->a : c->op == TC_ARC ? c->a * fabsf(c->b) * 3.14159265f / 180.0f : 0.0f; }
@@ -127,18 +131,24 @@ static float cmd_len(const TCmd *c) { return c->op == TC_STRAIGHT ? c->a : c->op
 const WTrackDef *trk_compose(const WLeg *legs, int n, float lead, float run)
 {
     memset(&g_chain, 0, sizeof g_chain);
-    int np = 0, nk = 0, nf = 0, npr = 0, nps = 0, nkt = 0;
+    int np = 0, nk = 0, nf = 0, npr = 0, nps = 0, nkt = 0, nsd = 0;
     float off = lead, yshift = 0, last_y = 0;
     c_path[np++] = (TCmd)T_STRAIGHT(lead);
     for (int l = 0; l < n; l++) {
         const WTrackDef *d = legs[l].def;
         float a = legs[l].s0, b = legs[l].s1, acc = 0;
-        for (int i = 0; i < d->npath && d->path[i].op != TC_END && np < CH_PATH - 3; i++) {
-            float len = cmd_len(&d->path[i]), c0 = acc, c1 = acc + len; acc = c1;
-            float lo = fmaxf(a, c0), hi = fminf(b, c1);
+        const TCmd *lp = d->path; int ln = d->npath;
+        float pa = a, pb = b;
+        if (!(d->path && d->npath > 0)) {                      /* a legacy control polygon: its range becomes short arcs */
+            ln = trk_cp_to_path(d, a, b, c_leg, 240); lp = c_leg; pa = 0; pb = 1e9f;
+        }
+        if (l < 8) { c_leg_off[l] = off; c_leg_a[l] = a; c_leg_b[l] = b; }
+        for (int i = 0; i < ln && lp[i].op != TC_END && np < CH_PATH - 3; i++) {
+            float len = cmd_len(&lp[i]), c0 = acc, c1 = acc + len; acc = c1;
+            float lo = fmaxf(pa, c0), hi = fminf(pb, c1);
             if (hi <= lo + 0.01f) continue;
-            if (d->path[i].op == TC_STRAIGHT) c_path[np++] = (TCmd)T_STRAIGHT(hi - lo);
-            else c_path[np++] = (TCmd){ TC_ARC, d->path[i].a, d->path[i].b * (hi - lo) / len };
+            if (lp[i].op == TC_STRAIGHT) c_path[np++] = (TCmd)T_STRAIGHT(hi - lo);
+            else c_path[np++] = (TCmd){ TC_ARC, lp[i].a, lp[i].b * (hi - lo) / len };
         }
         int pbase = npr;
         for (int i = 0; i < (d->nprof ? d->nprof : 1) && npr < 24; i++) c_prof[npr++] = d->nprof ? d->prof[i] : (WProfile){ 2, 2, 3.6f, 0, MED_DOUBLE, EDGE_AUTO, EDGE_AUTO, 0, 0, 0, 0, 0 };
@@ -152,10 +162,19 @@ const WTrackDef *trk_compose(const WLeg *legs, int n, float lead, float run)
             if (d->ft[i].s0 >= a && d->ft[i].s1 <= b) { c_ft[nf].flag = d->ft[i].flag; c_ft[nf].s0 = off + d->ft[i].s0 - a; c_ft[nf].s1 = off + d->ft[i].s1 - a; nf++; }
         for (int i = 0; i < d->nps && nps < 24; i++)
             if (d->ps[i].s0 >= a && d->ps[i].s0 < b) { c_ps[nps].s0 = off + d->ps[i].s0 - a; c_ps[nps].prof = d->ps[i].prof + pbase; c_ps[nps].taper = d->ps[i].taper; nps++; }
-        if (l == 0 || nps == 0 || c_ps[nps - 1].s0 > off) { if (nps < 24) { c_ps[nps].s0 = off; c_ps[nps].prof = pbase; c_ps[nps].taper = 70.0f; nps++; } }
+        {                                                       /* the profile in force where the leg starts (a legacy leg: its default road) */
+            int have_at = 0, act = 0;
+            for (int i = 0; i < nps; i++) if (c_ps[i].s0 <= off + 0.5f && c_ps[i].s0 >= off - 0.5f) have_at = 1;
+            for (int i = 0; i < d->nps; i++) if (d->ps[i].s0 <= a + 1e-3f) act = d->ps[i].prof;
+            if (!have_at && nps < 24) { c_ps[nps].s0 = off; c_ps[nps].prof = pbase + act; c_ps[nps].taper = 70.0f; nps++; }
+        }
+        if (l > 0 && nsd < 24) { c_sd[nsd++] = (WSide){ off, off + (b - a), d->side_l, d->side_r }; }     /* the roadside of the leg, then its own sections */
+        for (int i = 0; i < d->nsd && nsd < 24; i++)
+            if (d->sd[i].s1 > a && d->sd[i].s0 < b) c_sd[nsd++] = (WSide){ off + fmaxf(d->sd[i].s0, a) - a, off + fminf(d->sd[i].s1, b) - a, d->sd[i].left, d->sd[i].right };
         for (int i = 0; i < d->nkit && nkt < 24; i++)
             if (d->kit[i].s1 > a && d->kit[i].s0 < b) { c_kit[nkt].s0 = off + fmaxf(d->kit[i].s0, a) - a; c_kit[nkt].s1 = off + fminf(d->kit[i].s1, b) - a; c_kit[nkt].kit = d->kit[i].kit; nkt++; }
         off += b - a;
+        if (getenv("BR_CHAINDBG")) { float tl = 0; for (int i = 0; i < np; i++) tl += cmd_len(&c_path[i]); pg_log("chain leg %d: range %.0f..%.0f, %d cmds, path so far %.0f m, off %.0f", l, a, b, np, tl, off); }
     }
     c_path[np++] = (TCmd)T_STRAIGHT(run);
     c_path[np++] = (TCmd)T_END;
@@ -164,10 +183,11 @@ const WTrackDef *trk_compose(const WLeg *legs, int n, float lead, float run)
     c_ps[0].s0 = 0;
     if (nk < 2) { c_kn[0] = (WKnot){ 0, 10, 0 }; c_kn[1] = (WKnot){ off + run, 10, 0 }; nk = 2; }
     c_rt[0] = (WRoute){ "chain", ROUTE_LINK, lead, off, 0 };
-    g_chain.id = "chain-test"; g_chain.region = legs[0].def->region; g_chain.theme = legs[0].def->theme; g_chain.traffic_class = legs[0].def->traffic_class;
+    if (n == 2 && legs[0].def->id && legs[1].def->id) snprintf(c_id, sizeof c_id, "link-%s-%s", legs[0].def->id, legs[1].def->id); else snprintf(c_id, sizeof c_id, "chain-test");
+    g_chain.id = c_id; g_chain.region = legs[0].def->region; g_chain.theme = legs[0].def->theme; g_chain.traffic_class = legs[0].def->traffic_class;
     g_chain.nkn = nk; g_chain.kn = c_kn; g_chain.nft = nf; g_chain.ft = c_ft; g_chain.side_l = legs[0].def->side_l; g_chain.side_r = legs[0].def->side_r;
     g_chain.path = c_path; g_chain.npath = np; g_chain.prof = c_prof; g_chain.nprof = npr; g_chain.ps = c_ps; g_chain.nps = nps;
-    g_chain.kit = c_kit; g_chain.nkit = nkt; g_chain.routes = c_rt; g_chain.nroutes = 1;
+    g_chain.kit = c_kit; g_chain.nsd = nsd; g_chain.sd = c_sd; g_chain.nkit = nkt; g_chain.routes = c_rt; g_chain.nroutes = 1;
     g_chain.lead_in = lead; g_chain.run_out = run;
     static WLeg keep[8];
     for (int i = 0; i < n && i < 8; i++) keep[i] = legs[i];
@@ -179,4 +199,12 @@ const WTrackDef *trk_chain_test(void)
 {
     static const WLeg legs[2] = { { &W_TEST_TRACK, 1000, 1678 }, { &W_TEST_TRACK, 2880, 3300 } };   /* an S: 155 degrees right, then 96 left: no self crossing */
     return trk_compose(legs, 2, 72.0f, 120.0f);
+}
+
+/* where the legs of the last composed route lie: route s where leg l starts and the source range it was cut from */
+int trk_chain_leg(int l, float *route_s0, float *src_a, float *src_b)
+{
+    if (l < 0 || l >= 8 || l >= g_chain.nlegs) return 0;
+    *route_s0 = c_leg_off[l]; *src_a = c_leg_a[l]; *src_b = c_leg_b[l];
+    return 1;
 }

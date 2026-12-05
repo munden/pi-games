@@ -27,6 +27,17 @@ static float lamp_h = 9.0f;
 
 const WLoc *w_loc_current(void) { return cur; }
 int w_kit_active(void) { return cur != NULL && PL != NULL; }
+/* a link route carries the kit of its first leg only: lk_* is that leg (route s lk_r0 .. lk_r0 + lk_b - lk_a, in the forward frame) */
+static int lk_on;
+static float lk_a, lk_b, lk_r0;
+int w_kit_active_at(float s)
+{
+    if (!w_kit_active()) return 0;
+    if (!lk_on) return 1;
+    float L = br_track_length(), r1 = lk_r0 + (lk_b - lk_a);
+    float lo = T_reverse ? L - r1 : lk_r0, hi = T_reverse ? L - lk_r0 : r1;
+    return s >= lo - 1.0f && s <= hi + 1.0f;
+}
 const char *w_kit_prop_name(int prop) { return prop > 0 && prop < KP_COUNT ? K_PROPS[prop].name : "none"; }
 
 static PG_V3 hdir(const BR_TrackPoint *t) { return pg_v3_norm(pg_v3(-t->tan.z, 0, t->tan.x)); }
@@ -51,6 +62,12 @@ static int cmp_pl(const void *a, const void *b)
 /* source spine s -> route s (strand 0).  Returns 0 when the point is not on the route. */
 static int map_s(float s_src, float *r)
 {
+    if (lk_on) {
+        float L = br_track_length(), v = lk_r0 + s_src - lk_a;
+        if (s_src < lk_a + 1.0f || s_src > lk_b - 1.0f || v < 1.0f || v > L - 1.0f) return 0;
+        *r = T_reverse ? L - v : v;
+        return 1;
+    }
     float v = trk_route_rel(s_src), rl = trk_route_len(), L = br_track_length();
     if (rl > 0.0f && (v < 1.0f || v > rl - 1.0f)) return 0;
     if (v < 1.0f || v > L - 1.0f) return 0;
@@ -122,10 +139,10 @@ static void gen_rules(const WLoc *l)
                 float o = r->setback + (w_hf(hs + 3u) * 2.0f - 1.0f) * r->jit_o;
                 if (o < 0 && r->side != RS_MEDIAN) o = 0;
                 int skip = 0;
-                if (side > 0 && r->side != RS_MEDIAN && !(r->flags & (RF_ROAD | RF_ANYSIDE)))     /* the fork's road lies on the right: keep clear of it (the gore's own props are ANYSIDE) */
+                if (!lk_on && side > 0 && r->side != RS_MEDIAN && !(r->flags & (RF_ROAD | RF_ANYSIDE)))     /* the fork's road lies on the right: keep clear of it (the gore's own props are ANYSIDE) */
                     for (int b = 0; b < T->nbr; b++)
                         if (ss > T->br[b].s_from - 24.0f && ss < T->br[b].s_to + 24.0f && o < 46.0f) skip = 1;
-                for (int j = 0; j < T->njn; j++)                              /* keep clear of cross streets */
+                for (int j = 0; j < T->njn && !lk_on; j++)                    /* keep clear of cross streets */
                     if (fabsf(ss - T->jn[j].s) < 26.0f && o < 36.0f && !(r->flags & RF_ROAD)) skip = 1;
                 if (skip) continue;
                 float rr;
@@ -276,14 +293,27 @@ void w_kit_backdrop(void)
 /* ---------------------------------------------------------------- load / free */
 void w_kit_free(void)
 {
-    free(PL); PL = NULL; NPL = 0; cur = NULL;
+    free(PL); PL = NULL; NPL = 0; cur = NULL; lk_on = 0;
     for (int c = 0; c < SC_N; c++) if (lm_mesh[c]) { pg_mesh_free(lm_mesh[c]); lm_mesh[c] = NULL; }
 }
 
+static void kit_load(const WLoc *l);
 void w_kit_load(const WLoc *l)
 {
     w_kit_free();
     if (!l || !l->built || TD != &l->track) return;
+    kit_load(l);
+}
+void w_kit_load_leg(const WLoc *l, float src_a, float src_b, float route_s0)
+{
+    w_kit_free();
+    if (!l || !l->built) return;
+    lk_on = 1; lk_a = src_a; lk_b = src_b; lk_r0 = route_s0;
+    pg_log("kit leg: source %.0f..%.0f at route s %.0f", (double)src_a, (double)src_b, (double)route_s0);
+    kit_load(l);
+}
+static void kit_load(const WLoc *l)
+{
     PL = malloc(sizeof(KPl) * PL_MAX);
     if (!PL) pg_fatal("out of memory (kit placements)");
     NPL = 0;
@@ -294,7 +324,7 @@ void w_kit_load(const WLoc *l)
     gen_auto(l);
     qsort(PL, (size_t)NPL, sizeof *PL, cmp_pl);
     build_landmarks(l);
-    kit_audit();
+    if (!lk_on) kit_audit();
     int counts[KP_COUNT];
     memset(counts, 0, sizeof counts);
     for (int i = 0; i < NPL; i++) counts[PL[i].prop]++;
@@ -400,7 +430,7 @@ void w_kit_segment(BR_MB *mbs[SC_N], int seg, int lod)
 /* the engine's lamp table decides where the lamps of the spine stand; this gives them the location's style */
 int w_kit_lamp(BR_MB *mbs[SC_N], float s, int side, int deck, int lod)
 {
-    if (!PL || !cur || lamp_style < 0 || deck) return 0;
+    if (!PL || !cur || lamp_style < 0 || deck || !w_kit_active_at(s)) return 0;
     BR_TrackPoint t; br_track_at(s, &t);
     PG_V3 H = hdir(&t);
     float lat = (float)side * ((side < 0 ? t.wall_l : t.wall_r) + 0.9f);

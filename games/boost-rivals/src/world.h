@@ -126,9 +126,16 @@ typedef struct {
     PG_Color tun_wall;                                       /* tunnel wall tint (0,0,0 = none)                                   */
     float shimmer;                                           /* 0..1 sun glitter on the water beside the road (world_atmo.c)      */
     PG_Color haze;                                           /* colour of far layers, 0 = fog colour                              */
+    int   grade;                                             /* WG_*: a time-of-day preset that fills every field left at zero       */
 } WTheme;
+enum { WG_NONE, WG_DAY, WG_DUSK, WG_NIGHT, WG_DAWN };
 enum { WW_CLEAR, WW_RAIN, WW_SNOW, WW_DUST, WW_FOG };
 const WTheme *w_theme(void);
+const WTheme *w_theme_now(void);                             /* the theme at the player (a blend on a link route); render-time uses */
+void  w_theme_grade(WTheme *out, int grade);                     /* the complete preset of a time of day (day, dusk, night, dawn) */
+void  w_theme_of_index(WTheme *out, int index);              /* a legacy theme as a WTheme */
+void  w_theme_link(const WTheme *b, float s_join, float half, int reversed);   /* link route: blend from the first leg's theme to b around s_join */
+int   w_theme_follow(float s);                               /* per frame; 1 = the blend moved (recolour the sky) */
 void  w_theme_set(int index);
 void  w_theme_use(const WTheme *t);                         /* a location brings its own theme */
 void  w_world_prepare(void);                                 /* after the track data exist: lamp table                         */

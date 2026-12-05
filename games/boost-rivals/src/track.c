@@ -48,6 +48,7 @@ int w_track_ground_mat(int type, float y_avg, int base)
 }
 
 /* points from the barrier outward; strip i (between points i and i+1) is painted with out[i].mat */
+static float g_gs;                                           /* route s of the ground cell being built (kit mode can differ along a link route) */
 static int ground_profile(int side, float ye, GPt out[5])
 {
     int region = T->region;
@@ -77,7 +78,7 @@ static int ground_profile(int side, float ye, GPt out[5])
         return 3;
     case BR_SIDE_CITY:
         out[0] = GT(0.0f, ye - 0.15f, W2_PAVE, 255, 255, 255);
-        if (w_kit_active()) {                                           /* a kit location builds its own blocks: the ground is yards and tarmac, not a far-off city carpet */
+        if (w_kit_active_at(g_gs)) {                                    /* a kit location builds its own blocks: the ground is yards and tarmac, not a far-off city carpet */
             out[1] = GT(5.0f, ye - 0.15f, W2_PAVE, 175, 168, 170);
             out[2] = GT(60.0f, ye - 0.15f, W2_PAVE, 120, 116, 124);
             return 3;
@@ -248,6 +249,7 @@ static float other_road_gap(const BR_TrackPoint *A, int side, float s_a)
 
 static void ground_cell(BR_MB **mb, float s_a, float cell, int lod)
 {
+    g_gs = s_a + 0.5f * cell;
     BR_TrackPoint A, B;
     float s_b = s_a + cell;
     br_track_at(s_a, &A); br_track_at(s_b, &B);
@@ -262,7 +264,7 @@ static void ground_cell(BR_MB **mb, float s_a, float cell, int lod)
         int open = side < 0 ? BR_XF_OPEN_L : BR_XF_OPEN_R;
         int gore = 0;
         if ((A.xflags | B.xflags) & open) {                    /* fork gore / junction opening: no ground on that side here ... */
-            gore = w_kit_active() && ((A.flags & B.flags) & BR_TF_FORK) && !((A.xflags | B.xflags) & BR_XF_JUNC);
+            gore = w_kit_active_at(s_a) && ((A.flags & B.flags) & BR_TF_FORK) && !((A.xflags | B.xflags) & BR_XF_JUNC);
             if (!gore) continue;                               /* ... except in a kit location's fork: the gore is filled from the road edge so no void shows between the roads */
         }
         float wA = side < 0 ? A.wall_l : A.wall_r, wB = side < 0 ? B.wall_l : B.wall_r;
@@ -271,7 +273,7 @@ static void ground_cell(BR_MB **mb, float s_a, float cell, int lod)
         float yeA = rowp(&A, side * wA).y, yeB = rowp(&B, side * wB).y;
         int na = ground_profile(type, yeA, ga), nb = ground_profile(typeB, yeB, gb);
         int n = na < nb ? na : nb;
-        if (w_kit_active() && !tun) {                           /* a kit location's fork: stop the ground at the other road's edge */
+        if (w_kit_active_at(s_a) && !tun) {                     /* a kit location's fork: stop the ground at the other road's edge */
             float capA = other_road_gap(&A, side, s_a) - (wA + 0.35f) - 0.8f, capB = other_road_gap(&B, side, s_b) - (wB + 0.35f) - 0.8f;
             if (capA < 1e8f || capB < 1e8f) {
                 if (capA < 0.4f && capB < 0.4f) continue;
@@ -677,7 +679,20 @@ int br_track_load_route(int index, int route, int reverse)
     if (loc) w_theme_use(&loc->theme); else w_theme_set(def->theme);
     w_world_prepare();
     lt_request(loc);                                         /* the location's textures are painted by the first frame (world_ltex.c) */
-    w_kit_load(loc && def == &loc->track ? loc : NULL);
+    if (loc && def == &loc->track) w_kit_load(loc);
+    else {
+        float r0 = 0, la = 0, lb = 0;
+        if (loc && def->nlegs > 0 && trk_chain_leg(0, &r0, &la, &lb)) w_kit_load_leg(loc, la, lb, r0);     /* a link route: the first leg's kit ... */
+        else w_kit_load(NULL);
+        if (def->nlegs > 1 && trk_chain_leg(1, &r0, &la, &lb)) {                                          /* ... and its theme blends into the second leg's */
+            const WTrackDef *d1 = def->legs[1].def;
+            const WLoc *l1 = NULL;
+            for (int i = 0; i < BR_LOC_COUNT && !l1; i++) { const WLoc *q = w_loc(i); if (q && q->built && d1 == &q->track) l1 = q; }
+            WTheme tb;
+            if (l1) tb = l1->theme; else w_theme_of_index(&tb, d1->theme);
+            w_theme_link(&tb, r0, 170.0f, reverse);
+        }
+    }
     SM = calloc((size_t)NSEGS, sizeof *SM);
     if (!SM) pg_fatal("out of memory (track meshes)");
     g_mb = br_mb_new();
@@ -733,7 +748,7 @@ void br_track_render(SDL_Renderer *r, int phase)
         }
         sm->used = frame_no;
         float d = vis.dist[i];
-        int lod = d < 70.0f ? 0 : d < 200.0f ? 1 : 2;
+        int lod = d < 42.0f ? 0 : d < 110.0f ? 1 : 2;
         int rl = d < RLOD_D[0] ? 0 : d < RLOD_D[1] ? 1 : d < RLOD_D[2] ? 2 : 3;
         BR_TrackPoint M; br_track_at(br_track_seg_mid(sg), &M);
         PG_V3 to_eye = pg_v3_sub(v->eye, M.pos);

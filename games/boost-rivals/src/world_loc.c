@@ -37,10 +37,17 @@ const WTrackDef *w_link_def(int k)
 {
     if (k < 0 || k >= BR_LINK_COUNT) return NULL;
     const WLoc *a = W_LOCS[W_LINKS[k][0]], *b = W_LOCS[W_LINKS[k][1]];
-    if (!a->built || !b->built || a->link_out.s1 <= a->link_out.s0 || b->link_in.s1 <= b->link_in.s0) return NULL;
+    if (!a->built || a->link_out.s1 <= a->link_out.s0) return NULL;
     static WLeg legs[2];
     legs[0] = (WLeg){ &a->track, a->link_out.s0, a->link_out.s1 };
-    legs[1] = (WLeg){ &b->track, b->link_in.s0, b->link_in.s1 };
+    if (b->built) {
+        if (b->link_in.s1 <= b->link_in.s0) return NULL;
+        legs[1] = (WLeg){ &b->track, b->link_in.s0, b->link_in.s1 };
+    } else if (b->region == BR_REGION_COAST) {
+        legs[1] = (WLeg){ &W_TRACKS[0], 3900.0f, 5400.0f };        /* the neighbour is not built: a stretch of the legacy coast track stands in */
+    } else {
+        return NULL;
+    }
     return trk_compose(legs, 2, 72.0f, 120.0f);
 }
 

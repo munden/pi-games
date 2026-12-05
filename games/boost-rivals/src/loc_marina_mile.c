@@ -119,7 +119,7 @@ static const WRule rules[] = {
     RULE(0, 8466, KP_LAMP_COBRA, RS_BOTH, 40, 0.9f, 0, 0, 0, 9.0f, 9.0f, 0, 0),
 
     /* ---- Sol Promenade 0..720: quay left, hotels and shop rows right, tram median */
-    RULE(8, 188, KP_TOWER, RS_RIGHT, 40, 9.0f, 3, 1.0f, 0.15f, 9, 14, -1, 0),
+    RULE(8, 188, KP_TOWER, RS_RIGHT, 54, 9.0f, 3, 1.0f, 0.15f, 9, 14, -1, 0),
     RULE(192, 231, KP_HOTEL, RS_RIGHT, 52, 17.0f, 0, 0, 0, 7, 7, 1, 0),
     RULE(234, 563, KP_SHOPROW, RS_RIGHT, 29, 3.5f, 0, 0.4f, 0.08f, 3, 5, -1, 0),
     RULE(8, 563, KP_PALM, RS_LEFT, 17, -3.2f, 2, 0.6f, 0.12f, 1.0f, 1.3f, -1, 0),
@@ -213,31 +213,31 @@ static const WRule rules[] = {
     RULE(6806, 7047, KP_ROCKFACE, RS_LEFT, 36, 2.0f, 5, 0.5f, 0.3f, 1.0f, 1.4f, 0, 0),
 
     /* ---- Dockside 3380..4290 and 4640..4990: containers, warehouses, cranes, harbour on the left */
-    RULE(3255, 3560, KP_WAREHOUSE, RS_RIGHT, 62, 6.0f, 3, 1.0f, 0.0f, 7, 9, -1, 0),
-    RULE(3560, 3880, KP_REEFERS, RS_RIGHT, 32, 3.0f, 1, 0.4f, 0.0f, 3, 5, -1, 0),
-    RULE(3880, 4200, KP_WAREHOUSE, RS_RIGHT, 62, 6.0f, 3, 1.0f, 0.0f, 7, 9, -1, 0),
-    RULE(4200, 4492, KP_REEFERS, RS_RIGHT, 32, 3.0f, 1, 0.4f, 0.0f, 3, 5, -1, 0),
-    RULE(3255, 4492, KP_CONTAINERS, RS_RIGHT, 22, 24.0f, 3, 3.0f, 0.1f, 0, 0, 0, 0),
-    RULE(3255, 4492, KP_PIPERACK, RS_RIGHT, 60, 16.0f, 4, 0.5f, 0.2f, 30, 30, 0, 0),
-    RULE(3255, 4492, KP_LIGHTTOWER, RS_RIGHT, 70, 8.0f, 6, 0.5f, 0.0f, 20, 26, 0, 0),
+    RULE(3255, 3560, KP_WAREHOUSE, RS_RIGHT, 104, 6.0f, 3, 1.0f, 0.0f, 7, 9, -1, 0),
+    RULE(3560, 3880, KP_REEFERS, RS_RIGHT, 56, 3.0f, 1, 0.4f, 0.0f, 3, 5, -1, 0),
+    RULE(3880, 4200, KP_WAREHOUSE, RS_RIGHT, 104, 6.0f, 3, 1.0f, 0.0f, 7, 9, -1, 0),
+    RULE(4200, 4492, KP_REEFERS, RS_RIGHT, 56, 3.0f, 1, 0.4f, 0.0f, 3, 5, -1, 0),
+    RULE(3255, 4492, KP_CONTAINERS, RS_RIGHT, 36, 24.0f, 3, 3.0f, 0.1f, 0, 0, 0, 0),
+    RULE(3255, 4492, KP_PIPERACK, RS_RIGHT, 90, 16.0f, 4, 0.5f, 0.2f, 30, 30, 0, 0),
+    RULE(3255, 4492, KP_LIGHTTOWER, RS_RIGHT, 110, 8.0f, 6, 0.5f, 0.0f, 20, 26, 0, 0),
     RULE(3255, 4492, KP_LIGHTTOWER, RS_LEFT, 90, 1.5f, 6, 0.3f, 0.0f, 16, 18, 0, 0),
     RULE(3255, 4492, KP_RAILTRACK, RS_RIGHT, 15, 6.0f, 0, 0, 0.0f, 15, 15, 0, 0),
-    RULE(3255, 4492, KP_BOLLARDS, RS_LEFT, 12, -0.4f, 1, 0, 0.1f, 0, 0, 0, 0),
-    RULE(3255, 4492, KP_CRANE, RS_LEFT, 150, 6.0f, 8, 2.0f, 0.0f, 26, 32, 0, RF_WATER | RF_ANYSIDE),
-    RULE(3255, 4492, KP_BOAT, RS_LEFT, 40, 28.0f, 5, 6.0f, 0.4f, 1.6f, 2.4f, -1, RF_WATER),
+    RULE(3255, 4492, KP_BOLLARDS, RS_LEFT, 18, -0.4f, 1, 0, 0.1f, 0, 0, 0, 0),
+    RULE(3255, 4492, KP_CRANE, RS_LEFT, 220, 6.0f, 8, 2.0f, 0.0f, 26, 32, 0, RF_WATER | RF_ANYSIDE),
+    RULE(3255, 4492, KP_BOAT, RS_LEFT, 56, 28.0f, 5, 6.0f, 0.4f, 1.6f, 2.4f, -1, RF_WATER),
     RULE(3300, 4420, KP_SHIP, RS_LEFT, 380, 10.0f, 30, 0, 0.0f, 85, 110, 0, RF_WATER),
-    RULE(3255, 4492, KP_FENCE, RS_RIGHT, 8, 1.2f, 0, 0, 0.0f, 8, 8, 0, 0),
-    RULE(4842, 5449, KP_WAREHOUSE, RS_RIGHT, 62, 6.0f, 4, 1.5f, 0.1f, 7, 9, -1, 0),
-    RULE(4842, 5449, KP_CONTAINERS, RS_RIGHT, 22, 14.0f, 3, 3.0f, 0.1f, 0, 0, 0, 0),
+    RULE(3255, 4492, KP_FENCE, RS_RIGHT, 16, 1.2f, 0, 0, 0.0f, 16, 16, 0, 0),
+    RULE(4842, 5449, KP_WAREHOUSE, RS_RIGHT, 92, 6.0f, 4, 1.5f, 0.1f, 7, 9, -1, 0),
+    RULE(4842, 5449, KP_CONTAINERS, RS_RIGHT, 34, 14.0f, 3, 3.0f, 0.1f, 0, 0, 0, 0),
     RULE(4842, 5449, KP_LIGHTTOWER, RS_RIGHT, 80, 8.0f, 6, 0.5f, 0.0f, 20, 26, 0, 0),
     RULE(4842, 5449, KP_BOAT, RS_LEFT, 34, 16.0f, 5, 5.0f, 0.3f, 1.6f, 2.4f, -1, RF_WATER),
     RULE(4842, 5449, KP_SHIP, RS_LEFT, 420, 60.0f, 30, 0, 0.0f, 90, 110, 0, RF_WATER),
 
     /* ---- Dockside Viaduct 4330..4580: yards below, silos beyond (ANYSIDE: no ground under a viaduct) */
-    RULE(4502, 4822, KP_REEFERS, RS_BOTH, 34, 3.0f, 2, 0.5f, 0.1f, 3, 5, -1, RF_ANYSIDE),
-    RULE(4502, 4822, KP_CONTAINERS, RS_BOTH, 22, 14.0f, 3, 2.0f, 0.2f, 0, 0, 0, RF_ANYSIDE),
-    RULE(4502, 4822, KP_LIGHTTOWER, RS_BOTH, 90, 9.0f, 6, 0.5f, 0.0f, 22, 26, 0, RF_ANYSIDE),
-    RULE(4502, 4822, KP_SILO, RS_RIGHT, 120, 30.0f, 10, 3.0f, 0.0f, 0, 0, 0, RF_ANYSIDE),
+    RULE(4502, 4822, KP_REEFERS, RS_BOTH, 64, 3.0f, 2, 0.5f, 0.1f, 3, 5, -1, RF_ANYSIDE),
+    RULE(4502, 4822, KP_CONTAINERS, RS_BOTH, 46, 14.0f, 3, 2.0f, 0.2f, 0, 0, 0, RF_ANYSIDE),
+    RULE(4502, 4822, KP_LIGHTTOWER, RS_BOTH, 120, 9.0f, 6, 0.5f, 0.0f, 22, 26, 0, RF_ANYSIDE),
+    RULE(4502, 4822, KP_SILO, RS_RIGHT, 170, 30.0f, 10, 3.0f, 0.0f, 0, 0, 0, RF_ANYSIDE),
 
     /* ---- Cliff Road 4990..5920: sea on the right, hillside villas on the left, cypresses, rocks */
     RULE(5454, 6460, KP_VILLA, RS_LEFT, 44, 9.0f, 8, 3.0f, 0.2f, 0, 0, -1, 0),
@@ -248,12 +248,12 @@ static const WRule rules[] = {
     RULE(5454, 5905, KP_ROCKFACE, RS_LEFT, 40, 1.8f, 5, 0.5f, 0.3f, 1.0f, 1.4f, 0, 0),
 
     /* ---- Back Streets 6494..7548 (and a promenade run-in): terraces, cypresses, parked cars, a kiosk */
-    RULE(7047, 8466, KP_TERRACE, RS_BOTH, 25, 4.2f, 0, 0.5f, 0.1f, 2, 4, -1, 0),
-    RULE(7047, 8466, KP_CYPRESS, RS_BOTH, 18, 1.8f, 2, 0.5f, 0.35f, 0.9f, 1.3f, -1, 0),
-    RULE(7047, 8466, KP_HEDGE, RS_ALT, 10, 2.6f, 1, 0.2f, 0.5f, 8, 10, 0, 0),
-    RULE(8200, 8466, KP_TOWER, RS_RIGHT, 40, 10.0f, 3, 1.0f, 0.1f, 8, 12, -1, 0),
+    RULE(7047, 8466, KP_TERRACE, RS_BOTH, 30, 4.2f, 0, 0.5f, 0.1f, 2, 4, -1, 0),
+    RULE(7047, 8466, KP_CYPRESS, RS_BOTH, 26, 1.8f, 2, 0.5f, 0.35f, 0.9f, 1.3f, -1, 0),
+    RULE(7047, 8466, KP_HEDGE, RS_ALT, 16, 2.6f, 1, 0.2f, 0.5f, 14, 16, 0, 0),
+    RULE(8200, 8466, KP_TOWER, RS_RIGHT, 56, 10.0f, 3, 1.0f, 0.1f, 8, 12, -1, 0),
     RULE(8304, 8466, KP_PALM, RS_LEFT, 17, -3.2f, 2, 0.6f, 0.12f, 1.0f, 1.3f, -1, 0),
-    RULE(8324, 8466, KP_SHOPROW, RS_RIGHT, 29, 3.5f, 0, 0.4f, 0.08f, 3, 5, -1, 0),
+    RULE(8324, 8466, KP_SHOPROW, RS_RIGHT, 36, 3.5f, 0, 0.4f, 0.08f, 3, 5, -1, 0),
 };
 
 static const WLandmark landmarks[] = {

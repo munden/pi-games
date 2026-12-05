@@ -81,9 +81,9 @@ void kx_reefers(KCtx *c)
 {
     int levels = c->p0 > 2.0f ? (int)c->p0 : 4, slots = 5;
     float cl = 6.0f, ch = 2.6f, cw = 2.5f;
-    for (int row = 0; row < 2; row++) {
+    for (int row = 0; row < (c->lod == 2 ? 1 : 2); row++) {
         float x0 = (float)row * (cw + 0.3f) + 2.5f;
-        for (int lv = 0; lv < levels; lv++)
+        for (int lv = 0; lv < (c->lod == 0 ? levels : 0); lv++)
             for (int sl = 0; sl < slots; sl++) {
                 int role = KR_CONT0 + (int)(kr(c, 3 + lv * 5 + sl + row * 31) * 2.999f);
                 float z0 = (float)sl * cl - cl * 2.5f;

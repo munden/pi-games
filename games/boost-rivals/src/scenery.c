@@ -63,6 +63,17 @@ static PG_Mesh *build_sky(void)
     return m;
 }
 
+/* a link route blends the sky: the dome's vertex colours follow the theme at the player (same ring heights as build_sky) */
+static void recolor_sky(const WTheme *th)
+{
+    if (!m_sky) return;
+    PG_Color ring_c[6] = { th->sky_hor, th->sky_hor, mixc(th->sky_hor, th->sky_mid, 0.5f), th->sky_mid, mixc(th->sky_mid, th->sky_zen, 0.6f), th->sky_zen };
+    static const float ry[6] = { -500, 0, 160, 520, 1400, 1900 };
+    for (int i = 0; i < m_sky->nv; i++)
+        for (int k = 0; k < 6; k++)
+            if (fabsf(m_sky->v[i].y - ry[k]) < 0.5f) { m_sky->v[i].c = ring_c[k]; break; }
+}
+
 static PG_Mesh *build_stars(void)
 {
     BR_MB *mb = br_mb_new();
@@ -451,7 +462,7 @@ static void emit_window(BR_MB *mb, BR_MB *mbg, BR_MB *mbp, float s_lo, float s_h
             if (p.flags & BR_TF_UNDERPASS) continue;
             if (fabsf(p.curv) > 1.0f / 300.0f && ((int)(s / 12.0f) & 1) == 0) emit_chevron(mb, s, p.curv > 0 ? -1 : 1);
         }
-    if (w_kit_active()) return;                                /* a location's kit places every roadside prop itself (world_kit.c) */
+    if (w_kit_active_at(0.5f * (s_lo + s_hi))) return;         /* a location's kit places every roadside prop itself (world_kit.c) */
     if (region == BR_REGION_CITY) return;                      /* the city is made of walls and facades, see world_walls.c */
     for (int side = -1; side <= 1; side += 2) {
         int type = side < 0 ? t.side_l : t.side_r;
@@ -764,12 +775,13 @@ void br_scenery_render(SDL_Renderer *r, int phase)
     if (phase != BR_PH_BACKDROP) return;
     w_dev_frame();
     lt_service();                                             /* paint a pending location texture set (first frame / after a load) */
-    const WTheme *th = w_theme();
+    if (w_theme_follow(br_player()->s)) recolor_sky(w_theme_now());
+    const WTheme *th = w_theme_now();
     const BR_View *v = br_view();
     float tun = br_track_tunnel(br_player()->s);
     pg3d_light(th->key_dir, mixc(th->key, th->tun_key, tun), mixc(th->amb_up, th->tun_up, tun), mixc(th->amb_dn, th->tun_dn, tun));
     float fk = w_atmo_fog_k(br_player()->s);                  /* dust / fog banks pull the fog in */
-    pg3d_fog(mixc(th->fog, th->tun_fog, tun), (th->fog0 - 70.0f * tun) * (1.0f - 0.6f * fk), (th->fog1 - 280.0f * tun) * (1.0f - 0.55f * fk));
+    pg3d_fog(mixc(mixc(th->fog, (th->weather == WW_DUST ? pg_rgb(204, 172, 124) : pg_rgb(214, 214, 222)), 0.7f * fk), th->tun_fog, tun), (th->fog0 - 70.0f * tun) * (1.0f - 0.85f * fk), (th->fog1 - 280.0f * tun) * (1.0f - 0.78f * fk));
 
     PG_M4 mc = pg_m4_translate(v->eye.x, v->eye.y, v->eye.z);
     unsigned fl = PG3D_BG | PG3D_UNLIT | PG3D_NOFOG | PG3D_TWOSIDED;
