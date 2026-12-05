@@ -398,6 +398,144 @@ void     br_auto_controls(BR_Car *c, BR_Controls *out);   /* what the autopilot 
  * Phase 2: this block belongs to T3. Append new shared declarations HERE and nowhere else in this file.
  * Everything above the phase-2 blocks is frozen. */
 
+/* ---- car classes and vehicle sizes (car.c holds the one tuning table for each) */
+enum { BR_CLASS_COMPACT = 0, BR_CLASS_SPORT, BR_CLASS_SUPER, BR_CLASS_COUNT };
+void        br_car_set_class(BR_Car *c, int car_class);     /* handling, box size and mass of a class (the player's car, rivals) */
+int         br_car_class(const BR_Car *c);
+const char *br_class_name(int car_class);
+enum { BR_VEH_SMALL, BR_VEH_ESTATE, BR_VEH_VAN, BR_VEH_PICKUP, BR_VEH_BUS, BR_VEH_TRUCK, BR_VEH_LONG, BR_VEH_COUNT };   /* traffic size classes */
+typedef struct {
+    const char *name;
+    float half_len, half_wid, height;      /* collision box half extents and body height, m   */
+    float mass;                            /* relative to the player's car (1.0)              */
+    float v_min, v_max;                    /* cruising speed range, m/s                       */
+    float weight;                          /* share of the traffic mix                         */
+} BR_VehicleInfo;
+const BR_VehicleInfo *br_vehicle_info(int vclass);
+int         br_traffic_vehicle(const BR_Car *c);            /* size class (BR_VEH_*) of a traffic car; cars.c picks the model from it */
+
+/* ---- event kinds added by T3 (values are above anything in the frozen enum; other blocks must not reuse 300..329) */
+enum {
+    EV_RISK_STAGE = 300,   /* an ongoing risk changed grade.  a = car, b = BR_RISK_*, value = stars now (0 = it ended).  Drives the
+                              two-line "ongoing risk" labels above the bar                                                          */
+    EV_RISK_AWARD,         /* a pop-up award.  a = car, b = BR_RISK_B(type, stars) (see macros), value = points of this award       */
+    EV_HORN,               /* a traffic car warns a car that is about to brush it.  a = traffic car, b = the car, value = gap m       */
+    EV_FLASH,              /* an oncoming car flashes its lights.  a = traffic car, b = the car, value = gap m                         */
+    EV_OVERTAKE,           /* a racer passed another on the road.  a = the one that gained, b = the one passed, value = new place     */
+    EV_GAP,                /* at the lap line.  a = car crossing (player), b = the other car, value = seconds, + = other is ahead,
+                              - = other is behind.  Two events per crossing (one for the car ahead, one for the car behind)           */
+    EV_CAR_RUB,            /* every 3rd tick of car-to-car contact.  a, b = cars, value = relative sliding speed m/s                    */
+    EV_ELIMINATED          /* elimination race: a = the car removed                                                                     */
+};
+/* risk types (b of EV_RISK_STAGE; low byte of b in EV_RISK_AWARD, the grade in bits 8..9) */
+enum { BR_RISK_DRIFT, BR_RISK_ONCOMING, BR_RISK_NEAR_MISS, BR_RISK_AIR, BR_RISK_TAILGATE, BR_RISK_RAM, BR_RISK_RUB, BR_RISK_OVERTAKE, BR_RISK_COUNT };
+#define BR_RISK_B(type, stars)   ((type) | ((stars) << 8))
+#define BR_RISK_B_TYPE(b)        ((b) & 0xff)
+#define BR_RISK_B_STARS(b)       (((b) >> 8) & 3)
+const char *br_risk_name(int risk);                       /* "DRIFT", "ONCOMING", "NEAR MISS", ... plain words of our own              */
+int   br_risk_stars(int car, int risk);                    /* grade now lit (0 = not active) for the ongoing-risk labels                */
+float br_risk_metric(int car, int risk);                   /* running measure: metres (drift, oncoming), seconds (tailgate, rub), count */
+/* extra reward reasons for br_boost_add (beyond the frozen BR_RW_*) */
+enum { BR_RW_RAM = BR_RW_COUNT, BR_RW_RUB, BR_RW_OVERTAKE, BR_RW_ALL };
+
+/* ---- the boost bar (units: 1.0 = one unit of length; the bar is 1..4 units long) */
+#define BR_BAR_MAX_UNITS   4.0f
+#define BR_BURN_SECONDS    7.0f                            /* one unit burns in this long (reference: 6 to 8 s)                         */
+void  br_boost_wreck_reward(BR_Car *c);                    /* car wrecked a rival: bar full and one unit longer (max 4).  T3's wreck bookkeeping already calls it  */
+void  br_boost_crash_penalty(BR_Car *c);                   /* car crashed: one unit shorter (min 1), content halved.  The old content is remembered for the cancel */
+void  br_boost_penalty_cancel(BR_Car *c);                  /* the wreck was steered into a rival: undo the last crash penalty            */
+void  br_boost_unlimited(BR_Car *c, int on);               /* hot-lap loan: the bar stays full and 4 units long                           */
+
+/* ---- last contact (for wreck decisions, camera, audio) */
+enum { BR_AGAINST_WALL, BR_AGAINST_TRAFFIC, BR_AGAINST_RIVAL, BR_AGAINST_WRECK };      /* what the car hit (a rival or the player counts as RIVAL; a wrecked car as WRECK) */
+enum { BR_HIT_FRONT, BR_HIT_REAR, BR_HIT_LEFT, BR_HIT_RIGHT };                         /* where on the car, in its own frame */
+typedef struct {
+    int   valid;
+    int   car;         /* the car this record is about                                                            */
+    int   other;       /* the other car, -1 = wall                                                                 */
+    int   against;     /* BR_AGAINST_*                                                                             */
+    int   where;       /* BR_HIT_* on `car`                                                                        */
+    int   oncoming;    /* 1 when the other car was driving against `car` (head-on traffic)                         */
+    float rel_speed;   /* closing speed along the contact normal, m/s (>= 0)                                       */
+    float rel_total;   /* total relative speed, m/s                                                                */
+    float angle;       /* angle between `car`'s travel and the surface, rad: 0 = grazing, pi/2 = square on          */
+    int   wreck;       /* 1 = judged a wreck candidate (EV_WRECK was raised)                                       */
+    int   culprit;     /* car credited when it is a wreck (-1 none)                                                */
+    int   reason;      /* BR_WRECK_* when wreck                                                                    */
+    PG_V3 point;       /* world position of the contact                                                            */
+    float age;         /* seconds since                                                                            */
+} BR_Contact;
+int  br_contact_last(int car, BR_Contact *out);            /* last contact of a car (any kind), 0 if none yet. Age grows each tick     */
+
+/* ---- wreck bookkeeping.  EV_WRECK (a = victim, b = culprit or -1, value = BR_WRECK_*) is raised once per wreck, by the
+ * contact code (cars, traffic, walls) or by br_drive_wreck().  At that moment T3 already did: crash penalty to the victim's bar,
+ * wreck reward to the culprit (bar full + one unit), counters, escalating value, EV_TAKEDOWN (a = culprit, b = victim,
+ * value = points).  T4 only has to show it, set BR_CF_WRECKED, and call br_drive_respawn() when the wreck is over.  If nobody
+ * sets BR_CF_WRECKED within a tick T3 stands in (rivals sit still for 2.4 s then respawn; the player just loses speed). */
+enum { BR_WT_PLAIN, BR_WT_WALL, BR_WT_TRAFFIC, BR_WT_PRESSURE, BR_WT_STREAK, BR_WT_REVENGE, BR_WT_DOUBLE, BR_WT_STEERED, BR_WT_SELF };
+typedef struct {
+    int victim, culprit, reason, type;
+    int number;         /* the culprit's wreck count after this one */
+    int streak;         /* wrecks in a row (each within 12 s of the last) */
+    int value;          /* points awarded to the culprit (0 when there is none) */
+    float rel_speed;
+} BR_WreckInfo;
+int  br_wreck_last(BR_WreckInfo *out);                     /* the latest wreck registered, 0 before the first                        */
+void br_drive_wreck(int victim, int culprit, int reason, float rel_speed);   /* register a wreck (idempotent per victim until respawn)  */
+void br_drive_wreck_steered(int wreck_car, int rival);     /* T4: a wreck (the player's) touched a rival: wrecks the rival for it and cancels its crash penalty */
+void br_drive_respawn(BR_Car *c, float speed);             /* put a wrecked car back on the road near where it is, rolling at `speed` m/s, with 2 s of ghost */
+int  br_drive_is_down(int car);                            /* 1 while the car is wrecked (flag or T3 stand-in)                        */
+int  br_wreck_value(int n);                                /* escalating value of the n-th wreck (1-based): 150, 250, 350 ... max 1500 */
+
+/* ---- statistics for the results screen */
+typedef struct {
+    float best_lap;                    /* s, 0 = none                                  */
+    float longest_drift, longest_oncoming;   /* metres                                  */
+    float drift_total, oncoming_total; /* metres                                        */
+    float air_total, tailgate_total, rub_total;   /* seconds                            */
+    int   near_misses, airs, rams, rubs, overtakes, crashes;
+    int   wrecks;                      /* rivals this car wrecked                         */
+    int   wrecks_by[4];                /* by BR_WRECK_* of the victim's wreck              */
+    int   wrecks_steered, wrecks_pressure, wrecks_revenge, best_streak;
+    int   pts_wreck, pts_aggressive, pts_crash, pts_skill;    /* the four lines of the points breakdown */
+    float boost_burned;                /* seconds of boost                                */
+    float boost_earned[BR_RW_ALL];     /* units earned per reason                         */
+} BR_Stats;
+const BR_Stats *br_stats(int car);
+int   br_stats_points(int car);        /* total of the four lines                        */
+
+/* ---- race bookkeeping (T7 builds the modes on these) */
+void  br_race_setup(int rivals, int laps, int player_place, float start_kmh);   /* clear everything and place a rolling grid: `rivals` AI cars, the player in `player_place` (1-based) */
+int   br_race_count(void);                                 /* racers in the race (player + rivals still in it)                          */
+int   br_race_place(int car);                              /* 1-based current place, 0 if not in the race                                */
+int   br_race_car_at(int place);                           /* car index at a place (1-based), -1 none                                     */
+float br_race_gap_ahead(int car);                          /* seconds to the car in front (distance / own speed), -1 if leading          */
+float br_race_gap_behind(int car);                         /* seconds to the car behind, -1 if last                                      */
+int   br_race_finished(int car);                           /* finish place (1-based) once the car crossed the line, else 0              */
+float br_race_finish_time(int car);                        /* s since the start, 0 if not finished                                        */
+float br_race_clock(void);                                 /* s since br_race_setup, advances with br_dt()                                */
+int   br_race_eliminate_last(void);                        /* elimination: remove the car in last place from the race (rivals leave the road); returns its index, -1 none */
+int   br_race_eliminated(int car);
+int   br_race_lap_count(void);                             /* laps of this race                                                           */
+int   br_race_wrecks(int car);                             /* rampage counter: rivals wrecked by this car                                  */
+int   br_race_next_wreck_value(int car);                   /* what its next wreck pays                                                    */
+
+/* ---- traffic */
+void  br_traffic_set_density(float passes_per_10s);        /* vehicles passed per 10 s (2 rural, 4 city; default 3; 0 = none)            */
+float br_traffic_density(void);
+int   br_traffic_live(void);                               /* live traffic vehicles (max 12)                                              */
+float br_traffic_measured(void);                           /* passes per 10 s measured over the last 30 s                                  */
+int   br_traffic_passed(void);                             /* vehicles passed by the player since the start                                */
+
+/* ---- tuning knobs a mode may need */
+void  br_ai_set_aggression(float k);                       /* 0..1 multiplier on the rivals' shove, block and grudge rates (default 0.6)    */
+void  br_ai_set_skill(float k);                            /* 0.9..1.1 multiplier on rival pace (default 1.0)                               */
+void  br_ai_freeze(int on);                                /* rivals hold still / drive on (intro cards)                                     */
+float br_ai_gap_to_player(int rival);                      /* signed seconds, + = rival is ahead of the player                              */
+
+/* ---- dev */
+int   br_dev_simx(void);                                   /* BR_SIMX=n: run n simulation steps per rendered tick (headless measurements)   */
+
 /* end of T3 additions */
 
 
