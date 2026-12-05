@@ -535,5 +535,6 @@ void lt_service(void)
     else pg3d_atlas_restore();
     if (g_want) lt_paint(g_want);
     else { g_texels = 0; memset(g_tex, 0, sizeof g_tex); }
+    w_dev_loaded(g_want ? g_want->id : "legacy");
 }
 int lt_atlas_checkpointed(void) { return g_saved; }

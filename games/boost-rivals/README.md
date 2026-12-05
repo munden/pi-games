@@ -586,3 +586,123 @@ pause (no pad disconnect exists in the touch script; the code path is written an
 - Safety: no full-screen flashes (impact flash is small and 0.15 s), nothing large flickers above 3 Hz. All pools are fixed size.
 - Dev: BR_FX_BLUR=0..1, BR_FX_DEMO=smoke|scrape|land|impact, BR_RIVALS=0 BR_TRAFFIC=0 for clean demo frames.
 - Not tested on the real Pi; frame time is unverified on the device.
+
+## World pipeline
+
+Locations are modules. One file `src/loc_<name>.c` holds everything a location needs and exports one `const WLoc LOC_<name>`
+(contract in `src/loc.h`). `src/world_loc.c` lists all 15 planned locations by extern descriptor, so a builder never edits a shared file.
+
+### Index space and registry
+
+| Layout index | What |
+|---|---|
+| 0..5 | the six legacy tracks (`BR_NTRACKS` in flow.h, untouched) |
+| 6..8 | engine test location (dev), synthetic long loop, chained link test |
+| 9 | kit showroom slot (`LOC_kitshow`, currently falls back to the engine test) |
+| 10..24 | the 15 locations in registry order (`BR_LOC_FIRST`, `BR_LOC_N`) |
+| 25..34 | link routes between neighbouring locations (`BR_LINK_FIRST`, `BR_LINK_N`) |
+
+Registry order: Sunward Coast (Gull Head, Terracotta Hills, Marina Mile, Quarry Run, Old Canal Town), Iron Basin (Skyline Loop,
+Stack Interchange, Refinery Mile, Airfield Run, Silo Plains), Frost and Wild (Glacier Pass, Fjord Shelf, Redrock Canyon, Rainforest
+Spur, Cinder Rim). A location that is not built (`built = 0`) loads a legacy layout of its region, so the menu never breaks.
+Flow and HUD read `br_loc_count/id/name/region/built/layout/landmark/lap_estimate/length/map` and
+`br_loc_link_count/link_layout/link_ends` (block "World pipeline additions" in `br.h`); `br_track_loc(layout)` gives the location of a layout.
+
+### Authoring a location
+
+1. Delete `src/loc_stub_<name>.c` (a weak stub). Create `src/loc_<name>.c` with `const WLoc LOC_<name> = {...}` (copy `loc_marina_mile.c`).
+2. Path: a turtle list `T_STRAIGHT(len)`, `T_ARC(radius, deg)` (deg > 0 turns right), `T_END`. The engine spreads the closure error, but
+   close the loop yourself first: any 2-parameter solver works (adjust the free straight lengths until position and heading return).
+3. Fill the engine tables: elevation knots `kn`, features `ft` (BRIDGE, VIADUCT, TUNNEL, JUMP, HAIRPIN, UNDERPASS, WIDE), side types `sd`,
+   cross-section profiles `prof` with sections `ps` (at least 4 profiles), forks `br`, junctions `jn` (flat, unbanked), crossings `xg`,
+   overheads `ov`, kit sections `kit`, routes (`ROUTE_RANGE_LOOP` for a short loop, closed by a Hermite connector).
+   Kit sections set the sides themselves and override `sd`: only use entries whose sides match what you want.
+4. Theme (`WTheme`: sky, fog, sun/moon, grade, lamps, tunnel pitch/amp/wall colour, wet, weather, haze) and palette (`WPal`: wall, roof, trim, glass,
+   lit windows, neon, awnings, paints, leaves, bark, rock, sand, water, `lit_frac`, `dusk`). The palette repaints the six shared kit sheets.
+5. Placement rules, one line each: `RULE(s0, s1, prop, side, spacing, setback, jit_s, jit_o, skip, p0, p1, var, flags)`. `s` is metres on the spine
+   in the forward frame (the reverse route is mapped for you). `setback` is metres beyond the barrier. `p0..p1` is the size parameter
+   (floors for buildings, height for lamps, scale for nature). Flags: `RF_DECK`, `RF_INTUNNEL`, `RF_ANYSIDE`, `RF_FLIP`, `RF_ROAD`, `RF_WATER`.
+   The first lamp rule picks the lamp style and height only; the theme's lamp table places the poles.
+6. Landmark: `WLandmark{prop, s, off, scale, yaw_deg, p0, p1, var}`, built big once and drawn with the backdrop.
+7. `link_out` / `link_in`: the spine ranges used when the location is the start or the end of a link route (`s1 = 0`: unavailable).
+8. Fill `traffic_per_10s`, `lap_estimate` (seconds), `landmark_name`, optional `map` polyline (default: from the path every 25 m).
+9. Verify with the dev tools below. Edit only your own `loc_*.c`; the shared kit (`world_kit*.c`, `world_ltex.c`) is a request to the pipeline owner.
+
+### Kit catalogue (triangles per instance, LOD0 / LOD1 / LOD2, measured with `BR_KITCOST=1`)
+
+| Prop (`KP_*`) | Word picture | Tris |
+|---|---|---|
+| terrace | row house block, pitched roof, balconies | 78 / 40 / 36 |
+| shoprow | shop fronts with striped awnings and signs | 58 / 56 / 44 |
+| tower | glass tower with lit windows | 166 / 142 / 84 |
+| hotel | porte-cochere, canopy, wings | 214 / 180 / 114 |
+| warehouse | long hall, ribbed roof, loading doors | 176 / 176 / 114 |
+| house, villa | cottage; terraced villa with garden wall | 34 / 32 / 28, 92 / 40 / 36 |
+| lighthouse | striped tower, gallery, lamp room | 176 / 176 / 116 |
+| containers | stack of painted boxes | 60 / 60 / 24 |
+| crane | gantry crane with jib | 114 / 108 / 108 |
+| parkdeck | open car-park deck | 390 / 198 / 198 |
+| silo, chimney, pylon, watertower | industrial skyline pieces | 150, 40, 68, 74 |
+| lamp-cobra, lamp-double, lamp-globe | street lamps | 18, 24, 36 |
+| trafficlight, busstop, tramstop | street furniture | 30, 22, 60 |
+| bollards, bench, bin, kiosk, hoarding | roadside furniture | 48, 24, 18, 16, 24 |
+| parked | parked car in the parking lane | 12 |
+| cones, fence, hedge, planter, flags, catenary | roadworks, fences, greenery, banners, tram wire poles | 45, 22, 8, 18, 12, 16 |
+| umbrellas | beach parasol group | 120 / 32 / 32 |
+| palm, pine, broad, cypress, bush | crossed alpha cards | 8 each (4 at LOD2) |
+| rock, rockface, reeds | scattered boulders, cliff slab, reeds | 33, 6, 12 |
+| boat, pier, buoy | water props (`RF_WATER`) | 24, 152, 18 |
+
+Not built yet (requests, not blockers): hangar, tank, grandstand, petrol canopy, chalet, turbine, birch, jungle and dead trees, cactus,
+waterfall, lava glow, snow bank, tunnel portal styles, train consist, water shimmer, weather overlay. Placements are stored sorted by s
+(24 bytes each, max 30000) and emitted per 24 m segment by binary search; LODs drop tiny props at distance (radius < 1.8 m at LOD1, < 3.2 m at LOD2).
+
+### Budgets
+
+Frame <= 6,000 triangles typical, <= 10,000 peak, including about 2,000 for cars and effects. World <= 4,000 typical, <= 5,500 worst.
+Update + cpu3d <= 1.5 ms for the game, world cpu3d <= 0.5 ms (dev machine; the Pi is about 8x slower). Kit textures: six fixed 128x128 sheets
+(98,304 texels, budget 8 sheets) painted from the palette in about 3 ms on load, after `pg3d_atlas_restore()`; the log prints
+`kit textures: ... painted in X ms, atlas used N` and `loaded in N ms`. No malloc per frame.
+
+### Dev tools
+
+| Variable | Effect |
+|---|---|
+| `BR_TRACKFORCE=n` | load layout n (12 = Marina Mile) whatever the menu asks |
+| `BR_ROUTE=n`, `BR_REVERSE=1` | load route n (1 = first alternative) / the reverse direction |
+| `BR_TAKEFORK=1` | lookahead and autopilot take every fork |
+| `BR_TRACKMAP=1` (`BR_MAPZOOM=n`) | top-down map instead of the 3D world |
+| `BR_TRACKDUMP=step` | the lap as a table (radius, slope, bank, widths, flags, kit) |
+| `BR_KITCOST=1` | triangle cost of every prop and placement counts |
+| `BR_SWEEP=step` | teleport the player every 4 frames, log tris and cpu per stop and the max/avg |
+| `BR_TRACKSWAP=n` | load the next layout every n frames; logs peak RSS and atlas level (`load cycle:`) |
+| `BR_START=s`, `BR_AUTO=1` | start at s with the autopilot (dev screenshots) |
+| `BR_SIMX=n` | n simulation ticks per rendered tick (a lap takes seconds) |
+
+Dev screenshots, one position per run (a headless run writes the last canvas only):
+
+    for s in 0 300 600; do BR_SCREEN=race BR_TRACKFORCE=12 BR_START=$s BR_AUTO=1 BR_TRAFFIC=0 BR_RIVALS=0 \
+      build/<dir>/games/boost-rivals/boost-rivals --headless --frames 120 --seed 1 --screenshot shot_$s.png; done
+
+### Checklist
+
+- `track check: 0 errors, 0 warnings` in the log; the map looks like a loop with a believable crossing.
+- `make check GAME=boost-rivals` and `SAN=1`; autopilot laps forward, reverse, short route, fork taken and not, under SAN.
+- `BR_SWEEP=100`: no stop above 6,000 triangles.
+- Screenshots every 300 m, looked at: no holes, floating props, z-fighting or empty stretch longer than about 6 s without a feature.
+- Something new every 4 to 6 s (kit change, set piece, profile change); at least 8 signature set pieces, 4 profiles, 5 kit changes per lap.
+
+### Common mistakes
+
+- Naming a table `jn` or `kn`: collides with libm; prefix with the location (`m_jn`).
+- Junctions on a slope or bank: the validator rejects them.
+- Kit sections override `sd`: sides come from the kit, not from your table.
+- Negative setbacks are clamped to 0 (except median rules).
+- Rules whose spacing is below the building width overlap: use spacing >= width.
+- Closing the loop only by the engine's residual spreading: solve it first or curves bulge.
+- More than about 220 blocks per category per segment are dropped silently.
+
+### Not verified
+
+Nothing in this module was run on the Pi or the touch frame. Frame time, texture sharpness on the real panel and the loading time are
+measured on a dev machine only.

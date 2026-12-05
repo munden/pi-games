@@ -659,7 +659,7 @@ void br_track_render(SDL_Renderer *r, int phase)
     {   /* dev only: BR_TRACKSWAP=n loads the next layout after n frames (exercises the rebuild path under the sanitizers) */
         static int frames = 0, swap_at = -2;
         if (swap_at == -2) { const char *e = getenv("BR_TRACKSWAP"); swap_at = e ? atoi(e) : -1; }
-        if (swap_at > 0 && ++frames == swap_at) { br_track_load((cur + 1) % BR_LAYOUT_COUNT); return; }
+        if (swap_at > 0 && ++frames % swap_at == 0) { br_track_load((cur + 1) % BR_LAYOUT_COUNT); return; }
     }
     if (trk_dev_map_active()) return;                    /* the top-down debug map replaces the 3D world */
     const BR_View *v = br_view();

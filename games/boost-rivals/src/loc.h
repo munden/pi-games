@@ -145,6 +145,8 @@ int    lt_cat(int role);                                          /* mesh catego
 PG_Tex lt_tex(int cat);                                           /* atlas texture of a kit category                                       */
 void   lt_paint(const WLoc *loc);                                 /* paint this location's sheets (after pg3d_atlas_restore)               */
 int    lt_texels(void);                                           /* texels used by the current set                                        */
+void   w_dev_loaded(const char *id);                                /* BR_TRACKSWAP report (world_dev.c) */
+void   w_dev_frame(void);                                         /* BR_SWEEP developer sweep (world_dev.c) */
 int    lt_ms_x10(void);                                           /* paint time of the last lt_paint, 0.1 ms                                */
 void   lt_request(const WLoc *l);                                 /* ask for this location's sheets (NULL = none); painted by lt_service  */
 void   lt_service(void);                                          /* called every frame in the backdrop phase: paints a pending request     */

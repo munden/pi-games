@@ -325,11 +325,11 @@ static void st_parked(KCtx *c)
     /* a small car: lower body, glass cabin, wheels; side texture shows windows and wheels, painted per variant */
     float len = 4.2f, wd = 1.8f, hl = len * 0.5f, hw = wd * 0.5f;
     int role = KR_CARBODY;
-    kwall(c, role, 0.0f, hl, 0.0f, -hl, 0.15f, 1.45f, 0, 0, 1.0f, 0);
-    kwall(c, role, wd, -hl, wd, hl, 0.15f, 1.45f, 0, 0, 0.9f, 0);
-    kroof_flat(c, KR_STEEL, wd * 0.5f, 0, hw, hl, 1.45f, 1.0f);
-    kwall(c, KR_STEEL, 0, -hl, wd, -hl, 0.15f, 1.0f, 0, 0, 0.8f, 0);
-    kwall(c, KR_STEEL, wd, hl, 0, hl, 0.15f, 1.0f, 0, 0, 0.85f, 0);
+    kwall(c, role, 0.0f, hl, 0.0f, -hl, 0.2f, 1.2f, 0, 0, 1.0f, 0);
+    kwall(c, role, wd, -hl, wd, hl, 0.2f, 1.2f, 0, 0, 0.9f, 0);
+    kroof_flat(c, KR_STEEL, wd * 0.5f, 0, hw, hl, 1.2f, 1.0f);
+    kwall(c, KR_STEEL, 0, -hl, wd, -hl, 0.2f, 1.2f, 0, 0, 0.8f, 0);
+    kwall(c, KR_STEEL, wd, hl, 0, hl, 0.2f, 1.2f, 0, 0, 0.85f, 0);
     kroof_flat(c, KR_STEEL, wd * 0.5f, 0, hw, hl, 0.15f, 0.5f);
 }
 static void st_cones(KCtx *c)

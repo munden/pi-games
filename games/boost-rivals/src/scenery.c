@@ -761,7 +761,8 @@ void br_scenery_render(SDL_Renderer *r, int phase)
 {
     (void)r;
     if (phase != BR_PH_BACKDROP) return;
-    lt_service();                                               /* paint a pending location texture set (first frame / after a load) */
+    w_dev_frame();
+    lt_service();                                             /* paint a pending location texture set (first frame / after a load) */
     const WTheme *th = w_theme();
     const BR_View *v = br_view();
     float tun = br_track_tunnel(br_player()->s);

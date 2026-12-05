@@ -100,6 +100,7 @@ static void gen_rules(const WLoc *l)
     for (int i = 0; i < l->nrules; i++) {
         const WRule *r = &l->rules[i];
         if (r->prop <= KP_NONE || r->prop >= KP_COUNT || r->spacing < 2.5f) continue;
+        if (is_lamp(r->prop)) continue;                          /* lamp rules only pick the style: the theme lamp table places them */
         int idx = 0;
         for (float s = r->s0 + r->spacing * 0.5f; s < r->s1; s += r->spacing, idx++) {
             uint32_t h = w_hsh(base + (uint32_t)i * 7919u + (uint32_t)idx * 104729u);
@@ -191,6 +192,7 @@ static void gen_auto(const WLoc *l)
         for (int side = -1; side <= 1; side += 2) {
             float dc, w;
             if (!br_track_parking(s, side, &dc, &w)) continue;
+            if (br_track_ground(s, side, 0.5f) <= BR_SEA_Y + 0.6f) continue;     /* no parked cars on a quay or causeway */
             uint32_t h = w_hsh(base + 911u + (uint32_t)(s * 3.0f) * 2u + (uint32_t)(side + 1));
             if (w_hf(h) < 0.5f) continue;
             add(s + (w_hf(h + 1u) - 0.5f) * 1.2f, KP_PARKED, side, dc, 0, (int)(w_hf(h + 2u) * 8.0f), KF_ABSD | KF_AUTO, h);
@@ -351,8 +353,8 @@ void w_kit_segment(BR_MB *mbs[SC_N], int seg, int lod)
         const KPl *p = &PL[i];
         const KPropDef *d = &K_PROPS[p->prop];
         if (!d->build) continue;
-        if (lod == 2 && d->radius < 2.2f) continue;                 /* tiny things are dropped at distance */
-        if (lod == 1 && d->radius < 1.2f && p->prop != KP_BUSH) continue;
+        if (lod == 2 && d->radius < 3.2f) continue;                 /* tiny things are dropped at distance */
+        if (lod == 1 && d->radius < 1.8f && p->prop != KP_BUSH) continue;
         KCtx c;
         memset(&c, 0, sizeof c);
         if (!ctx_of(p, &c)) continue;
