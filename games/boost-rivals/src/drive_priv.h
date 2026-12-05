@@ -66,4 +66,14 @@ int   br_dev_evlog(void);                          /* BR_EVLOG env: log the wrec
 int   br_dev_laps(void);                             /* BR_LAPS env, 0 = default */
 void  br_auto_account_events(void);                  /* dev statistics: called at the end of every traffic update */
 
+/* ---- drive_geo.c: strand-aware geometry (engine adoption) */
+int   geo_open(void);                                /* 1 on an open (link) route */
+float geo_lap_len(void);                             /* metres of one lap, or from the start line to the finish line on an open route */
+float geo_race_s(float s);                         /* s moved onto a strand the race uses (cross street -> junction, closed branch -> gore) */
+int   geo_reseat_spine(BR_Car *c);                /* a computer driver on a cross street goes back to the spine's frame (1 if it did) */
+float geo_advance(float s, float ds);               /* move along the car's own strand (never onto the spine from a branch before its end) */
+float geo_total_delta(float from_s, float to_s);     /* race progress gained between two positions */
+int   geo_rel(const BR_Car *me, const BR_Car *o, float *rel_s, float *rel_d);   /* o in my road frame (+ = ahead along s); 0 = not related (other level) */
+float geo_to_go(const BR_Car *c);                    /* metres to the finish (open) or to the lap line (closed) */
+
 #endif

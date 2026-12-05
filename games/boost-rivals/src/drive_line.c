@@ -13,28 +13,62 @@
 #define STEP        4.0f          /* m between samples */
 #define A_LAT_FRAC  0.80f         /* fraction of the grip a driver plans to use in a bend (no drifting) */
 #define DEC_FRAC    0.62f         /* fraction of the brake a driver plans to use */
+#define MAXTAB      12            /* strands with their own tables: the spine and the first branches (others borrow the spine's) */
 
-static float *vl[BR_CLASS_COUNT];     /* curvature-limited speed per class */
-static float *kc, *kabs, *dl;         /* signed curvature, |curvature| windowed (max over +-12 m), racing line -1..+1 */
-static int    np;
+/* one table set per strand: a branch has its own bends, so its cars must not read the spine's profile.  Index i = metres local / STEP. */
+typedef struct { int np; float len; int closed; float *vl[BR_CLASS_COUNT], *kc, *kabs, *dl; } Tab;
+static Tab tabs[MAXTAB];
+static int ntab;
 static int    tab_track = -1;         /* the track the tables were built for */
+static int    tab_route = -1, tab_rev = -1;
 static float  tab_len, tab_sig;
 
 static inline float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 static float wrap_pi(float a) { while (a > PG_PI) a -= PG_TAU; while (a < -PG_PI) a += PG_TAU; return a; }
 
-static float samp(const float *a, float s)
+static inline int tidx(const Tab *t, int i) { return t->closed ? ((i % t->np) + t->np) % t->np : (i < 0 ? 0 : i >= t->np ? t->np - 1 : i); }
+
+/* the table and the local metres for an extended s.  Past the end of a branch the spine's table continues (where the branch merges). */
+static const Tab *where(float s, float *local)
 {
-    float x = br_track_wrap(s) / STEP;
+    int k = br_track_strand(s);
+    const Tab *t;
+    float loc;
+    if (k < 0 || k >= ntab || !tabs[k].np) { t = &tabs[0]; loc = br_track_progress(s); }      /* a cross street (or an unknown strand): the spine's table at the same progress */
+    else {
+        t = &tabs[k]; loc = s - br_track_strand_base(k);
+        if (k != 0 && loc >= t->len - 1.0f) {                 /* beyond the end of a branch: carry on on the spine at the merge */
+            loc = br_track_progress(br_track_strand_base(k) + t->len - 1.0f) + (loc - t->len + 1.0f);
+            t = &tabs[0];
+        }
+    }
+    if (t->closed) { loc = fmodf(loc, t->len); if (loc < 0) loc += t->len; }
+    else loc = clampf(loc, 0.0f, t->len);
+    *local = loc;
+    return t;
+}
+
+static float samp(int which, int cls, float s)
+{
+    float loc; const Tab *t = where(s, &loc);
+    if (t->np < 8) return which == 3 ? 80.0f : 0.0f;
+    const float *a = which == 0 ? t->kc : which == 1 ? t->kabs : which == 2 ? t->dl : t->vl[cls < 0 || cls >= BR_CLASS_COUNT ? 0 : cls];
+    float x = loc / STEP;
     int i = (int)x; float f = x - (float)i;
-    int j = (i + 1) % np; i %= np;
+    int j = tidx(t, i + 1); i = tidx(t, i);
     return a[i] + (a[j] - a[i]) * f;
+}
+
+static void tab_free(Tab *t)
+{
+    for (int k = 0; k < BR_CLASS_COUNT; k++) { free(t->vl[k]); t->vl[k] = NULL; }
+    free(t->kc); free(t->kabs); free(t->dl); t->kc = t->kabs = t->dl = NULL; t->np = 0;
 }
 
 void br_line_shutdown(void)
 {
-    for (int k = 0; k < BR_CLASS_COUNT; k++) { free(vl[k]); vl[k] = NULL; }
-    free(kc); free(kabs); free(dl); kc = kabs = dl = NULL; np = 0; tab_track = -1;
+    for (int k = 0; k < MAXTAB; k++) tab_free(&tabs[k]);
+    ntab = 0; tab_track = -1;
 }
 
 static float track_signature(void)
@@ -44,25 +78,46 @@ static float track_signature(void)
     return sg;
 }
 
-void br_line_init(void)
+static void tab_build(int strand)
 {
-    br_line_shutdown();
-    float L = br_track_length();
-    np = (int)(L / STEP);
-    if (np < 8) { np = 0; return; }
-    kc = malloc(sizeof(float) * (size_t)np); kabs = malloc(sizeof(float) * (size_t)np); dl = malloc(sizeof(float) * (size_t)np);
-    for (int k = 0; k < BR_CLASS_COUNT; k++) vl[k] = malloc(sizeof(float) * (size_t)np);
-    if (!kc || !kabs || !dl || !vl[0] || !vl[1] || !vl[2]) pg_fatal("boost-rivals: out of memory (drive line)");
-    for (int i = 0; i < np; i++) { BR_TrackPoint tp; br_track_at((float)i * STEP, &tp); kc[i] = tp.curv; }
-    for (int i = 0; i < np; i++) { float m = 0; for (int k = -3; k <= 3; k++) m = fmaxf(m, fabsf(kc[(i + k + np) % np])); kabs[i] = m; }
+    Tab *t = &tabs[strand];
+    float len = br_track_strand_len(strand), base = br_track_strand_base(strand);
+    t->len = len; t->closed = strand == 0 && !br_track_is_open();
+    int np = (int)(len / STEP);
+    if (np < 8) { t->np = 0; return; }
+    t->kc = malloc(sizeof(float) * (size_t)np); t->kabs = malloc(sizeof(float) * (size_t)np); t->dl = malloc(sizeof(float) * (size_t)np);
+    for (int k = 0; k < BR_CLASS_COUNT; k++) t->vl[k] = malloc(sizeof(float) * (size_t)np);
+    if (!t->kc || !t->kabs || !t->dl || !t->vl[0] || !t->vl[1] || !t->vl[2]) pg_fatal("boost-rivals: out of memory (drive line)");
+    t->np = np;
+    float *kv = malloc(sizeof(float) * (size_t)np), *bk = malloc(sizeof(float) * (size_t)np), *sl = malloc(sizeof(float) * (size_t)np);
+    uint8_t *jmp = malloc((size_t)np);
+    if (!kv || !bk || !sl || !jmp) pg_fatal("boost-rivals: out of memory (drive line)");
+    for (int i = 0; i < np; i++) {
+        BR_TrackPoint tp; br_track_at(base + (float)i * STEP, &tp);
+        t->kc[i] = tp.curv; sl[i] = tp.slope; bk[i] = tp.bank; jmp[i] = (tp.flags & BR_TF_JUMP) != 0;
+    }
+    for (int i = 0; i < np; i++) {                               /* vertical curvature (crests: positive) */
+        float d = (sl[tidx(t, i + 1)] - sl[tidx(t, i - 1)]) / (2.0f * STEP);
+        kv[i] = -d;
+    }
+    for (int i = 0; i < np; i++) { float m = 0; for (int k = -3; k <= 3; k++) m = fmaxf(m, fabsf(t->kc[tidx(t, i + k)])); t->kabs[i] = m; }
     for (int cl = 0; cl < BR_CLASS_COUNT; cl++) {
         const BR_Handling *hd = br_handling(cl);
         const float a_lat = hd->grip * A_LAT_FRAC, dec = hd->brake * DEC_FRAC, vmax = hd->top_speed * hd->boost_speed;
-        float *v = vl[cl];
-        for (int i = 0; i < np; i++) v[i] = kabs[i] > 1e-5f ? clampf(sqrtf(a_lat / kabs[i]), 12.0f, vmax) : vmax;
-        for (int pass = 0; pass < 3; pass++)
-            for (int i = np - 1; i >= -np; i--) {
-                int a = (i + 2 * np) % np, b = (i + 1 + 2 * np) % np;
+        float *v = t->vl[cl];
+        for (int i = 0; i < np; i++) {
+            float a = a_lat;
+            float kk = t->kc[i] * bk[i];                          /* banking into the bend adds grip, banking against it takes it away */
+            if (kk > 0) a += 0.5f * BR_G * clampf(bk[i] * (t->kc[i] > 0 ? 1.0f : -1.0f), 0.0f, 0.35f);
+            else if (kk < 0) a -= 0.5f * BR_G * clampf(-bk[i] * (t->kc[i] > 0 ? 1.0f : -1.0f), 0.0f, 0.35f);
+            float vc = t->kabs[i] > 1e-5f ? clampf(sqrtf(a / t->kabs[i]), 12.0f, vmax) : vmax;
+            if (kv[i] > 1e-4f && !jmp[i]) { float vcr = sqrtf(0.55f * BR_G / kv[i]); if (vcr < vc) vc = fmaxf(vcr, 18.0f); }   /* a crest the car would be launched from */
+            v[i] = vc;
+        }
+        int passes = t->closed ? 3 : 1;
+        for (int pass = 0; pass < passes; pass++)
+            for (int i = t->closed ? np - 1 : np - 2; i >= (t->closed ? -np : 0); i--) {
+                int a = tidx(t, t->closed ? i + 2 * np : i), b = tidx(t, t->closed ? i + 1 + 2 * np : i + 1);
                 float lim = sqrtf(v[b] * v[b] + 2.0f * dec * STEP);
                 if (v[a] > lim) v[a] = lim;
             }
@@ -71,28 +126,41 @@ void br_line_init(void)
      * the outside to set it up (out - in - out).  The result is a fraction of the carriageway half width. */
     for (int i = 0; i < np; i++) {
         float kn = 0, kf = 0;
-        for (int j = 0; j < 12; j++) kn += kc[(i + j) % np];
-        for (int j = 12; j < 30; j++) kf += kc[(i + j) % np];
+        for (int j = 0; j < 12; j++) kn += t->kc[tidx(t, i + j)];
+        for (int j = 12; j < 30; j++) kf += t->kc[tidx(t, i + j)];
         kn /= 12.0f; kf /= 18.0f;
         float in = clampf(kn / 0.008f, -1.0f, 1.0f);
         float setup = -0.5f * clampf(kf / 0.008f, -1.0f, 1.0f) * (1.0f - fabsf(in));
-        dl[i] = clampf(0.92f * in + setup, -1.0f, 1.0f);
+        t->dl[i] = clampf(0.92f * in + setup, -1.0f, 1.0f);
     }
-    tab_track = br_track_index(); tab_len = L; tab_sig = track_signature();
+    free(kv); free(bk); free(sl); free(jmp);
+}
+
+void br_line_init(void)
+{
+    br_line_shutdown();
+    float L = br_track_length();
+    int ns = br_track_strand_count();
+    ntab = ns < MAXTAB ? ns : MAXTAB;
+    for (int k = 0; k < ntab; k++) {
+        if (k == 0 || br_track_strand_kind(k) == BR_STRAND_BRANCH) tab_build(k);
+    }
+    tab_track = br_track_index(); tab_route = br_track_route_index(); tab_rev = br_track_reversed();
+    tab_len = L; tab_sig = track_signature();
 }
 
 void br_line_sync(void)
 {
-    if (np >= 8 && tab_track == br_track_index() && fabsf(tab_len - br_track_length()) < 0.5f) return;
-    if (np < 8 && tab_track == -2) return;
+    if (tabs[0].np >= 8 && tab_track == br_track_index() && tab_route == br_track_route_index() && tab_rev == br_track_reversed() && fabsf(tab_len - br_track_length()) < 0.5f) return;
+    if (tabs[0].np < 8 && tab_track == -2) return;
     br_line_init();
-    if (np < 8) tab_track = -2;
+    if (tabs[0].np < 8) tab_track = -2;
 }
 
-float br_line_speed(int cls, float s) { if (np < 8) return 80.0f; return samp(vl[cls < 0 || cls >= BR_CLASS_COUNT ? 0 : cls], s); }
+float br_line_speed(int cls, float s) { return samp(3, cls, s); }
 float br_line_speed_at(int cls, float s, float lat_frac) { return br_line_speed(cls, s) * sqrtf(lat_frac / A_LAT_FRAC); }
-float br_line_k_at(float s) { return np < 8 ? 0.0f : samp(kc, s); }
-float br_line_d_in(float s, float lo, float hi) { float t = np < 8 ? 0.0f : samp(dl, s); return lo + (hi - lo) * (0.5f + 0.5f * t); }
+float br_line_k_at(float s) { return samp(0, 0, s); }
+float br_line_d_in(float s, float lo, float hi) { float t = samp(2, 0, s); return lo + (hi - lo) * (0.5f + 0.5f * t); }
 float br_line_d(float s)
 {
     AiExtent e; ai_extent(s, 1.0f, &e);
@@ -100,27 +168,26 @@ float br_line_d(float s)
 }
 float br_line_curv(float s, float span)
 {
-    if (np < 8) return 0;
     int n = (int)(span / STEP) + 1; float sum = 0;
-    for (int i = 0; i < n; i++) sum += samp(kc, s + (float)i * STEP);
+    for (int i = 0; i < n; i++) sum += samp(0, 0, s + (float)i * STEP);
     return sum / (float)n;
 }
 float br_line_kmax(float s, float span)
 {
-    if (np < 8) return 0;
     int n = (int)(span / STEP) + 1; float m = 0;
-    for (int i = 0; i < n; i++) m = fmaxf(m, samp(kabs, s + (float)i * STEP));
+    for (int i = 0; i < n; i++) m = fmaxf(m, samp(1, 0, s + (float)i * STEP));
     return m;
 }
 int br_line_hairpin_near(float s, float span) { return br_line_kmax(s, span) > 0.012f; }
 
 float br_line_la(const BR_Car *c) { return clampf(10.0f + 0.5f * fabsf(c->speed), 14.0f, 60.0f); }
 
-float br_line_steer(const BR_Car *c, float d_t, float *wcap_out)
+float br_line_steer(const BR_Car *c, float d_t, float *wcap_out) { return br_line_steer_s(c, br_track_norm(c->s + br_line_la(c)), d_t, wcap_out); }
+
+float br_line_steer_s(const BR_Car *c, float s_look, float d_t, float *wcap_out)
 {
     float v = c->speed;
-    float la = br_line_la(c);
-    PG_V3 P = br_track_world(c->s + la, d_t);
+    PG_V3 P = br_track_world(s_look, d_t);
     float dx = P.x - c->pos.x, dz = P.z - c->pos.z;
     float dist = sqrtf(dx * dx + dz * dz) + 0.01f;
     float err = wrap_pi(atan2f(dx, -dz) - c->heading);

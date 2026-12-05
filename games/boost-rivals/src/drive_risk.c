@@ -223,6 +223,8 @@ static void scan_traffic(BR_Car *R, float dt)
         BR_Car *T = &cs[j];
         if (T->role != BR_ROLE_TRAFFIC) { nm_min[ri][j] = 99.0f; continue; }
         float dx = T->pos.x - R->pos.x, dz = T->pos.z - R->pos.z;
+        if (fabsf(T->pos.y - R->pos.y) > 3.0f && dx * dx + dz * dz < 2500.0f) { nm_min[ri][j] = 99.0f; continue; }     /* a road over or under this one: not a near miss */
+        if (T->dir != R->dir && br_track_strand(T->s) == br_track_strand(R->s) && br_track_barrier_between(R->s)) { nm_min[ri][j] = 99.0f; continue; }   /* across a median barrier */
         float lx = dx * fx + dz * fz, ly = dx * rx + dz * rz;
         float win = R->half_len + T->half_len + NM_WINDOW;
         float gap = fabsf(ly) - R->half_wid - T->half_wid;
@@ -265,9 +267,10 @@ static void scan_tailgate(BR_Car *R, float dt)
         for (int j = 0; j < BR_MAX_RACERS; j++) {
             BR_Car *Q = &cs[j];
             if (j == ri || (Q->role != BR_ROLE_PLAYER && Q->role != BR_ROLE_RIVAL) || (Q->flags & (BR_CF_WRECKED | BR_CF_GHOST)) || Q->speed < TAIL_MIN_V) continue;
-            float ahead = br_track_delta(R->s, Q->s);
+            float ahead, lat;
+            if (!geo_rel(R, Q, &ahead, &lat)) continue;                          /* strand and level aware: a car on a branch or another deck is not ahead of me */
             float gap = ahead - R->half_len - Q->half_len;
-            if (gap > 0 && gap < TAIL_GAP && fabsf(Q->d - R->d) < TAIL_LAT && gap < bgap) { bgap = gap; best = j; }
+            if (gap > 0 && gap < TAIL_GAP && fabsf(lat) < TAIL_LAT && gap < bgap) { bgap = gap; best = j; }
         }
     int active = best >= 0;
     Trk *t = &trk[ri][BR_RISK_TAILGATE];

@@ -19,6 +19,7 @@
 #define AI_MAX_LANES 8
 #define AI_MAX_OBJ   24
 #define AI_MAX_CAND  12
+#define AI_FORK_MAX  12
 
 static inline float ai_clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 static inline float ai_sqr(float x) { return x * x; }
@@ -34,6 +35,12 @@ typedef struct {
     int   n_with, n_onc;              /* lanes by direction                                                       */
     int   oneway;                     /* no oncoming lane here                                                    */
     int   divided;                    /* oncoming lanes exist but cannot be entered (median)                      */
+    float w[AI_MAX_LANES];            /* lane width now (a tapering lane is narrower)                              */
+    float ends[AI_MAX_LANES];         /* metres until the lane ends (999 = lasts)                                  */
+    unsigned char kind[AI_MAX_LANES]; /* BR_LANE_* bits                                                           */
+    float wall_l, wall_r;             /* barrier distance each side (open sides read wider)                       */
+    float el, er;                     /* asphalt edges, el <= 0 <= er                                             */
+    float park_l, park_r;             /* parking lane widths                                                      */
 } AiRoad;
 void ai_road_at(float s, AiRoad *r);
 
@@ -141,6 +148,12 @@ typedef struct AiDriver {
     AiObj ob[AI_MAX_OBJ];
     int   nob;
     float follow_t, slot, d_start, urgency;
+    /* ---- forks (ai_fork.c) */
+    int8_t fork_pick[AI_FORK_MAX];    /* per branch strand: -1 undecided, 0 stay on the spine, 1 take the branch */
+    float  fork_t[AI_FORK_MAX];       /* s_total when it was decided                                              */
+    int    fork_on;                   /* committed to fk and still on the spine before the merge                  */
+    BR_Branch fk; float fk_d;         /* the branch and the lane (its own frame) the driver heads for             */
+    int    last_strand;
 } AiDriver;
 
 void  ai_driver_reset(AiDriver *d, const BR_Car *c);
@@ -150,6 +163,14 @@ void  ai_drive(BR_Car *c, AiDriver *d, BR_Controls *out, float dt);
 void  ai_debug_line(int car, char *buf, int n);
 double ai_prof_us(void);                                     /* dev: mean microseconds per tick spent in the rivals' think */
 double traffic_prof_us(void);                                /* dev: mean microseconds per tick in the traffic movement */             /* dev: one line of a rival's brain state */
+
+/* ================================================================ forks (ai_fork.c) */
+void  ai_fork_reset(AiDriver *d);
+void  ai_fork_update(const BR_Car *c, AiDriver *d);            /* once per tick: decide at a fork, commit */
+float ai_look(const BR_Car *c, const AiDriver *d, float ahead);   /* extended s `ahead` metres along the driver's own path (through its chosen branch) */
+int   ai_look_on_branch(const BR_Car *c, const AiDriver *d, float s_look);
+float ai_fork_speed_cap(const BR_Car *c, const AiDriver *d, int cls);
+float br_line_steer_s(const BR_Car *c, float s_look, float d_t, float *wcap_out);   /* pure pursuit toward lateral d_t at the extended s s_look */
 
 /* ================================================================ drive_line.c additions */
 void  br_line_sync(void);                                   /* rebuild the tables when the loaded track changed (cheap check) */
@@ -172,7 +193,10 @@ void  ai_race_intents(BR_Car *c, AiDriver *d, const AiObj *ob, int n, float dt);
 
 /* ================================================================ traffic (traffic*.c) */
 int   br_traffic_intent(const BR_Car *c, float *d_target, float *t_left);   /* 1 while a lane change is under way */
-void  traffic_cross_step(BR_Car *c, float dt);   /* cross-traffic boundary (traffic_cross.c) */
+void  traffic_cross_step(BR_Car *c, float dt);   /* drive a vehicle that is on a cross street (traffic_cross.c) */
+void  traffic_cross_clock(float t);              /* the traffic clock, for the junction signals */
+void  traffic_cross_account_events(void);        /* dev stats: racers hitting cross vehicles */
+int   traffic_make_car(float s, float d, float v, int dir, int vc_hint, int cross);    /* traffic.c: place a vehicle (class vc_hint or random) on the road */
 int   traffic_cross_spawn(float s_player);       /* returns the car index or -1; no junctions exist yet */
 float br_traffic_unfair(void);                   /* dev: unfair spawns counted so far */
 int   br_traffic_unfair_count(void);

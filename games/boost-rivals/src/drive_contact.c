@@ -75,16 +75,21 @@ static void go_ooc(BR_Car *v, int by, float len, int kind)
 /* distance from the car to the nearest hazard on one side (the wall, or a traffic car or wreck alongside the lane ahead) */
 static float hazard_dist(const BR_Car *v, int side)           /* side: +1 = track right, -1 = left */
 {
-    float wall = br_track_wall(v->s);
+    BR_RoadXS x; br_track_xs(v->s, &x);
+    float wall = side > 0 ? (x.open_r ? 30.0f : x.wr) : (x.open_l ? 30.0f : x.wl);        /* the wall on that side (none at a fork or an opening) */
     float dwall = wall - (float)side * v->d - v->half_wid;
+    if (x.divided && x.med_half > 0.3f && x.med != BR_MED_KERB && x.lanes_left > 0 && x.lanes_right > 0) {   /* a median barrier is a wall too */
+        if ((v->d >= 0) == (side < 0)) { float dmed = fabsf(v->d) - x.med_half - v->half_wid; if (dmed < dwall) dwall = dmed; }
+    }
     float best = dwall < 0.3f ? 0.3f : dwall;
     const BR_Car *cs = br_cars();
     for (int j = 8; j < BR_MAX_CARS; j++) {
         const BR_Car *t = &cs[j];
         if (t->role != BR_ROLE_TRAFFIC) continue;
-        float ds = br_track_delta(v->s, t->s);
+        float ds, dl;
+        if (!geo_rel(v, t, &ds, &dl)) continue;
         if (ds < -4.0f || ds > 30.0f) continue;
-        float gap = ((t->d - v->d) * (float)side) - v->half_wid - t->half_wid;
+        float gap = (dl * (float)side) - v->half_wid - t->half_wid;
         if (gap > -0.2f && gap < best) best = gap < 0.3f ? 0.3f : gap;
     }
     return best;

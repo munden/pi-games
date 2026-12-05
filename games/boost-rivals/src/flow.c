@@ -160,7 +160,11 @@ static void load_event_world(void)
 {
     const BR_EventDef *e = br_ev(F.ev);
     int track = e->mode == EM_SERIES ? e->leg_track[F.leg] : e->track;
-    if (track != br_track_index()) br_track_load(track);
+    {   /* the road shape: layout + route + direction (flow_route.c); the default (route 0, forward) is the plain layout */
+        int r, v;
+        br_flow_event_route(F.ev, &r, &v);
+        if (track != br_track_index() || r != br_track_route_index() || v != br_track_reversed()) br_flow_load_for_event(F.ev, track, e->mode);
+    }
     setup_race();
     F.loaded = 1;
     int reg = br_track_region(track);
@@ -385,6 +389,8 @@ static void build_result(int kind)
         uint32_t ms = (uint32_t)(R->best_lap * 1000.0f);
         if (s->best_lap_ms[br_track_index()] == 0 || ms < s->best_lap_ms[br_track_index()]) { s->best_lap_ms[br_track_index()] = ms; R->new_record = 1; }
     }
+    if (br_track_is_open() && kind == 0 && br_race_finish_time(BR_PLAYER) > 0 && br_track_index() >= 0 && br_track_index() < 12)
+        if (br_route_record(br_track_index(), br_track_route_index(), br_track_reversed(), br_race_finish_time(BR_PLAYER))) R->new_record = 1;
     if (R->longest_drift > (float)s->best_drift_m) { s->best_drift_m = (uint32_t)R->longest_drift; R->new_record = 1; }
     if (R->longest_oncoming > (float)s->best_oncoming_m) { s->best_oncoming_m = (uint32_t)R->longest_oncoming; R->new_record = 1; }
     if (e->mode == EM_HOTLAP && kind == 0) { uint32_t ms = (uint32_t)(R->hot_time * 1000.0f); if (s->hot_ms[F.ev] == 0 || ms < s->hot_ms[F.ev]) s->hot_ms[F.ev] = ms; }

@@ -150,21 +150,36 @@ void rb_step(RBody *b, float dt)
     b->imp_ground = b->imp_wall = 0; b->scrape = 0; b->wall_scrape = 0;
     if (b->state & RB_ASLEEP) return;
 
-    /* ---- the track frame under the body (once per tick) */
+    /* ---- the track frame under the body (once per tick): the road it is over, the barrier of ITS side, the median, and the level it is on */
     float d;
     b->s = br_track_nearest(b->p.x, b->p.z, b->s_hint, &d);
+    {   /* thrown off a deck or a ramp onto the road below: adopt that road once the body is clearly beyond the edge of its own and above the other */
+        BR_RoadXS xh; br_track_xs(b->s, &xh);
+        if (d < xh.el - 1.0f || d > xh.er + 1.0f) {
+            float d2, s2 = br_track_nearest(b->p.x, b->p.z, -1.0f, &d2);
+            if (s2 != b->s) {
+                BR_RoadXS x2; br_track_xs(s2, &x2);
+                float y2 = br_track_height(s2, d2), yh = br_track_height(b->s, d);
+                if (d2 >= x2.el - 0.5f && d2 <= x2.er + 0.5f && y2 <= b->p.y + 1.2f && y2 < yh - 1.5f) { b->s = s2; d = d2; }
+            }
+        }
+    }
     b->s_hint = b->s; b->d = d;
     BR_TrackPoint tp;
     br_track_at(b->s, &tp);
+    BR_RoadXS xs; br_track_xs(b->s, &xs);
     PG_V3 up = pg_v3_norm(tp.up);
     PG_V3 hr = pg_v3_norm(pg_v3(tp.right.x, 0, tp.right.z));
-    float wall = tp.wall;
     float side = d >= 0 ? 1.0f : -1.0f;
-    int off = fabsf(d) > wall + BARRIER_THICK;
+    int open_side = side > 0 ? xs.open_r : xs.open_l;                          /* a fork, a merge or an opening: no barrier on this side */
+    float wall = side > 0 ? xs.wr : xs.wl;
+    float edge = open_side ? (side > 0 ? xs.er : -xs.el) + 0.4f : wall + BARRIER_THICK;
+    int med = (xs.med == BR_MED_BARRIER || xs.med == BR_MED_TREES) && xs.med_half > 0.3f && xs.lanes_left > 0 && xs.lanes_right > 0;
+    int off = fabsf(d) > edge;
     PG_V3 g0, gn;
     if (!off) { g0 = br_track_world(b->s, d); gn = up; }
     else {
-        float gy = br_track_ground(b->s, (int)side, fabsf(d) - wall - BARRIER_THICK);
+        float gy = br_track_ground(b->s, (int)side, fabsf(d) - edge);
         g0 = pg_v3(b->p.x, gy, b->p.z); gn = pg_v3(0, 1, 0);
     }
     b->gn = gn; b->ground_y = g0.y;
@@ -196,9 +211,16 @@ void rb_step(RBody *b, float dt)
             if (!off) {
                 float dc = d + pg_v3_dot(pg_v3_sub(pos, b->p), hr);
                 float pw = side * dc - wall;
-                if (pw > 0 && pw < BARRIER_THICK + 0.4f && height < BARRIER_H && nc < RB_MAXPTS * 2) {
+                if (!open_side && pw > 0 && pw < BARRIER_THICK + 0.4f && height < BARRIER_H && nc < RB_MAXPTS * 2) {
                     Contact *c = &cs[nc++];
                     c->n = pg_v3_scale(hr, -side); c->r = r_w[i]; c->pen = pw; c->e = b->e_w; c->mu = b->mu_w; c->wall = 1; c->jn = c->jt = 0;
+                }
+                if (med) {                                                     /* the median barrier between the carriageways is a wall for a tumbling body too */
+                    float pm = xs.med_half - side * dc;
+                    if (pm > 0 && pm < 2.0f * xs.med_half + 0.4f && height < BARRIER_H && nc < RB_MAXPTS * 2) {
+                        Contact *c = &cs[nc++];
+                        c->n = pg_v3_scale(hr, side); c->r = r_w[i]; c->pen = pm; c->e = b->e_w; c->mu = b->mu_w; c->wall = 1; c->jn = c->jt = 0;
+                    }
                 }
             }
         }

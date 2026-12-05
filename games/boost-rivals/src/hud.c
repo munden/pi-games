@@ -29,6 +29,7 @@ static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ?
 
 void hud_race_reset(void)
 {
+    hud_route_reset();
     memset(aw, 0, sizeof aw); memset(&gap_ahead, 0, sizeof gap_ahead); memset(&gap_behind, 0, sizeof gap_behind);
     cue_t = 0; note_t = 0; lap_split_t = 0; place_pop = 0; final_t = 0; last_place = 0; medal_seen = 0; banner_medal = 0; banner_t = 0; hint_t = 0;
     speed_disp = br_car_kmh(br_player()); bar_disp = br_boost_frac(br_player());
@@ -64,7 +65,8 @@ void br_hud_update(void)
     if (cue_t > 0) cue_t -= PG_DT;
     if (note_t > 0) note_t -= dt;
     if (lap_split_t > 0) lap_split_t -= dt;
-    if (gap_ahead.t > 0) gap_ahead.t -= dt;
+    hud_route_update();
+if (gap_ahead.t > 0) gap_ahead.t -= dt;
     if (gap_behind.t > 0) gap_behind.t -= dt;
     if (place_pop > 0) place_pop -= dt;
     if (banner_t > 0) banner_t -= dt;
@@ -324,7 +326,8 @@ void hud_draw_race(SDL_Renderer *r)
     if (br_flow_screen() != SC_RACE) return;
     const BR_EventDef *e = br_ev(br_flowp()->ev);
     if (e->mode == EM_RAMPAGE) draw_rampage_counter(r, e); else draw_position(r, e);
-    draw_lap_plate(r, e);
+    if (br_track_is_open() && e->mode != EM_RAMPAGE && e->mode != EM_HOTLAP) hud_draw_route_plate(r, plate); else draw_lap_plate(r, e);
+    hud_draw_minimap(r);
     if (e->mode == EM_DUEL) {
         int rival = br_race_car_at(br_race_place(BR_PLAYER) == 1 ? 2 : 1);
         if (rival >= 0) gx_textf(r, 132, 92, 14, GX_LAV, GX_LAV, GXT_NOSHADOW, "VS %s", flow_driver_name(rival));

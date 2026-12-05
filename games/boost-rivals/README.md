@@ -708,3 +708,44 @@ Nothing was run on the Pi or with a real controller: frame time, feel and audio 
 - Safety: no full-screen flashes (impact flash is small and 0.15 s), nothing large flickers above 3 Hz. All pools are fixed size.
 - Dev: BR_FX_BLUR=0..1, BR_FX_DEMO=smoke|scrape|land|impact, BR_RIVALS=0 BR_TRAFFIC=0 for clean demo frames.
 - Not tested on the real Pi; frame time is unverified on the device.
+
+## Engine adoption
+
+The racing code now runs on every road the track engine can express (strands, 2 to 6 lanes, divided carriageways, forks, junctions, over/under
+crossings, open point-to-point routes, reverse direction, sub-loops, 16 km).  Nothing here was run on the Pi or with a real controller.
+
+* **Geometry** (`drive_geo.c`): `geo_rel` (where another car is in my frame, and whether it is on my level), `geo_advance`, `geo_total_delta`
+  (`br_track_pdelta`), `geo_race_s` (a cross street or a closed ramp maps to the road the race uses), `geo_reseat_spine`.  Progress, gaps, laps,
+  wrong-way, lookahead and respawn all go through it.
+* **Cross-sections** (`car.c`, `crash_body.c`, `drive_contact.c`): walls per side from `br_track_xs`; barrier medians are never crossed, kerb medians
+  give a bump; an open edge (cliff, water) is a wreck; oncoming from `br_track_oncoming`.
+* **Open (link) routes**: laps = 1, the finish is crossed by position (not by the odometer, which loses metres in wrecks); after the finish the
+  autopilot runs out and stops before the end.  Rolling grid on any profile.  HUD (`hud_route.c`): distance to go, percent, progress bar with the
+  rivals, cues "HALF WAY", "1 KM TO GO", "500 M TO GO", "250 M TO GO".  Best time per (layout, route, direction) in the save record `routes`.
+  Modes: race, duel and series legs are allowed; rampage, elimination and hot lap are not (they need laps) and fall back to the closed route.
+* **Starting an event on a route**: `br_flow_set_event_route(ev, route, reverse)` (override per event; route < 0 = default, reverse 0/1),
+  `br_flow_load_for_event(ev, layout, mode)` (safe fallbacks), `br_flow_mode_allowed(mode, open)`.  Dev: `BR_TRACKFORCE=n BR_ROUTE=r BR_REVERSE=1`.
+  The event table (`flow_data.c`) is untouched: whoever extends it calls `br_flow_set_event_route` for the events that should use a route.
+* **AI** (`ai_*.c`, `drive_line.c`, `ai_fork.c`): real lane list, medians, tapers (merge early), parked cars, per-strand speed tables with banking and
+  crest limits, forks (`br_ai_set_fork_policy`: -1 by character, 0 never, 1 always; branches closed to racing are never taken), cross-street
+  recovery.  `br_track_route_prefer` is never used (one global flag; it would corrupt every other car's queries).
+* **Traffic** (`traffic.c`, `traffic_cross.c`): per lane-direction lists, bus/works/tram lanes, parked vehicles from `br_track_parking`, branches
+  open to traffic, cross traffic in signal-tied bursts (2 to 4 vehicles) released only when every racer can see and avoid them (`release_ok`),
+  wreckable, never unavoidable.  Counters: `br_traffic_cross_stats` (spawned, unfair, racer_hits, passed).
+* **Respawn / crash**: strand-aware, never on a gore, a cross street or a closed ramp, never past the finish.  Loops keep the old odometer rule
+  (a wreck costs the metres it cost before); open routes derive the odometer from the position.
+* **Camera**: the eye stays above the road and below a roof/deck (`br_track_overhead`).  **Minimap** (`hud_route.c`): spine and branches, finish
+  and start of an open route, rivals, player; hidden in crash shots; clear of the top corners.
+* **Harness** (dev): `BR_AIS_TRACKS=6,7,8` (and legacy), `BR_AIS_ROUTES=0,1,2`, `BR_AIS_REVERSE=0,1`, `BR_AIS_FORK=0,1`, `BR_AIS_DBG=1`.  Columns:
+  finish%, stuck, wrong, fell, wronglvl, medx (median crossings), player crashes by cause, takedowns, unfair, jfair (junction fairness: a cross
+  vehicle in the conflict zone with a racer under 2.2 s away), xspawn, xhit, forks taken, overcap.
+
+Measured (dev machine, class 1, skills 0/1/2, 8 seeds, every route x forward/reverse x fork taken/not, layouts 6, 7, 8; 72 rows): finish 99.8 %
+(min 93.75), stuck 0.007 per race (max 0.12), wrong way 0.008, fell through 0, wrong-level contacts 0, median crossings 0, unfair spawns 0,
+overcap 0, jfair 0.056 per race (max 0.75), cross vehicles hit 0.03 per race.  Legacy six tracks against the pre-adoption build (same 8 seeds):
+spread 12.72 to 12.69 s, takedowns 4.90 to 4.69, rival-rival wrecks 5.06 to 5.26, player crashes 5.82 to 5.83, race time +0.9 % (per-row noise
+is several percent), stuck/wrong/unfair unchanged.  CPU: update 0.17 ms per tick on average (5 rivals, full traffic, cross traffic, layout 6),
+rivals 11 us and traffic 9 us per tick in the batch; no allocation per frame.
+
+Weak: junction fairness is not exactly 0 (a racer faster than the pessimistic arrival estimate); a few races end one racer short of the 12 minute
+limit (finish 93.75 %); the camera clearance is a simple clamp, not a collision test.
