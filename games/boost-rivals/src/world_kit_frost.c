@@ -21,17 +21,17 @@ void kf_spruce(KCtx *c)
 {
     float s = SZ(c, 1.0f), h = (8.5f + 5.0f * kr(c, 1)) * s;
     float lx = (kr(c, 4) - 0.5f) * 0.06f * h, lz = (kr(c, 5) - 0.5f) * 0.06f * h;
-    int nt = c->lod == 0 ? 4 : c->lod == 1 ? 2 : 1;
+    int nt = c->lod == 0 ? 3 : c->lod == 1 ? 2 : 1, ns = c->lod == 0 ? 5 : 4;
     float R = h * (0.21f + 0.05f * kr(c, 2)), mul = 0.9f + 0.14f * kr(c, 3);
-    if (c->lod < 2) kprismv(c, KRF_BARK, 0, 0, -0.4f, h * 0.22f, 0.24f * s, 0.17f * s, 4, 0.85f, 0);
+    if (c->lod < 1) kprismv(c, KRF_BARK, 0, 0, -0.4f, h * 0.22f, 0.24f * s, 0.17f * s, 4, 0.85f, 0);
     if (nt == 1) {
-        kprism_a(c, KRF_NEEDLE, kp(c, 0, h * 0.08f, 0), kp(c, lx, h, lz), R * 1.15f, 0.03f * h, 5, mul, 0);
+        kprism_a(c, KRF_NEEDLE, kp(c, 0, h * 0.08f, 0), kp(c, lx, h, lz), R * 1.15f, 0.03f * h, ns, mul, 0);
         return;
     }
     for (int i = 0; i < nt; i++) {
         float t = (float)i / (float)nt, yb = h * (0.12f + 0.58f * t), yt = i == nt - 1 ? h : yb + h * (0.40f - 0.08f * t);
         float rb = R * (1.0f - 0.70f * t);
-        kprism_a(c, KRF_NEEDLE, kp(c, lx * t, yb, lz * t), kp(c, lx * (t + 0.25f), yt, lz * (t + 0.25f)), rb, 0.04f * h, 5, mul * (0.88f + 0.12f * t), 0);
+        kprism_a(c, KRF_NEEDLE, kp(c, lx * t, yb, lz * t), kp(c, lx * (t + 0.25f), yt, lz * (t + 0.25f)), rb, 0.04f * h, ns, mul * (0.88f + 0.12f * t), 0);
     }
 }
 

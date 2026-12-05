@@ -250,3 +250,116 @@ void lf_paint_glacier(WLTex *lt, const WPal *p)
 }
 
 /* LOCATION PAINTERS CONTINUE BELOW */
+static PG_Image *t_beam(uint32_t seed, uint32_t col)           /* a soft vertical light shaft / net: alpha, brighter in the middle */
+{
+    PG_Image *im = pg_img_new(64, 64, 0x00000000u);
+    for (int y = 0; y < 64; y++)
+        for (int x = 0; x < 64; x++) {
+            float dx = fabsf((float)x - 32.0f) / 32.0f, n = nz(seed, x, y * 2, 64, 64, 6);
+            float a = (1.0f - dx) * (0.35f + 0.65f * (1.0f - (float)y / 63.0f)) + 0.3f * (n - 0.5f);
+            if (a > 0.32f) put(im, x, y, sh(mx(col, 0xFFFFFFFFu, n * 0.5f), 0.8f + 0.4f * a));
+        }
+    return im;
+}
+static PG_Image *t_lava(uint32_t seed)                          /* black crust with slow orange seams */
+{
+    PG_Image *im = pg_img_new(32, 32, 0xFF000000u);
+    for (int y = 0; y < 32; y++)
+        for (int x = 0; x < 32; x++) {
+            float n = nz(seed, x, y, 32, 32, 5), n2 = nz(seed + 3u, x * 2, y, 32, 32, 3);
+            uint32_t c = mx(C(0xFF3A08), C(0xFFB030), n2);
+            float crust = n + 0.35f * (n2 - 0.5f);
+            if (crust > 0.46f) c = sh(mx(C(0x1C1A20), C(0x3A343A), n2), 0.8f + 0.4f * n);
+            put(im, x, y, c);
+        }
+    return im;
+}
+
+/* ---------------------------------------------------------------- FJORD SHELF: slate, deep teal, moss, red-painted boards, orange buoys */
+void lf_paint_fjord(WLTex *lt, const WPal *p)
+{
+    (void)p;
+    to_role(lt, KRF_NEEDLE, t_needle(301u, C(0x10281C), C(0x1A3F2C), C(0x2A5C3C), C(0xC8D4DC), 0.0f));
+    uint32_t sl[4] = { C(0x4A5662), C(0x5E6C78), C(0x3A4650), C(0x6E7C86) };
+    to_role(lt, KRF_STRATA, t_strata(64, 32, 311u, sl, 4, 7, 0.32f, 1.0f, C(0x4C6A3C), 0.30f));
+    uint32_t wet[4] = { C(0x2E3842), C(0x3C4852), C(0x242C36), C(0x48565E) };
+    to_role(lt, KRF_STRATA2, t_strata(64, 32, 321u, wet, 4, 9, 0.38f, 1.0f, C(0x3C5C34), 0.45f));
+    to_role(lt, KRF_TOP, t_tile(32, 32, 331u, C(0x3C5A2C), C(0x6C8A4A), 0.35f, 4));
+    to_role(lt, KR_SNOW, t_snow(341u, C(0xD8E0E6), C(0x8C9CA8)));
+    to_role(lt, KR_ROCK, t_tile(32, 32, 361u, C(0x48545E), C(0x7C8A94), 0.35f, 4));
+    to_role(lt, KR_HAZARD, t_redwhite());
+    to_role(lt, KRF_WOOD, t_planks(371u, C(0x6A5C4C)));
+    to_role(lt, KRF_LOGWALL, t_logwall(381u, C(0x9A3A2C), C(0xFFC870), C(0xEEE4D0), C(0x2C4A5A), 1));
+    to_role(lt, KRF_WIN, t_stonefront(391u, C(0x6C7480), C(0xFFC870), C(0xE0DCD0)));
+    to_role(lt, KRF_WIN2, t_door(401u, C(0x9A3A2C), C(0xFFC870), C(0xEEE4D0)));
+    to_role(lt, KRF_ROOF, t_roof(411u, C(0x3C464E), C(0xB8C4CC), 0.0f));
+    to_role(lt, KRF_MIST, t_puff(421u, C(0xD8E2E6), 0.5f));
+}
+
+/* ---------------------------------------------------------------- REDROCK CANYON: red, orange, cream sandstone; silver boards; rust */
+void lf_paint_redrock(WLTex *lt, const WPal *p)
+{
+    (void)p;
+    to_role(lt, KRF_NEEDLE, t_needle(501u, C(0x242E1C), C(0x3A4A28), C(0x566A3A), C(0xD8C8A0), 0.0f));
+    uint32_t rd[5] = { C(0xB4502E), C(0xCC6A3C), C(0x9A4026), C(0xD88A52), C(0xE4B07A) };
+    to_role(lt, KRF_STRATA, t_strata(64, 32, 511u, rd, 5, 5, 0.34f, 1.0f, C(0xE8C890), 0.12f));
+    uint32_t dr[4] = { C(0x7A3420), C(0x9A4A2C), C(0x683020), C(0xB06038) };
+    to_role(lt, KRF_STRATA2, t_strata(64, 32, 521u, dr, 4, 7, 0.38f, 1.0f, C(0xC89A64), 0.10f));
+    to_role(lt, KRF_TOP, t_tile(32, 32, 531u, C(0xE4C08A), C(0xC89A64), 0.3f, 5));
+    to_role(lt, KR_SNOW, t_tile(32, 32, 541u, C(0xF0DCB8), C(0xD4B888), 0.25f, 4));
+    to_role(lt, KR_ROCK, t_tile(32, 32, 561u, C(0x9A4A2C), C(0xC8703E), 0.35f, 4));
+    to_role(lt, KR_HAZARD, t_redwhite());
+    to_role(lt, KRF_WOOD, t_planks(571u, C(0x8A7A66)));
+    to_role(lt, KRF_LOGWALL, t_logwall(581u, C(0x9A8468), C(0x2A2018), C(0xD8C8A8), C(0x5A4A3A), 1));
+    to_role(lt, KRF_WIN, t_stonefront(591u, C(0xB89870), C(0x2A2018), C(0xD8C8A8)));
+    to_role(lt, KRF_WIN2, t_door(601u, C(0x8A7458), C(0x2A2018), C(0xD8C8A8)));
+    to_role(lt, KRF_ROOF, t_roof(611u, C(0x9A5A3A), C(0xB8764A), 0.0f));
+    to_role(lt, KRF_MIST, t_puff(621u, C(0xF0DCC0), 0.5f));
+    to_role(lt, KRF_BEAM, t_beam(631u, C(0xFFE8B0)));
+}
+
+/* ---------------------------------------------------------------- RAINFOREST SPUR: deep green, wet bark, moss, lantern yellow */
+void lf_paint_rainforest(WLTex *lt, const WPal *p)
+{
+    (void)p;
+    to_role(lt, KRF_NEEDLE, t_leaf(701u, C(0x0C3820), C(0x1C6A34), C(0x4C9A44)));
+    to_role(lt, KRF_LEAF, t_leaf(711u, C(0x0F3A22), C(0x1F6A34), C(0x5CA84A)));
+    uint32_t wt[4] = { C(0x3A4440), C(0x4C5A50), C(0x2C3630), C(0x56665A) };
+    to_role(lt, KRF_STRATA, t_strata(64, 32, 721u, wt, 4, 8, 0.36f, 1.0f, C(0x3C7A3A), 0.50f));
+    uint32_t wt2[4] = { C(0x2C3630), C(0x3A463C), C(0x222A26), C(0x46544A) };
+    to_role(lt, KRF_STRATA2, t_strata(64, 32, 731u, wt2, 4, 9, 0.40f, 1.0f, C(0x2E6A2E), 0.55f));
+    to_role(lt, KRF_TOP, t_tile(32, 32, 741u, C(0x2E5A2C), C(0x4C8A3A), 0.4f, 4));
+    to_role(lt, KR_BARK, t_tile(32, 32, 751u, C(0x3A2A20), C(0x5A4430), 0.5f, 3));
+    to_role(lt, KR_ROCK, t_tile(32, 32, 761u, C(0x3C4640), C(0x66766A), 0.35f, 4));
+    to_role(lt, KR_HAZARD, t_redwhite());
+    to_role(lt, KRF_WOOD, t_planks(771u, C(0x6A4A2C)));
+    to_role(lt, KRF_LOGWALL, t_logwall(781u, C(0x6A4A2C), C(0xFFC050), C(0xD8C8A0), C(0x2C5A3A), 1));
+    to_role(lt, KRF_WIN, t_stonefront(791u, C(0x6C7468), C(0xFFC050), C(0xD8D0B0)));
+    to_role(lt, KRF_WIN2, t_door(801u, C(0x6A4A2C), C(0xFFC050), C(0xD8C8A0)));
+    to_role(lt, KRF_ROOF, t_roof(811u, C(0x5A6A4C), C(0x7A9A6A), 0.15f));
+    to_role(lt, KRF_MIST, t_puff(821u, C(0xDCE8E4), 0.55f));
+    to_role(lt, KRF_BEAM, t_beam(831u, C(0xDCE8E0)));
+}
+
+/* ---------------------------------------------------------------- CINDER RIM: black basalt, ember seams, ash, steel blue, red-lit glass */
+void lf_paint_cinder(WLTex *lt, const WPal *p)
+{
+    (void)p;
+    to_role(lt, KRF_NEEDLE, t_needle(901u, C(0x14100E), C(0x26201C), C(0x3C3228), C(0x585058), 0.0f));
+    uint32_t bs[4] = { C(0x24242C), C(0x383840), C(0x181820), C(0x4A4A54) };
+    to_role(lt, KRF_STRATA, t_strata(64, 32, 911u, bs, 4, 6, 0.30f, 1.0f, C(0xFF6A20), 0.07f));
+    uint32_t bs2[4] = { C(0x1A1A22), C(0x2C2C34), C(0x121218), C(0x3C3C46) };
+    to_role(lt, KRF_STRATA2, t_strata(64, 32, 921u, bs2, 4, 8, 0.34f, 1.0f, C(0xFF4A10), 0.10f));
+    to_role(lt, KRF_TOP, t_tile(32, 32, 931u, C(0x4A4A50), C(0x2A2A30), 0.35f, 5));
+    to_role(lt, KR_SNOW, t_tile(32, 32, 941u, C(0x5A5A62), C(0x34343C), 0.3f, 4));
+    to_role(lt, KR_LAVA, t_lava(951u));
+    to_role(lt, KR_ROCK, t_tile(32, 32, 961u, C(0x1C1C22), C(0x3A3A44), 0.4f, 4));
+    to_role(lt, KR_HAZARD, t_redwhite());
+    to_role(lt, KRF_WOOD, t_planks(971u, C(0x3A322C)));
+    to_role(lt, KRF_LOGWALL, t_logwall(981u, C(0x3C4658), C(0xFF7A48), C(0xB8C4D8), C(0x2A3446), 1));
+    to_role(lt, KRF_WIN, t_stonefront(991u, C(0x2C3040), C(0xFF6A3A), C(0xB8C4D8)));
+    to_role(lt, KRF_WIN2, t_door(1001u, C(0x3C4658), C(0xFF7A48), C(0xB8C4D8)));
+    to_role(lt, KRF_ROOF, t_roof(1011u, C(0x2C303C), C(0x585058), 0.2f));
+    to_role(lt, KRF_MIST, t_puff(1021u, C(0xE4E8EC), 0.5f));
+    to_role(lt, KRF_BEAM, t_puff(1031u, C(0x484850), 0.6f));
+}
