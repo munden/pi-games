@@ -100,7 +100,7 @@ void kf_mass(KCtx *c)
     float H = SZ(c, 26.0f), L = 44.0f;
     int tiers = c->lod == 0 ? 3 : c->lod == 1 ? 2 : 1, nseg = c->lod == 0 ? 6 : c->lod == 1 ? 3 : 2;
     float depth = 4.5f + 0.1f * H;
-    float ybot = fminf(c->ylo - c->o.y - 2.0f, -2.0f - 0.3f * H);
+    float ybot = fmaxf(fminf(c->ylo - c->o.y - 2.0f, -2.0f - 0.3f * H), -3.5f);   /* never far below the foot: a face drawn deeper than the ground paints over the near road and kerb (BG ground is drawn first) */
     float xs[3][8], ys[4][8], zs[8];
     for (int i = 0; i <= nseg; i++) {
         int end = i == 0 || i == nseg;

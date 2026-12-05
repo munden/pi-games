@@ -1573,3 +1573,9 @@ Four shots per sheet at 960x540, all opened.  Nothing ran on the Pi or the touch
 - **Traffic indicators**: the lamps were too small to read; they are now larger two-layer amber glows (`cars.c`).  Still frames with `BR_SHOWROOM` and `BR_ART_SIGNAL` are in indicators.png, day and night; the flash is a 2 Hz blink, so a still shows one phase only.  **Takedown camera**: four frames (gameplay, impact, cutaway on the wreck, cutaway over water) in takedown-camera.png.
 - **Fjord slate** now uses the Redrock strata painter in grey-blue with a pale snow bed in the pile; **gantry piers** (all locations) are painted columns on concrete plinths with a yellow hazard band and a capping flange (`track_over.c` and `world_walls.c`).
 - **Gull Head location screen** draws the whole spine (the polyline is no longer cut at 96 points); **Fjord lighthouse** is visible from the village stretch (s 4,400) and the shelf (s 5,000) in the forward direction.
+
+### Final visual pass, round 4
+
+- Redrock: the canyon walls and the large rock masses no longer paint over the kerb or the road. Root cause: the rock faces reached up to 10 m below the foot, and the ground is drawn first, so the part under the ground covered the near road. Faces now stop at most 3.5 m below the foot, the Redrock mass setbacks are 7 m, the stepped butte wall sits 12 m further back, is built from smaller strips, and its tiers vary per piece.
+- Dev switch `BR_SIGNALHOLD=-1/1` holds one indicator lit on every car for stills; the amber lamp glow is larger. `BR_CWLOG=1` logs the canyon wall gap to the barrier.
+- Frame time, touch feel, audio and panel colour are unverified on the device.

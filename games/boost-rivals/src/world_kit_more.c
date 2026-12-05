@@ -365,21 +365,64 @@ void kx_scree(KCtx *c)
         kprism_a(c, KR_ROCK, kp(c, x, -0.2f, z), kp(c, x + 0.1f * r, r * 0.9f, z), r * 1.2f, r * 0.45f, 4, 0.8f + 0.25f * kr(c, 70 + i), 1);
     }
 }
+/* the road-facing face of a butte tier, cut into short strips along the road: the kit sorts faces by their centre, and one 56 m face has its centre nearer the
+ * camera than the kerb it stands behind, so it was drawn over the kerb and barrier.  Short strips sort correctly. */
+static void cw_face(KCtx *c, float x, float zc, float hz, float y0, float y1, float tw, float th, float mul, int nseg)
+{
+    float dz = 2.0f * hz / (float)nseg;
+    for (int i = 0; i < nseg; i++) {
+        float za = zc - hz + dz * (float)i;
+        kwall(c, KR_CANYON, x, za + dz, x, za, y0, y1, tw, th, mul, 0);
+    }
+}
 void kx_canyonwall(KCtx *c)
 {
-    /* round 3: a stepped butte with thickness, not a slab: a broad base, a set-back middle tier and a capped top whose outline differs from tile to tile,
-     * talus boulders at the foot; every end is a closed box face, so nothing shows a paper-thin edge */
-    float L = 56.0f, h = sz(c, 34.0f);
-    float h0 = h * (0.30f + 0.12f * kr(c, 1)), h1 = h * (0.62f + 0.12f * kr(c, 2));
-    float zo1 = (kr(c, 3) - 0.5f) * 10.0f, zo2 = (kr(c, 4) - 0.5f) * 16.0f;
-    kbox(c, KR_CANYON, KR_ROCK, 11.0f, 0, 11.0f, L * 0.5f, -1.5f, h0, 12.0f, 8.0f, 1.0f, 1 | 2 | 4 | 8 | 16);
-    if (c->lod < 2) kbox(c, KR_CANYON, KR_ROCK, 14.0f, zo1, 7.5f, L * (0.30f + 0.06f * kr(c, 5)), h0, h1, 12.0f, 8.0f, 0.9f, 1 | 2 | 4 | 8 | 16);
-    if (c->lod < 2) kbox(c, KR_CANYON, KR_CLIFF, 17.0f, zo2, 5.0f, L * (0.16f + 0.06f * kr(c, 6)), h1, h, 12.0f, 8.0f, 0.82f, 1 | 2 | 4 | 8 | 16);
+    /* round 3/4: a stepped butte with thickness, behind the barrier (the rules set 8 m of ground between barrier and rock; the front plane never moves toward
+     * the road).  Tier heights, set-backs, lengths and the strata offset change per piece so neighbours never line up into one ledge. */
+    float L = 50.0f + 12.0f * kr(c, 8), h = sz(c, 34.0f);
+    {   /* a straight piece beside a bend: the road swings toward (or away from) its front plane along its length.  Push the whole piece out by the
+         * worst approach so that the rock keeps its 8 m of ground from the barrier at every point of the road, not only at the middle. */
+        BR_TrackPoint t0;
+        br_track_at(c->s, &t0);
+        float m = 0.0f;
+        for (int k = -4; k <= 4; k++) {
+            BR_TrackPoint tk;
+            br_track_at(c->s + (float)k * (L * 0.5f + 6.0f) / 4.0f * (kr(c, 99) > 2.0f ? -1.0f : 1.0f), &tk);
+            float lat = (tk.pos.x - t0.pos.x) * c->U.x + (tk.pos.z - t0.pos.z) * c->U.z;
+            if (lat > m) m = lat;
+        }
+        if (m > 0.0f) c->o = pg_v3_add(c->o, pg_v3_scale(c->U, m * 1.15f + 1.0f));
+        c->o = pg_v3_add(c->o, pg_v3_scale(c->U, 12.0f));              /* clear ground between the barrier and the rock */
+        if (getenv("BR_CWLOG")) {                                      /* dev: the smallest gap between the front plane and the barrier over the piece (m) */
+            float g = 1e9f;
+            for (int k = -8; k <= 8; k++) {
+                BR_TrackPoint tk;
+                br_track_at(c->s + (float)k * (L * 0.5f) / 8.0f, &tk);
+                float gap = (c->o.x - tk.pos.x) * c->U.x + (c->o.z - tk.pos.z) * c->U.z - (c->side < 0 ? tk.wall_l : tk.wall_r);
+                if (gap < g) g = gap;
+            }
+            pg_log("CWLOG s=%.0f side=%d mingap=%.2f", c->s, c->side, g);
+        }
+    }
+    float h0 = h * (0.20f + 0.28f * kr(c, 1)), h1 = h * (0.50f + 0.30f * kr(c, 2));
+    float zo1 = (kr(c, 3) - 0.5f) * 14.0f, zo2 = (kr(c, 4) - 0.5f) * 20.0f;
+    float tw = 9.0f + 6.0f * kr(c, 9), th = 6.0f + 5.0f * kr(c, 10);
+    float dep0 = 16.0f + 8.0f * kr(c, 11), x1 = 2.0f + 6.0f * kr(c, 12), x2 = x1 + 2.0f + 5.0f * kr(c, 13);
+    float l1 = L * (0.26f + 0.12f * kr(c, 5)), l2 = L * (0.12f + 0.10f * kr(c, 6));
+    int nseg = c->lod == 0 ? 16 : c->lod == 1 ? 10 : 5;
+    cw_face(c, 0.0f, 0.0f, L * 0.5f, -1.5f, h0, tw, th, 1.0f, nseg);
+    kbox(c, KR_CANYON, KR_ROCK, dep0 * 0.5f, 0, dep0 * 0.5f, L * 0.5f, -1.5f, h0, tw, th, 1.0f, 2 | 4 | 8 | 16);
+    if (c->lod < 2) {
+        cw_face(c, x1 + 6.0f, zo1, l1, h0, h1, tw, th, 0.9f, nseg > 4 ? 4 : nseg);
+        kbox(c, KR_CANYON, KR_ROCK, x1 + 6.0f + 7.0f, zo1, 7.0f, l1, h0, h1, tw, th, 0.9f, 2 | 4 | 8 | 16);
+        cw_face(c, x2 + 10.0f, zo2, l2, h1, h, tw, th, 0.82f, 3);
+        kbox(c, KR_CANYON, KR_CLIFF, x2 + 10.0f + 5.0f, zo2, 5.0f, l2, h1, h, tw, th, 0.82f, 2 | 4 | 8 | 16);
+    }
     if (c->lod == 0) {
-        kbox(c, KR_ROCK, KR_ROCK, 20.0f, zo2 + L * 0.2f, 1.6f, 3.0f, h, h + 3.0f + 3.0f * kr(c, 7), 4.0f, 4.0f, 0.78f, 1 | 2 | 4 | 8 | 16);   /* a cap stone on the summit */
-        for (int i = 0; i < 5; i++) {
-            float z = -L * 0.45f + L * 0.9f * ((float)i + kr(c, 20 + i)) / 5.0f, r = 1.6f + 1.8f * kr(c, 30 + i);
-            kprism_a(c, KR_ROCK, kp(c, -0.5f + 0.5f * kr(c, 40 + i), -0.3f, z), kp(c, 0.2f, r * 0.9f, z), r * 1.5f, r * 0.5f, 5, 0.8f + 0.2f * kr(c, 50 + i), 1);
+        if (kr(c, 14) > 0.35f) kbox(c, KR_ROCK, KR_ROCK, x2 + 14.0f, zo2 + L * 0.1f, 1.6f, 3.0f, h, h + 3.0f + 3.0f * kr(c, 7), 4.0f, 4.0f, 0.78f, 1 | 2 | 4 | 8 | 16);
+        for (int i = 0; i < 5; i++) {                                           /* talus at the foot, in front of the rock, never nearer the road than 6 m */
+            float z = -L * 0.45f + L * 0.9f * ((float)i + kr(c, 20 + i)) / 5.0f, r = 1.4f + 1.8f * kr(c, 30 + i);
+            kprism_a(c, KR_ROCK, kp(c, 2.0f + 2.0f * kr(c, 40 + i), -0.3f, z), kp(c, 2.4f + 2.0f * kr(c, 40 + i), r * 0.9f, z), r * 1.5f, r * 0.5f, 5, 0.8f + 0.2f * kr(c, 50 + i), 1);
         }
     }
 }
