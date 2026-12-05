@@ -64,8 +64,6 @@ static const WProfile prof[] = {
 static const WPSec ps[] = {
     { 0, 0, 0 }, { 654, 1, 70 }, { 1570, 3, 30 }, { 1720, 1, 30 }, { 2218, 2, 50 }, { 3311, 1, 60 }, { 5849, 6, 70 }, { 6600, 0, 60 },
 };
-static const WKnotF fk_offs[] = { { 0.12f, 14.0f }, { 0.5f, 40.0f }, { 0.88f, 14.0f } };
-static const WBranch br[] = { { 3500, 3950, 5, fk_offs, 3, NULL, 0, BR_SIDE_FLAT, BR_SIDE_FLAT, 0, 1, 0 } };
 static const WJunc q_jn[] = { { 1000, 90.0f, 4, 200.0f, 22.0f, 7.0f } };
 static const WOver ov[] = {
     { 47, 50, OV_GANTRY }, { 150, 154, OV_PIPE }, { 330, 334, OV_PIPE }, { 560, 564, OV_PIPE }, { 1300, 1304, OV_PIPE }, { 6420, 6424, OV_GANTRY },
@@ -135,10 +133,11 @@ static const WRule rules[] = {
     RULE(3311, 4763, KP_FENCE, RS_LEFT, 16, 0.4f, 0, 0, 0.1f, 16, 16, 0, 0),
     RULE(3311, 4763, KP_LIGHTTOWER, RS_BOTH, 110, 4.0f, 6, 0.5f, 0.0f, 20, 26, 0, 0),
     RULE(3340, 3480, KP_WATERTOWER, RS_LEFT, 400, 22.0f, 4, 0, 0.0f, 0, 0, 0, 0),
+    RULE(3340, 4000, KP_WAREHOUSE, RS_LEFT, 110, 18.0f, 6, 2.0f, 0.0f, 8, 10, -1, 0),
+    RULE(3340, 4000, KP_TANK, RS_LEFT, 150, 40.0f, 6, 3.0f, 0.0f, 0, 0, 0, 0),
+    RULE(3340, 4000, KP_CONTAINERS, RS_LEFT, 70, 10.0f, 4, 2.0f, 0.1f, 0, 0, 0, 0),
+    RULE(3340, 4000, KP_HOARDING, RS_RIGHT, 140, 1.8f, 6, 0, 0.2f, 3.0f, 3.4f, -1, 0),
     RULE(3340, 4000, KP_PIPERACK, RS_LEFT, 120, 16.0f, 4, 0.5f, 0.0f, 30, 30, 0, 0),
-    RULE(3500, 3950, KP_SCREE, RS_RIGHT, 18, 5.0f, 4, 2.0f, 0.1f, 1.3f, 2.0f, 0, RF_ANYSIDE),
-    RULE(3500, 3950, KP_ROCK, RS_RIGHT, 14, 4.0f, 3, 2.0f, 0.2f, 1.0f, 2.2f, 0, RF_ANYSIDE),
-    RULE(3500, 3950, KP_CONES, RS_RIGHT, 30, 3.0f, 3, 0.3f, 0.3f, 0, 0, 0, RF_ANYSIDE),
     RULE(4000, 4700, KP_WAREHOUSE, RS_LEFT, 260, 24.0f, 6, 2.0f, 0.0f, 8, 10, -1, 0),
     RULE(4000, 4700, KP_SILO, RS_LEFT, 180, 30.0f, 6, 2.0f, 0.0f, 0, 0, 0, 0),
     RULE(4300, 4700, KP_HOARDING, RS_LEFT, 150, 1.8f, 6, 0, 0.2f, 3.0f, 3.4f, -1, 0),
@@ -188,7 +187,7 @@ const WLoc LOC_quarry_run = {
         .nsd = (int)(sizeof sd / sizeof sd[0]), .sd = sd, .side_l = BR_SIDE_ROCKCUT, .side_r = BR_SIDE_FLAT, .start_off = 0, .snow_y = 0,
         .path = path, .npath = (int)(sizeof path / sizeof path[0]),
         .prof = prof, .nprof = (int)(sizeof prof / sizeof prof[0]), .ps = ps, .nps = (int)(sizeof ps / sizeof ps[0]),
-        .br = br, .nbr = 1, .jn = q_jn, .njn = 1, .xg = NULL, .nxg = 0,
+        .br = NULL, .nbr = 0, .jn = q_jn, .njn = 1, .xg = NULL, .nxg = 0,
         .routes = NULL, .nroutes = 0, .kit = NULL, .nkit = 0,
         .ov = ov, .nov = (int)(sizeof ov / sizeof ov[0]),
         .bank_gain = 1.0f, .bank_max = 0.04f, .traffic_per_10s = 1.2f, .lap_estimate = 135.0f,

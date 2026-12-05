@@ -83,8 +83,6 @@ static const WPSec ps[] = {
     { 0, 0, 0 }, { 700, 1, 90 }, { 1480, 5, 40 }, { 1650, 1, 40 }, { 2434, 2, 80 }, { 3240, 1, 70 }, { 4257, 3, 90 }, { 5044, 1, 80 },
     { 5489, 9, 70 }, { 5850, 4, 40 }, { 6350, 9, 40 }, { 6600, 1, 70 }, { 7290, 8, 90 }, { 7700, 0, 90 },
 };
-static const WKnotF fk_offs[] = { { 0.12f, 14.0f }, { 0.5f, 40.0f }, { 0.88f, 14.0f } };
-static const WBranch br[] = { { 1830, 2330, 7, fk_offs, 3, NULL, 0, BR_SIDE_HILL, BR_SIDE_HILL, 0, 1, 0 } };
 static const WJunc g_jn[] = { { 4720, 90.0f, 6, 200.0f, 22.0f, 7.0f } };
 static const WXing xg[] = { { 1558, 4257 } };
 static const WOver ov[] = {
@@ -201,7 +199,7 @@ const WLoc LOC_gull_head = {
         .nsd = (int)(sizeof sd / sizeof sd[0]), .sd = sd, .side_l = BR_SIDE_CLIFF, .side_r = BR_SIDE_HILL, .start_off = 0, .snow_y = 0,
         .path = path, .npath = (int)(sizeof path / sizeof path[0]),
         .prof = prof, .nprof = (int)(sizeof prof / sizeof prof[0]), .ps = ps, .nps = (int)(sizeof ps / sizeof ps[0]),
-        .br = br, .nbr = 1, .jn = g_jn, .njn = 1, .xg = xg, .nxg = 1,
+        .br = NULL, .nbr = 0, .jn = g_jn, .njn = 1, .xg = xg, .nxg = 1,
         .routes = routes, .nroutes = 2, .kit = NULL, .nkit = 0,
         .ov = ov, .nov = (int)(sizeof ov / sizeof ov[0]),
         .bank_gain = 1.0f, .bank_max = 0.04f, .traffic_per_10s = 2.0f, .lap_estimate = 145.0f,

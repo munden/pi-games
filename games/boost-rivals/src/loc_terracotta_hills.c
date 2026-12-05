@@ -45,7 +45,9 @@ static const WSide sd[] = {
     { 1292, 2557, BR_SIDE_HILL, BR_SIDE_CLIFF },         /* the switchbacks: terraced hill on the left, the valley dropping away on the right */
     { 2557, 3336, BR_SIDE_HILL, BR_SIDE_CLIFF },         /* the village on the hill, the view on the right */
     { 3336, 3664, BR_SIDE_HILL, BR_SIDE_CLIFF },
-    { 3664, 5150, BR_SIDE_FLAT, BR_SIDE_FLAT },          /* plane road */
+    { 3664, 4230, BR_SIDE_FLAT, BR_SIDE_FLAT },          /* plane road */
+    { 4230, 4820, BR_SIDE_HILL, BR_SIDE_HILL },          /* farm yard knoll around the fork */
+    { 4820, 5150, BR_SIDE_FLAT, BR_SIDE_FLAT },
     { 5150, 5300, BR_SIDE_ROCKCUT, BR_SIDE_ROCKCUT },    /* ochre gorge */
     { 5560, 5741, BR_SIDE_ROCKCUT, BR_SIDE_ROCKCUT },
     { 5741, 6600, BR_SIDE_HILL, BR_SIDE_CLIFF },         /* windmill ridge */
@@ -78,8 +80,6 @@ static const WPSec ps[] = {
     { 0, 0, 0 }, { 759, 3, 40 }, { 1290, 2, 70 }, { 2557, 4, 70 }, { 3336, 2, 60 }, { 3664, 8, 90 }, { 4860, 1, 60 }, { 5150, 9, 60 },
     { 5300, 5, 30 }, { 5560, 9, 30 }, { 5741, 1, 70 }, { 6600, 1, 40 }, { 7978, 0, 80 },
 };
-static const WKnotF fk_offs[] = { { 0.12f, 14.0f }, { 0.5f, 40.0f }, { 0.88f, 14.0f } };
-static const WBranch br[] = { { 4300, 4750, 7, fk_offs, 3, NULL, 0, BR_SIDE_FLAT, BR_SIDE_FLAT, 0, 1, 0 } };
 static const WJunc t_jn[] = { { 3150, 90.0f, 6, 200.0f, 22.0f, 7.0f } };
 static const WXing xg[] = { { 1083, 4028 } };
 static const WOver ov[] = {
@@ -180,10 +180,6 @@ static const WRule rules[] = {
     RULE(3664, 4860, KP_BUSH, RS_BOTH, 11, 4.2f, 3, 1.5f, 0.3f, 0.9f, 1.3f, 0, 0),
     RULE(3664, 4860, KP_HEDGE, RS_BOTH, 16, 1.8f, 1, 0.2f, 0.4f, 12, 14, 0, 0),
     RULE(4010, 4048, KP_ROCK, RS_BOTH, 16, 3.0f, 3, 1.0f, 0.2f, 0.8f, 1.5f, 0, RF_ANYSIDE),
-    RULE(4300, 4750, KP_BROAD, RS_RIGHT, 22, 6.0f, 4, 2.0f, 0.1f, 1.1f, 1.5f, -1, RF_ANYSIDE),
-    RULE(4300, 4750, KP_BARN, RS_RIGHT, 150, 50.0f, 6, 2.0f, 0.0f, 0, 0, -1, 0),
-    RULE(4300, 4750, KP_BENCH, RS_RIGHT, 70, 2.8f, 3, 0.3f, 0.2f, 0, 0, 0, RF_ANYSIDE),
-    RULE(4300, 4750, KP_HEDGE, RS_RIGHT, 14, 4.0f, 1, 0.2f, 0.1f, 10, 12, 0, RF_ANYSIDE),
     RULE(4760, 4860, KP_TERRACE, RS_RIGHT, 30, 12.0f, 0, 0.3f, 0.1f, 2, 3, -1, 0),
 
     /* ---- Ochre Gorge 4860..5741 */
@@ -248,7 +244,7 @@ const WLoc LOC_terracotta_hills = {
         .nsd = (int)(sizeof sd / sizeof sd[0]), .sd = sd, .side_l = BR_SIDE_FLAT, .side_r = BR_SIDE_FLAT, .start_off = 0, .snow_y = 0,
         .path = path, .npath = (int)(sizeof path / sizeof path[0]),
         .prof = prof, .nprof = (int)(sizeof prof / sizeof prof[0]), .ps = ps, .nps = (int)(sizeof ps / sizeof ps[0]),
-        .br = br, .nbr = 1, .jn = t_jn, .njn = 1, .xg = xg, .nxg = 1,
+        .br = NULL, .nbr = 0, .jn = t_jn, .njn = 1, .xg = xg, .nxg = 1,
         .routes = routes, .nroutes = 2, .kit = NULL, .nkit = 0,
         .ov = ov, .nov = (int)(sizeof ov / sizeof ov[0]),
         .bank_gain = 1.0f, .bank_max = 0.04f, .traffic_per_10s = 1.8f, .lap_estimate = 158.0f,

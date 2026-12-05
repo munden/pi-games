@@ -72,8 +72,6 @@ static const WPSec ps[] = {
     { 1770, 6, 20 }, { 1950, 1, 60 }, { 2551, 4, 60 }, { 2891, 6, 60 }, { 3926, 0, 60 }, { 4950, 1, 60 }, { 5514, 7, 60 }, { 5695, 3, 15 },
     { 5795, 7, 15 }, { 6000, 7, 0 },
 };
-static const WKnotF fk_offs[] = { { 0.12f, 12.0f }, { 0.5f, 34.0f }, { 0.88f, 12.0f } };
-static const WBranch br[] = { { 3050, 3500, 5, fk_offs, 3, NULL, 0, BR_SIDE_CITY, BR_SIDE_CITY, 0, 1, 0 } };
 static const WJunc c_jn[] = { { 2700, 90.0f, 4, 200.0f, 22.0f, 7.0f } };
 static const WOver ov[] = {
     { 47, 50, OV_GANTRY }, { 1050, 1054, OV_FOOTBRIDGE }, { 2080, 2112, OV_CANOPY }, { 2600, 2604, OV_FOOTBRIDGE }, { 4150, 4154, OV_FOOTBRIDGE },
@@ -162,11 +160,6 @@ static const WRule rules[] = {
     RULE(2891, 3926, KP_CRANE, RS_LEFT, 300, 8.0f, 20, 3.0f, 0.0f, 14, 16, 0, RF_WATER | RF_ANYSIDE),
     RULE(2891, 3926, KP_CHIMNEY, RS_RIGHT, 340, 40.0f, 10, 3.0f, 0.0f, 0, 0, 0, RF_ANYSIDE),
     RULE(2891, 3926, KP_PLANTER, RS_RIGHT, 24, -0.4f, 2, 0.1f, 0.4f, 0, 0, 0, 0),
-    RULE(3050, 3500, KP_BROAD, RS_RIGHT, 18, 6.0f, 3, 2.0f, 0.1f, 1.1f, 1.5f, -1, RF_ANYSIDE),
-    RULE(3050, 3500, KP_HEDGE, RS_RIGHT, 12, 2.4f, 1, 0.2f, 0.3f, 8, 10, 0, RF_ANYSIDE),
-    RULE(3050, 3500, KP_BENCH, RS_RIGHT, 50, 3.2f, 3, 0.3f, 0.3f, 0, 0, 0, RF_ANYSIDE),
-    RULE(3050, 3500, KP_KIOSK, RS_RIGHT, 150, 8.0f, 4, 0, 0.0f, 0, 0, -1, RF_ANYSIDE),
-    RULE(3040, 3510, KP_TERRACE, RS_RIGHT, 32, 50.0f, 0, 0.5f, 0.08f, 3, 5, -1, 0),
 
     /* ---- Boatyard and Lock 3926..4938 */
     RULE(3926, 4938, KP_BOAT, RS_LEFT, 20, 10.0f, 4, 3.0f, 0.1f, 1.0f, 2.0f, -1, RF_WATER),
@@ -220,7 +213,7 @@ const WLoc LOC_old_canal_town = {
         .nsd = (int)(sizeof sd / sizeof sd[0]), .sd = sd, .side_l = BR_SIDE_CITY, .side_r = BR_SIDE_CITY, .start_off = 0, .snow_y = 0,
         .path = path, .npath = (int)(sizeof path / sizeof path[0]),
         .prof = prof, .nprof = (int)(sizeof prof / sizeof prof[0]), .ps = ps, .nps = (int)(sizeof ps / sizeof ps[0]),
-        .br = br, .nbr = 1, .jn = c_jn, .njn = 1, .xg = NULL, .nxg = 0,
+        .br = NULL, .nbr = 0, .jn = c_jn, .njn = 1, .xg = NULL, .nxg = 0,
         .routes = NULL, .nroutes = 0, .kit = NULL, .nkit = 0,
         .ov = ov, .nov = (int)(sizeof ov / sizeof ov[0]),
         .bank_gain = 1.0f, .bank_max = 0.03f, .traffic_per_10s = 2.6f, .lap_estimate = 135.0f,
