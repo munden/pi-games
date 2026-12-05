@@ -83,12 +83,12 @@ static const WRoute routes[] = { { "slot canyon", ROUTE_RANGE_LOOP, 2061, 4211, 
 #define RULE(s0, s1, prop, side, spc, setb, js, jo, skip, p0, p1, var, fl) { s0, s1, prop, side, spc, setb, js, jo, skip, p0, p1, var, fl }
 static const WRule rules[] = {
     /* ---- Canyon Mouth 0..361 and the run back 8800..9287: ledged walls, hoodoos, saguaro */
-    RULE(8, 361, KPX_MASS, RS_BOTH, 40, 7.0f, 0, 0, 0, 34.0f, 50.0f, -1, 0),
+    RULE(8, 361, KPX_MASS, RS_BOTH, 40, 12.0f, 0, 0, 0, 34.0f, 50.0f, -1, 0),
     RULE(8, 361, KP_CANYONWALL, RS_BOTH, 80, 8.0f, 2, 0, 0.1f, 0, 0, 0, 0),
     RULE(8, 361, KPX_HOODOO, RS_RIGHT, 120, 24.0f, 8, 6.0f, 0.1f, 0.9f, 1.3f, -1, RF_ANYSIDE),
     RULE(8, 361, KPX_SAGUARO, RS_BOTH, 46, 5.0f, 5, 1.5f, 0.2f, 0.9f, 1.3f, -1, 0),
     RULE(8, 361, KPX_SCRUB, RS_BOTH, 28, 4.0f, 3, 1.0f, 0.1f, 0.9f, 1.3f, -1, 0),
-    RULE(8800, 9280, KPX_MASS, RS_BOTH, 40, 7.0f, 0, 0, 0, 34.0f, 50.0f, -1, 0),
+    RULE(8800, 9280, KPX_MASS, RS_BOTH, 40, 12.0f, 0, 0, 0, 34.0f, 50.0f, -1, 0),
     RULE(8800, 9280, KP_CANYONWALL, RS_BOTH, 80, 8.0f, 2, 0, 0.1f, 0, 0, 0, 0),
     RULE(8800, 9280, KPX_SAGUARO, RS_BOTH, 46, 5.0f, 5, 1.5f, 0.2f, 0.9f, 1.3f, -1, 0),
     RULE(8800, 9280, KPX_SCRUB, RS_BOTH, 28, 4.0f, 3, 1.0f, 0.1f, 0.9f, 1.3f, -1, 0),
@@ -103,13 +103,13 @@ static const WRule rules[] = {
     RULE(380, 880, KPX_MASS, RS_BOTH, 60, 40.0f, 0, 0, 0, 26.0f, 38.0f, -1, RF_ANYSIDE),
 
     /* ---- Dam Crest 891..1284: the dam face on the left, a spillway, the reservoir right */
-    RULE(900, 1280, KP_DAMWALL, RS_LEFT, 120, 6.0f, 0, 0, 0, 0, 0, 0, 0),
+    RULE(900, 1280, KP_DAMWALL, RS_LEFT, 120, 16.0f, 0, 0, 0, 0, 0, 0, 0),
     RULE(900, 1280, KP_LIGHTTOWER, RS_LEFT, 90, 0.8f, 0, 0, 0, 18, 18, 0, RF_DECK),
     RULE(900, 1280, KPX_MASS, RS_RIGHT, 40, 30.0f, 0, 0, 0, 30.0f, 44.0f, -1, RF_ANYSIDE),
     RULE(900, 1280, KP_BOAT, RS_RIGHT, 80, 36.0f, 8, 8.0f, 0.3f, 1.2f, 1.8f, -1, RF_WATER | RF_ANYSIDE),
 
     /* ---- Canyon Straight 1284..2226 (the wash under 1780..1950 has no scenery) */
-    RULE(1284, 1800, KPX_MASS, RS_BOTH, 40, 7.0f, 0, 0, 0, 36.0f, 52.0f, -1, 0),
+    RULE(1284, 1800, KPX_MASS, RS_BOTH, 40, 12.0f, 0, 0, 0, 36.0f, 52.0f, -1, 0),
     RULE(1284, 1800, KP_CANYONWALL, RS_BOTH, 80, 8.0f, 2, 0, 0.1f, 0, 0, 0, 0),
     RULE(1284, 1800, KPX_HOODOO, RS_BOTH, 150, 26.0f, 10, 6.0f, 0.1f, 0.9f, 1.4f, -1, RF_ANYSIDE),
     RULE(1284, 1800, KPX_JUNIPER, RS_BOTH, 54, 9.0f, 5, 2.0f, 0.2f, 0.55f, 0.9f, -1, 0),
@@ -122,14 +122,14 @@ static const WRule rules[] = {
     RULE(1950, 1975, KP_ROCK, RS_BOTH, 24, 3.0f, 4, 1.0f, 0.2f, 1.2f, 2.0f, 0, 0),
     RULE(1700, 1975, KPX_HOODOO, RS_BOTH, 50, 20.0f, 8, 3.0f, 0.1f, 2.2f, 2.8f, -1, RF_ANYSIDE),
     RULE(1700, 1975, KP_ROCK, RS_BOTH, 48, 12.0f, 6, 4.0f, 0.2f, 1.5f, 3.0f, 0, RF_ANYSIDE),
-    RULE(1900, 2226, KPX_MASS, RS_BOTH, 40, 7.0f, 0, 0, 0, 36.0f, 52.0f, -1, 0),
+    RULE(1900, 2226, KPX_MASS, RS_BOTH, 40, 12.0f, 0, 0, 0, 36.0f, 52.0f, -1, 0),
     RULE(1900, 2226, KP_CANYONWALL, RS_BOTH, 80, 8.0f, 2, 0, 0.1f, 0, 0, 0, 0),
     RULE(1900, 2226, KPX_JUNIPER, RS_BOTH, 60, 9.0f, 5, 2.0f, 0.2f, 0.55f, 0.9f, -1, 0),
     RULE(1900, 2226, KPX_SCRUB, RS_BOTH, 28, 4.5f, 3, 1.0f, 0.15f, 0.9f, 1.4f, -1, 0),
 
     /* ---- Slot Canyon 2226..4137: tall close walls, light shafts, the rock tunnel */
-    RULE(2226, 2330, KPX_MASS, RS_BOTH, 36, 7.0f, 0, 0, 0, 44.0f, 62.0f, -1, 0),
-    RULE(2480, 4137, KPX_MASS, RS_BOTH, 36, 7.0f, 0, 0, 0, 44.0f, 62.0f, -1, 0),
+    RULE(2226, 2330, KPX_MASS, RS_BOTH, 36, 12.0f, 0, 0, 0, 44.0f, 62.0f, -1, 0),
+    RULE(2480, 4137, KPX_MASS, RS_BOTH, 36, 12.0f, 0, 0, 0, 44.0f, 62.0f, -1, 0),
     RULE(2226, 4137, KPX_LIGHTSHAFT, RS_BOTH, 80, 10.0f, 12, 3.0f, 0.25f, 0, 0, -1, RF_ANYSIDE),
     RULE(2480, 4137, KP_SCREE, RS_BOTH, 80, 5.0f, 5, 1.5f, 0.3f, 0, 0, 0, 0),
     RULE(2226, 4137, KPX_SCRUB, RS_BOTH, 28, 4.0f, 4, 1.0f, 0.3f, 0.8f, 1.2f, -1, 0),
@@ -137,8 +137,8 @@ static const WRule rules[] = {
     RULE(2321, 2324, KP_PORTAL_ROCK, RS_RIGHT, 3, 0, 0, 0, 0, 0, 0, 0, RF_ROAD),
 
     /* ---- Mesa Run 4137..5400: open desert, hoodoo fields, no scenery under the bridge (4330..4540) */
-    RULE(4137, 4330, KPX_MASS, RS_BOTH, 40, 7.0f, 0, 0, 0, 30.0f, 44.0f, -1, 0),
-    RULE(5150, 5400, KPX_MASS, RS_LEFT, 40, 7.0f, 0, 0, 0, 24.0f, 40.0f, -1, 0),
+    RULE(4137, 4330, KPX_MASS, RS_BOTH, 40, 12.0f, 0, 0, 0, 30.0f, 44.0f, -1, 0),
+    RULE(5150, 5400, KPX_MASS, RS_LEFT, 40, 12.0f, 0, 0, 0, 24.0f, 40.0f, -1, 0),
     RULE(4540, 5150, KPX_MASS, RS_BOTH, 60, 70.0f, 0, 0, 0, 24.0f, 36.0f, -1, RF_ANYSIDE),
     RULE(4137, 5400, KPX_HOODOO, RS_BOTH, 120, 24.0f, 10, 6.0f, 0.1f, 0.9f, 1.5f, -1, RF_ANYSIDE),
     RULE(4137, 5400, KPX_SAGUARO, RS_BOTH, 46, 6.0f, 5, 1.5f, 0.2f, 0.9f, 1.4f, -1, 0),
@@ -160,14 +160,14 @@ static const WRule rules[] = {
     RULE(5400, 5760, KPX_SCRUB, RS_BOTH, 28, 5.0f, 3, 1.0f, 0.1f, 0.9f, 1.4f, -1, 0),
     RULE(5400, 5760, KP_DEAD, RS_BOTH, 50, 10.0f, 6, 2.0f, 0.2f, 0, 0, 0, 0),
     RULE(5400, 5760, KPX_HOODOO, RS_BOTH, 150, 30.0f, 10, 6.0f, 0.2f, 0.9f, 1.3f, -1, RF_ANYSIDE),
-    RULE(5760, 6517, KPX_MASS, RS_LEFT, 40, 7.0f, 0, 0, 0, 24.0f, 40.0f, -1, 0),
+    RULE(5760, 6517, KPX_MASS, RS_LEFT, 40, 12.0f, 0, 0, 0, 24.0f, 40.0f, -1, 0),
     RULE(5760, 6517, KPX_JUNIPER, RS_BOTH, 46, 8.0f, 5, 2.0f, 0.2f, 0.55f, 0.9f, -1, 0),
     RULE(5760, 6517, KPX_SAGUARO, RS_RIGHT, 54, 6.0f, 5, 1.5f, 0.2f, 0.9f, 1.4f, -1, 0),
     RULE(5760, 6517, KPX_SCRUB, RS_BOTH, 28, 4.5f, 3, 1.0f, 0.1f, 0.9f, 1.4f, -1, 0),
     RULE(5760, 6517, KPX_HOODOO, RS_RIGHT, 130, 26.0f, 8, 6.0f, 0.1f, 0.9f, 1.4f, -1, RF_ANYSIDE),
 
     /* ---- Mesa Switchbacks 6517..8146 */
-    RULE(6517, 7030, KPX_MASS, RS_LEFT, 40, 7.0f, 0, 0, 0, 30.0f, 44.0f, -1, 0),
+    RULE(6517, 7030, KPX_MASS, RS_LEFT, 40, 12.0f, 0, 0, 0, 30.0f, 44.0f, -1, 0),
     RULE(6517, 8146, KPX_JUNIPER, RS_BOTH, 46, 6.0f, 5, 2.0f, 0.2f, 0.55f, 0.9f, -1, 0),
     RULE(6517, 8146, KPX_SCRUB, RS_BOTH, 28, 4.0f, 3, 1.0f, 0.1f, 0.9f, 1.4f, -1, 0),
     RULE(6517, 8146, KP_ROCK, RS_BOTH, 48, 2.0f, 5, 1.5f, 0.2f, 0.8f, 1.8f, 0, 0),
@@ -176,7 +176,7 @@ static const WRule rules[] = {
     RULE(7030, 7890, KP_SCREE, RS_BOTH, 80, 9.0f, 5, 2.0f, 0.2f, 0, 0, 0, 0),
 
     /* ---- Mine Ridge 7890..8800 */
-    RULE(7890, 8800, KPX_MASS, RS_BOTH, 40, 7.0f, 0, 0, 0, 26.0f, 42.0f, -1, 0),
+    RULE(7890, 8800, KPX_MASS, RS_BOTH, 40, 12.0f, 0, 0, 0, 26.0f, 42.0f, -1, 0),
     RULE(8150, 8580, KPX_HEADFRAME, RS_RIGHT, 150, 20.0f, 0, 0, 0, 0, 0, 0, 0),
     RULE(8150, 8580, KPX_WESTFRONT, RS_LEFT, 60, 12.0f, 4, 1.0f, 0.3f, 0.9f, 1.0f, -1, 0),
     RULE(7890, 8800, KPX_JUNIPER, RS_BOTH, 54, 8.0f, 5, 2.0f, 0.2f, 0.55f, 0.9f, -1, 0),
@@ -184,7 +184,7 @@ static const WRule rules[] = {
     RULE(7890, 8800, KPX_SAGUARO, RS_BOTH, 60, 7.0f, 5, 1.5f, 0.2f, 0.9f, 1.4f, -1, 0),
     RULE(7890, 8800, KPX_HOODOO, RS_RIGHT, 130, 26.0f, 8, 6.0f, 0.1f, 0.9f, 1.4f, -1, RF_ANYSIDE),
     /* ---- the slot canyon's connector (RF_CONN): canyon masses, hoodoos, saguaros and scrub */
-    RULE(0, 360, KPX_MASS, RS_BOTH, 40, 7.0f, 0, 0, 0, 34.0f, 50.0f, -1, RF_CONN),
+    RULE(0, 360, KPX_MASS, RS_BOTH, 40, 12.0f, 0, 0, 0, 34.0f, 50.0f, -1, RF_CONN),
     RULE(0, 360, KP_CANYONWALL, RS_BOTH, 80, 8.0f, 2, 0, 0.1f, 0, 0, 0, RF_CONN),
     RULE(0, 360, KPX_HOODOO, RS_BOTH, 120, 24.0f, 8, 6.0f, 0.1f, 0.9f, 1.3f, -1, RF_CONN | RF_ANYSIDE),
     RULE(0, 360, KPX_SAGUARO, RS_BOTH, 46, 5.0f, 5, 1.5f, 0.2f, 0.9f, 1.3f, -1, RF_CONN),

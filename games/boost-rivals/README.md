@@ -1634,3 +1634,4 @@ and a rubber band that eases less on hard events. The results are decided mostly
 **Soak (ASan/UBSan)**: all 120 events start, 124 event legs run to the finish with the full tick, no sanitizer output, no FATAL. `make check` passes in both builds.
 **Screenshots** (960x540, 4 per sheet): pack fight, takedown with a rival wreck cutaway, junction in the city, fork road, duel on Marina Mile; rivals are on the road, facing forward and not inside each
 other. Not shown clearly: a fork with rivals splitting and a duel rival in view late in the race (it was behind the player).
+- Round 4 follow-up: the Redrock dam wall (forward s 900-1280, right side when driven in reverse) is now set back 16 m, Redrock mass setbacks are 12 m, and rock masses beside a bend are pushed out by the worst approach along their length.
