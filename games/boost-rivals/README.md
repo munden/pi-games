@@ -373,3 +373,11 @@ repeated objects and additive glow sprites sell the speed; city facades and neon
 `world_tracks.c`, textures in `world_tex.c`, looks and lamp pools in `world_theme.c`. Dev switches: `BR_TRACK`,
 `BR_TRACKSWAP=n` (load the next layout after n frames). Queries for other modules are in the T2 block of `br.h`:
 `br_track_rules`, `br_track_grid`, `br_track_respawn`, `br_track_traffic_ok`, `br_track_lanes`, `br_world_lights`.
+
+Visual pass: the road is built per lane from 128x64 asphalt tiles (3x5 cm texels, wheel tracks, aggregate, cracks, patches)
+with mip tiles for far LODs, crisp lane paint, rumble kerbs, W-beam rails and jersey barriers as real geometry, and
+decals (skids, oil, patches, manholes, grates, arrows) placed by hash. Ground uses 64x64 materials in four 128x128
+sheets. Roadside enclosure comes from layered alpha-cut walls (pine, broadleaf, hedge, fence, stone, railing), a lit city
+canyon (64x128 facade tiles, shop fronts, awnings, set-back towers, neon), overhead gantries, and three hazy backdrop
+rings (ridges or skylines) plus clouds or stars. Files: `world_road.c`, `world_walls.c`, `world_tex_road.c`,
+`world_tex_env.c`. Dev switch `BR_WSKIP=ground,road`.

@@ -13,16 +13,15 @@
 #include "world.h"
 
 typedef struct {
-    PG_Mesh *a[3], *b[3];                      /* scenery sheet (paint.c) */
-    PG_Mesh *ba[3], *bb[3];                    /* facades (unlit) */
-    PG_Mesh *ga[3], *gb[3];                    /* neon panels and signs (unlit) */
+    PG_Mesh *m[SC_N][3][2];                    /* [category][lod][ascending / descending] */
     PG_V3 origin;
     BR_Light *lt; int nlt;
 } SegScn;
 static SegScn *SC;
 static int nseg_built;
-static PG_Mesh *m_sky, *m_stars, *m_floor, *m_ridge;
-static float ridge_r = 1250.0f;
+static PG_Mesh *m_sky, *m_stars, *m_floor, *m_ridge[3], *m_cloud;
+static int floor_mat;
+static const float RING_R[3] = { 1230.0f, 1150.0f, 1070.0f };
 
 typedef struct { float s; int side, pict; } Sign;
 static Sign signs[160];
@@ -65,8 +64,8 @@ static PG_Mesh *build_sky(void)
 static PG_Mesh *build_stars(void)
 {
     BR_MB *mb = br_mb_new();
-    static const float rr[4] = { 1700, 1700, 1400, 700 }, ry[4] = { 80, 520, 1250, 1620 };
-    const int ns = 12;
+    static const float rr[4] = { 1700, 1650, 1300, 500 }, ry[4] = { 650, 950, 1350, 1620 };   /* above the cloud layer only */
+    const int ns = 24;
     BR_UV uv = wk_uv(WK_STARS);
     for (int i = 0; i < ns; i++) {
         float a0 = PG_TAU * (float)i / (float)ns, a1 = PG_TAU * (float)(i + 1) / (float)ns;
@@ -77,7 +76,7 @@ static PG_Mesh *build_stars(void)
             float flip = (i + k) & 1 ? 1.0f : 0.0f;
             float u0 = flip ? uv.u1 : uv.u0, u1 = flip ? uv.u0 : uv.u1;
             float t[8] = { u0, uv.v1, u1, uv.v1, u1, uv.v0, u0, uv.v0 };
-            float fade = k == 0 ? 0.35f : 1.0f;                       /* fewer stars right at the horizon haze */
+            float fade = k == 0 ? 0.55f : 1.0f;
             PG_Color c[4] = { col3(255 * fade, 255 * fade, 255 * fade), col3(255 * fade, 255 * fade, 255 * fade), col3(255, 255, 255), col3(255, 255, 255) };
             br_mb_quad(mb, p, t, c, &in, 0);
         }
@@ -91,10 +90,11 @@ static PG_Mesh *build_floor(void)
 {
     const WTheme *th = w_theme();
     int mat = th->backdrop == 0 ? W2_SEA : th->backdrop == 1 ? W2_CITY : W2_VALLEY;
+    floor_mat = mat;
     BR_UV uv0 = w2_uv(mat);
     BR_MB *mb = br_mb_new();
-    static const float R[] = { 0, 40, 110, 260, 520, 1100, 5200 };
-    const int nr = 7, ns = 12;
+    static const float R[] = { 0, 30, 70, 130, 230, 420, 800, 1600, 5200 };
+    const int nr = 9, ns = 16;
     for (int i = 0; i < ns; i++) {
         float a0 = PG_TAU * (float)i / (float)ns, a1 = PG_TAU * (float)(i + 1) / (float)ns;
         for (int k = 0; k + 1 < nr; k++) {
@@ -114,25 +114,66 @@ static PG_Mesh *build_floor(void)
     return m;
 }
 
-static PG_Mesh *build_ridge(void)
+static int ring_tex_id(int ring)
 {
     const WTheme *th = w_theme();
+    if (th->backdrop == 1) return ring == 0 ? WK_SKYLINE : ring == 1 ? WK_SKYLINE2 : -1;
+    if (th->backdrop == 0) return ring == 0 ? WK_RIDGE : ring == 1 ? WK_RIDGE2 : -1;
+    return ring == 0 ? WK_RIDGE : ring == 1 ? WK_RIDGE2 : WK_RIDGE3;
+}
+
+/* far ranges or skyline rings: three layers with rising haze, nearer layers lower and darker */
+static PG_Mesh *build_ridge(int ring)
+{
+    const WTheme *th = w_theme();
+    int id = ring_tex_id(ring);
+    if (id < 0) return NULL;
     BR_MB *mb = br_mb_new();
-    BR_UV uv = wk_uv(th->backdrop == 1 ? WK_SKYLINE : WK_RIDGE);
+    BR_UV uv = wk_uv(id);
+    static const float hs[3] = { 1.0f, 0.62f, 0.40f }, haze[3] = { 0.55f, 0.36f, 0.18f };
+    float R = RING_R[ring];
     const int ns = 24;
     for (int i = 0; i < ns; i++) {
         float a0 = PG_TAU * (float)i / (float)ns, a1 = PG_TAU * (float)(i + 1) / (float)ns, am = 0.5f * (a0 + a1);
-        float h = th->ridge_h * (0.75f + 0.5f * rnd((uint32_t)i, 3, 5));
-        if (th->backdrop == 0) { if (rnd((uint32_t)i, 8, 1) < 0.45f) continue; h *= 0.55f; }       /* coast: low hills here and there, open sea between */
-        PG_V3 p[4] = { pg_v3(sinf(a0) * ridge_r, -8, -cosf(a0) * ridge_r), pg_v3(sinf(a1) * ridge_r, -8, -cosf(a1) * ridge_r),
-                       pg_v3(sinf(a1) * ridge_r, h, -cosf(a1) * ridge_r), pg_v3(sinf(a0) * ridge_r, h, -cosf(a0) * ridge_r) };
+        float h = th->ridge_h * hs[ring] * (0.75f + 0.5f * rnd((uint32_t)i + (uint32_t)ring * 31u, 3, 5));
+        if (th->backdrop == 0) { if (rnd((uint32_t)i + (uint32_t)ring * 17u, 8, 1) < 0.45f) continue; h *= 0.55f; }       /* coast: low hills here and there, open sea between */
+        PG_V3 p[4] = { pg_v3(sinf(a0) * R, -8, -cosf(a0) * R), pg_v3(sinf(a1) * R, -8, -cosf(a1) * R),
+                       pg_v3(sinf(a1) * R, h, -cosf(a1) * R), pg_v3(sinf(a0) * R, h, -cosf(a0) * R) };
         PG_V3 in = pg_v3(-sinf(am), 0, cosf(am));
-        float flip = (i & 1) ? 1.0f : 0.0f;
+        float flip = ((i + ring) & 1) ? 1.0f : 0.0f;
         float u0 = flip ? uv.u1 : uv.u0, u1 = flip ? uv.u0 : uv.u1;
         float t[8] = { u0, uv.v1, u1, uv.v1, u1, uv.v0, u0, uv.v0 };
-        PG_Color lo = mixc(th->ridge_tint, th->fog, 0.55f), hi = th->ridge_tint;
+        PG_Color tint = th->backdrop == 1 ? mixc(th->ridge_tint, pg_rgb(255, 255, 255), 0.25f) : th->ridge_tint;
+        PG_Color hi = mixc(tint, th->fog, haze[ring]);
+        PG_Color lo = mixc(tint, th->fog, 0.75f);
         PG_Color c[4] = { lo, lo, hi, hi };
         br_mb_quad(mb, p, t, c, &in, 0);
+    }
+    PG_Mesh *m = br_mb_finish(mb, pg_v3(0, 0, 0), 0);
+    br_mb_free(mb);
+    return m;
+}
+
+static PG_Mesh *build_cloud(void)
+{
+    const WTheme *th = w_theme();
+    BR_MB *mb = br_mb_new();
+    BR_UV uv = wk_uv(WK_CLOUD);
+    const int ns = 18;
+    static const float R = 1650.0f;
+    PG_Color base = th->stars ? mixc(th->sky_mid, th->sky_hor, 0.5f) : mixc(th->sky_hor, pg_rgb(255, 240, 230), 0.45f);
+    PG_Color hi = th->stars ? mixc(th->sky_mid, th->sky_hor, 0.25f) : mixc(th->sky_mid, th->sky_hor, 0.35f);
+    for (int band = 0; band < 2; band++) {
+        float y0 = band ? 380.0f : 150.0f, y1 = y0 + (band ? 210.0f : 190.0f);
+        for (int i = 0; i < ns; i++) {
+            float a0 = PG_TAU * (float)i / (float)ns, a1 = PG_TAU * (float)(i + 1) / (float)ns;
+            PG_V3 p[4] = { pg_v3(sinf(a0) * R, y0, -cosf(a0) * R), pg_v3(sinf(a1) * R, y0, -cosf(a1) * R), pg_v3(sinf(a1) * R, y1, -cosf(a1) * R), pg_v3(sinf(a0) * R, y1, -cosf(a0) * R) };
+            float flip = ((i + band) & 1) ? 1.0f : 0.0f;
+            float u0 = flip ? uv.u1 : uv.u0, u1 = flip ? uv.u0 : uv.u1;
+            float t[8] = { u0, uv.v1, u1, uv.v1, u1, uv.v0, u0, uv.v0 };
+            PG_Color c[4] = { base, base, hi, hi };
+            br_mb_quad(mb, p, t, c, NULL, 1);
+        }
     }
     PG_Mesh *m = br_mb_finish(mb, pg_v3(0, 0, 0), 0);
     br_mb_free(mb);
@@ -178,18 +219,6 @@ static void add_light(SegScn *sc, PG_V3 pos, PG_Color col, float size, int kind,
 }
 
 /* ---------------------------------------------------------------- object emitters (scenery sheet) */
-static void cone(BR_MB *mb, PG_V3 base, float radius, float height, int n, BR_UV uv, PG_Color col, float yaw0)
-{
-    PG_V3 apex = pg_v3(base.x, base.y + height, base.z);
-    for (int i = 0; i < n; i++) {
-        float a0 = yaw0 + PG_TAU * (float)i / (float)n, a1 = yaw0 + PG_TAU * (float)(i + 1) / (float)n, am = 0.5f * (a0 + a1);
-        PG_V3 p0 = pg_v3(base.x + cosf(a0) * radius, base.y, base.z + sinf(a0) * radius), p1 = pg_v3(base.x + cosf(a1) * radius, base.y, base.z + sinf(a1) * radius);
-        PG_V3 hint = pg_v3(cosf(am), 0.5f, sinf(am));
-        float t[6] = { uv.u0, uv.v1, uv.u1, uv.v1, 0.5f * (uv.u0 + uv.u1), uv.v0 };
-        br_mb_tri(mb, p0, p1, apex, t, col, &hint, 0);
-    }
-}
-
 static void emit_lamp(BR_MB *mb, float s, int side, int deck, int lod)
 {
     BR_TrackPoint t; br_track_at(s, &t);
@@ -243,17 +272,17 @@ static void emit_chevron(BR_MB *mb, float s, int side)
     br_mb_quad_uv(mb, p, br_uv_scn(BRS_CHEVRON), NULL, &hint, 0);
 }
 
-static void emit_palm(BR_MB *mb, float s, int side, uint32_t seed)
+static void emit_palm(BR_MB *mb, float s, int side, uint32_t seed, int lod)
 {
     float o = 1.0f + 3.5f * rnd(seed, 1, 1);
     PG_V3 b; place(s, side, o, &b);
     PG_Color cl = shade_at(s, side, o, 1.0f);
     float h = 6.0f + 2.5f * rnd(seed, 2, 1), lean = (rnd(seed, 3, 1) - 0.5f) * 1.6f, yaw = PG_TAU * rnd(seed, 4, 1);
     PG_V3 top = pg_v3(b.x + cosf(yaw) * lean, b.y + h, b.z + sinf(yaw) * lean);
-    br_mb_prism(mb, b, top, 0.26f, 0.13f, 4, br_uv_scn(BRS_PALM_TRUNK), cl, 0);
+    br_mb_prism(mb, b, top, 0.26f, 0.13f, lod == 2 ? 3 : 4, br_uv_scn(BRS_PALM_TRUNK), cl, 0);
     BR_UV fr = br_uv_scn(BRS_FROND);
-    for (int k = 0; k < 4; k++) {
-        float a = yaw + PG_TAU * ((float)k + 0.4f * rnd(seed, 5, (uint32_t)k)) / 4.0f;
+    for (int k = 0; k < (lod == 2 ? 2 : 4); k++) {
+        float a = yaw + PG_TAU * ((float)k + 0.4f * rnd(seed, 5, (uint32_t)k)) / (lod == 2 ? 2.0f : 4.0f);
         PG_V3 dir = pg_v3(cosf(a), 0, sinf(a)), perp = pg_v3(-sinf(a), 0, cosf(a));
         PG_V3 tip = pg_v3_add(top, pg_v3_add(pg_v3_scale(dir, 3.1f), pg_v3(0, -1.0f, 0)));
         PG_V3 mid = pg_v3_add(top, pg_v3(0, 0.25f, 0));
@@ -268,18 +297,23 @@ static void emit_pine(BR_MB *mb, float s, int side, uint32_t seed, int lod, floa
 {
     float o = o0 + (o1 - o0) * rnd(seed, 1, 2);
     PG_V3 b; place(s, side, o, &b);
-    float h = 6.5f + 4.5f * rnd(seed, 2, 2), r = 1.7f + 0.8f * rnd(seed, 3, 2);
+    float h = 6.5f + 4.5f * rnd(seed, 2, 2);
     PG_Color cl = shade_at(s, side, o, 1.0f);
     float sy = w_track_snow();
     if (sy > 0 && b.y > sy - 12.0f) {                           /* frosted crowns at altitude */
         float k = (b.y - (sy - 12.0f)) / 24.0f; k = k > 1 ? 1 : k;
         cl = mixc(cl, col3(235, 240, 250), k * 0.75f);
     }
-    BR_UV uv = br_uv_scn(BRS_PINE);
-    float yaw = PG_TAU * rnd(seed, 4, 2);
-    if (lod == 2) { cone(mb, pg_v3(b.x, b.y, b.z), r * 1.1f, h * 1.3f, 4, uv, cl, yaw); return; }
-    cone(mb, pg_v3(b.x, b.y - 0.2f, b.z), r, h * 0.62f, 5, uv, cl, yaw);
-    cone(mb, pg_v3(b.x, b.y + h * 0.38f, b.z), r * 0.72f, h * 0.62f, 5, uv, cl, yaw + 0.4f);
+    BR_UV uv = wp_uv(rnd(seed, 5, 2) < 0.5f ? WP_PINE0 : WP_PINE1);
+    float yaw = PG_TAU * rnd(seed, 4, 2), hw = h * 0.30f;
+    for (int k = 0; k < (lod == 2 ? 1 : 2); k++) {                    /* crossed alpha cards with a painted tiered pine */
+        float a = yaw + (float)k * PG_PI * 0.5f;
+        PG_V3 dir = pg_v3(cosf(a), 0, sinf(a)), hint = pg_v3(-dir.z, 0, dir.x);
+        PG_V3 bt = pg_v3(b.x, b.y - 0.15f, b.z), tp = pg_v3(b.x, b.y + h, b.z);
+        PG_V3 p[4] = { pg_v3_sub(bt, pg_v3_scale(dir, hw)), pg_v3_add(bt, pg_v3_scale(dir, hw)), pg_v3_add(tp, pg_v3_scale(dir, hw)), pg_v3_sub(tp, pg_v3_scale(dir, hw)) };
+        PG_Color c4[4] = { cl, cl, cl, cl };
+        br_mb_quad_uv(mb, p, uv, c4, &hint, 1);
+    }
 }
 
 static void emit_bush(BR_MB *mb, float s, int side, uint32_t seed)
@@ -287,7 +321,7 @@ static void emit_bush(BR_MB *mb, float s, int side, uint32_t seed)
     float o = 0.9f + 2.2f * rnd(seed, 1, 3);
     PG_V3 b; place(s, side, o, &b);
     PG_Color cl = shade_at(s, side, o, 1.0f);
-    BR_UV uv = br_uv_scn(BRS_BUSH);
+    BR_UV uv = wp_uv(WP_BUSH);
     float yaw = PG_PI * rnd(seed, 2, 3), w = 1.1f + 0.8f * rnd(seed, 3, 3), hh = 1.1f + 0.5f * rnd(seed, 4, 3);
     for (int k = 0; k < 2; k++) {
         float a = yaw + (float)k * PG_PI * 0.5f;
@@ -385,100 +419,20 @@ static void emit_sign(BR_MB *mb_scn, BR_MB *mb_g, const Sign *sg)
     br_mb_quad_uv(mb_g, p, ws_uv(sg->pict), NULL, &hn, 0);
 }
 
-/* ---------------------------------------------------------------- city buildings */
-typedef struct { float s, o, w, l, h; int var, neon; } Bld;
-static int bld_get(int seg, int side, Bld *b)
-{
-    uint32_t sd = (uint32_t)seg * 131u + (uint32_t)(side + 2) * 977u;
-    if (rnd(sd, 1, 1) < 0.08f) return 0;
-    b->s = ((float)seg + 0.5f) * BR_SEG_LEN + (rnd(sd, 2, 1) - 0.5f) * 3.0f;
-    b->w = 14.0f + 7.0f * rnd(sd, 3, 1);
-    b->l = 12.0f + 9.0f * rnd(sd, 4, 1);
-    b->o = 7.0f + 3.0f * rnd(sd, 5, 1);
-    float r = rnd(sd, 6, 1);
-    b->h = 20.0f + 52.0f * r * r;
-    b->var = (int)(rnd(sd, 7, 1) * (float)WB_COUNT) % WB_COUNT;
-    b->neon = rnd(sd, 8, 1) < 0.42f ? 1 + (int)(rnd(sd, 9, 1) * 8.0f) % 8 : 0;
-    return 1;
-}
-
-static void emit_building(BR_MB *mbb, BR_MB *mbg, int seg, int side, int lod, SegScn *sc, int want_lights)
-{
-    Bld b;
-    if (!bld_get(seg, side, &b)) return;
-    BR_TrackPoint t; br_track_at(b.s, &t);
-    if (t.flags & (BR_TF_TUNNEL | BR_TF_BRIDGE | BR_TF_UNDERPASS)) return;
-    if ((side < 0 ? t.side_l : t.side_r) != BR_SIDE_CITY) return;
-    PG_V3 fr; place(b.s, side, b.o, &fr);                      /* centre of the road-facing face at ground level */
-    PG_V3 f = fdir(&t), h = hdir(&t);
-    PG_V3 toroad = pg_v3_scale(h, (float)-side);
-    float hw = b.w * 0.5f;
-    float ybase = fr.y - 0.5f;
-    PG_V3 cL = pg_v3_sub(fr, pg_v3_scale(f, hw)), cR = pg_v3_add(fr, pg_v3_scale(f, hw));
-    PG_V3 back = pg_v3_scale(h, (float)side * b.l);
-    float shade = 0.78f + 0.2f * rnd((uint32_t)seg, (uint32_t)side + 5u, 77);
-    if (lod == 2) shade *= 0.95f;
-    PG_Color cb = col3(255 * shade, 255 * shade, 255 * shade);
-    BR_UV uv = wb_uv(b.var);
-    int tiles = (int)ceilf(b.h / 22.0f);
-    float th = b.h / (float)tiles;
-    int cols = lod < 2 ? (int)(b.w / 8.5f + 0.5f) : 1, dcols = lod < 2 ? (int)(b.l / 8.5f + 0.5f) : 1;
-    if (cols < 1) cols = 1;
-    if (dcols < 1) dcols = 1;
-    PG_Color cd = col3(255 * shade * 0.8f, 255 * shade * 0.8f, 255 * shade * 0.8f);
-    PG_V3 n0 = pg_v3_scale(f, -1.0f);
-    for (int k = 0; k < tiles; k++) {
-        float y0 = ybase + (float)k * th, y1 = y0 + th;
-        for (int c = 0; c < cols; c++) {                        /* the road-facing wall, one texture tile per ~8.5 m x 22 m */
-            PG_V3 a0 = pg_v3_lerp(cL, cR, (float)c / (float)cols), a1 = pg_v3_lerp(cL, cR, (float)(c + 1) / (float)cols);
-            PG_V3 p[4] = { pg_v3(a0.x, y0, a0.z), pg_v3(a1.x, y0, a1.z), pg_v3(a1.x, y1, a1.z), pg_v3(a0.x, y1, a0.z) };
-            PG_Color c4[4] = { cb, cb, cb, cb };
-            br_mb_quad_uv(mbb, p, uv, c4, &toroad, 0);
-        }
-        if (lod < 2)                                            /* the two end faces, seen at an angle while driving past */
-            for (int c = 0; c < dcols; c++) {
-                float f0 = (float)c / (float)dcols, f1 = (float)(c + 1) / (float)dcols;
-                PG_V3 l0 = pg_v3_add(cL, pg_v3_scale(back, f0)), l1 = pg_v3_add(cL, pg_v3_scale(back, f1));
-                PG_V3 r0 = pg_v3_add(cR, pg_v3_scale(back, f0)), r1 = pg_v3_add(cR, pg_v3_scale(back, f1));
-                PG_V3 e0[4] = { pg_v3(l1.x, y0, l1.z), pg_v3(l0.x, y0, l0.z), pg_v3(l0.x, y1, l0.z), pg_v3(l1.x, y1, l1.z) };
-                PG_V3 e1[4] = { pg_v3(r0.x, y0, r0.z), pg_v3(r1.x, y0, r1.z), pg_v3(r1.x, y1, r1.z), pg_v3(r0.x, y1, r0.z) };
-                PG_Color c5[4] = { cd, cd, cd, cd };
-                br_mb_quad_uv(mbb, e0, uv, c5, &n0, 0);
-                br_mb_quad_uv(mbb, e1, uv, c5, &f, 0);
-            }
-    }
-    br_mb_block(mbb);
-    if (b.neon) {
-        float ph = 6.0f + (b.h - 12.0f) * 0.35f * rnd((uint32_t)seg, (uint32_t)side, 91), pw = 5.5f + 2.5f * rnd((uint32_t)seg, (uint32_t)side, 93);
-        PG_V3 c = pg_v3_add(fr, pg_v3_scale(toroad, 0.15f)); c.y = ybase + ph + pw * 0.5f;
-        PG_V3 sx = pg_v3_scale(f, pw * 0.5f);
-        PG_V3 q[4] = { pg_v3_sub(pg_v3(c.x, c.y - pw * 0.5f, c.z), sx), pg_v3_add(pg_v3(c.x, c.y - pw * 0.5f, c.z), sx), pg_v3_add(pg_v3(c.x, c.y + pw * 0.5f, c.z), sx), pg_v3_sub(pg_v3(c.x, c.y + pw * 0.5f, c.z), sx) };
-        br_mb_quad_uv(mbg, q, ws_uv(WS_NEON0 + b.neon - 1), NULL, &toroad, 0);
-        br_mb_block(mbg);
-        if (want_lights) {
-            static const uint32_t nc[8] = { 0xFF3FA8, 0x2FD8FF, 0xFFB020, 0x6CFF7A, 0xB46CFF, 0xFF5A3C, 0x3FFFD0, 0xFFE63C };
-            uint32_t k = nc[(b.neon - 1) & 7];
-            PG_V3 lp = pg_v3_add(c, pg_v3_scale(toroad, 1.2f));
-            add_light(sc, lp, pg_rgb((uint8_t)(k >> 16), (uint8_t)(k >> 8), (uint8_t)k), pw * 1.9f, BR_LIGHT_NEON, b.s);
-        }
-    }
-}
-
 /* ---------------------------------------------------------------- one 6 m window of roadside objects */
-static void emit_window(BR_MB *mb, BR_MB *mbg, float s_lo, float s_hi, int lod)
+static void emit_window(BR_MB *mb, BR_MB *mbg, BR_MB *mbp, float s_lo, float s_hi, int lod)
 {
     BR_TrackPoint t; br_track_at(0.5f * (s_lo + s_hi), &t);
     if (t.flags & BR_TF_TUNNEL) return;
     int deck = (t.flags & BR_TF_BRIDGE) != 0, structure = structure_at(t.flags);
     int region = w_track_region();
     float sp = br_track_length() / (float)w_lamp_count();
-    if (lod <= 1)
-        for (int k = (int)ceilf(s_lo / sp - 0.5f); k < w_lamp_count() && w_lamp_s(k) < s_hi; k++) {
-            if (k < 0 || w_lamp_s(k) < s_lo || !w_lamp_on(k)) continue;
-            for (int side = -1; side <= 1; side += 2) emit_lamp(mb, w_lamp_s(k), side, deck, lod);
-        }
+    for (int k = (int)ceilf(s_lo / sp - 0.5f); k < w_lamp_count() && w_lamp_s(k) < s_hi; k++) {
+        if (k < 0 || w_lamp_s(k) < s_lo || !w_lamp_on(k)) continue;
+        for (int side = -1; side <= 1; side += 2) emit_lamp(mb, w_lamp_s(k), side, deck, lod);
+    }
     for (int i = 0; i < nsigns; i++)
-        if (signs[i].s >= s_lo && signs[i].s < s_hi && lod <= 1) emit_sign(mb, mbg, &signs[i]);
+        if (signs[i].s >= s_lo && signs[i].s < s_hi) emit_sign(mb, mbg, &signs[i]);
     if (structure) return;
     if (lod == 0)
         for (float s = ceilf(s_lo / 12.0f) * 12.0f; s < s_hi; s += 12.0f) {
@@ -486,37 +440,41 @@ static void emit_window(BR_MB *mb, BR_MB *mbg, float s_lo, float s_hi, int lod)
             if (p.flags & BR_TF_UNDERPASS) continue;
             if (p.side_l != BR_SIDE_NONE) emit_post(mb, s, -1);
             if (p.side_r != BR_SIDE_NONE) emit_post(mb, s, 1);
+        }
+    if (lod <= 1)
+        for (float s = ceilf(s_lo / 12.0f) * 12.0f; s < s_hi; s += 12.0f) {
+            BR_TrackPoint p; br_track_at(s, &p);
+            if (p.flags & BR_TF_UNDERPASS) continue;
             if (fabsf(p.curv) > 1.0f / 300.0f && ((int)(s / 12.0f) & 1) == 0) emit_chevron(mb, s, p.curv > 0 ? -1 : 1);
         }
-    if (region == BR_REGION_CITY) return;                      /* buildings are per segment, see build_segments */
+    if (region == BR_REGION_CITY) return;                      /* the city is made of walls and facades, see world_walls.c */
     for (int side = -1; side <= 1; side += 2) {
         int type = side < 0 ? t.side_l : t.side_r;
         if (type == BR_SIDE_NONE) continue;
         uint32_t sd = (uint32_t)(side + 2);
         if (type == BR_SIDE_CLIFF || type == BR_SIDE_FLAT) {                   /* coast: palms */
-            if (lod <= 1)
-                for (float s = ceilf(s_lo / 30.0f) * 30.0f; s < s_hi; s += 30.0f) {
-                    uint32_t seed = (uint32_t)(s) * 31u + sd * 977u;
-                    float j = rnd(seed, 9, 9);
-                    if (j < 0.25f) continue;
-                    emit_palm(mb, s + 4.0f * j, side, seed);
-                }
+            for (float s = ceilf(s_lo / 30.0f) * 30.0f; s < s_hi; s += 30.0f) {
+                uint32_t seed = (uint32_t)(s) * 31u + sd * 977u;
+                float j = rnd(seed, 9, 9);
+                if (j < 0.25f) continue;
+                emit_palm(mb, s + 4.0f * j, side, seed, lod);
+            }
         } else if (type == BR_SIDE_HILL || type == BR_SIDE_FOREST || type == BR_SIDE_ROCKCUT || type == BR_SIDE_DROP) {
-            float spc = lod == 2 ? 36.0f : type == BR_SIDE_FOREST ? 13.0f : 17.0f;
-            if (type == BR_SIDE_ROCKCUT) spc = 40.0f;
+            float spc = lod == 2 ? 40.0f : type == BR_SIDE_FOREST ? 12.0f : 16.0f;
+            if (type == BR_SIDE_ROCKCUT) spc = 30.0f;
             for (float s = ceilf(s_lo / spc) * spc; s < s_hi; s += spc) {
                 uint32_t seed = (uint32_t)(s) * 31u + sd * 977u;
                 float j = rnd(seed, 9, 9);
                 if (j < 0.22f) continue;
                 if (type == BR_SIDE_ROCKCUT) { if (lod < 2) emit_boulder(mb, s + 3.0f * j, side, seed); continue; }
-                float o0 = type == BR_SIDE_DROP ? 1.0f : 3.5f, o1 = type == BR_SIDE_DROP ? 4.0f : type == BR_SIDE_FOREST ? 30.0f : 16.0f;
-                emit_pine(mb, s + 3.0f * j, side, seed, lod, o0, o1);
+                float o0 = type == BR_SIDE_DROP ? 1.0f : 3.5f, o1 = type == BR_SIDE_DROP ? 4.0f : type == BR_SIDE_FOREST ? 9.0f : 14.0f;
+                emit_pine(mbp, s + 3.0f * j, side, seed, lod, o0, o1);
             }
         }
         if (lod == 0 && (type == BR_SIDE_HILL || type == BR_SIDE_FLAT || type == BR_SIDE_FOREST))
             for (float s = ceilf(s_lo / 10.0f) * 10.0f; s < s_hi; s += 10.0f) {
                 uint32_t seed = (uint32_t)(s) * 17u + sd * 313u;
-                if (rnd(seed, 7, 7) < 0.45f) emit_bush(mb, s + 2.0f * rnd(seed, 8, 8), side, seed);
+                if (rnd(seed, 7, 7) < 0.45f) emit_bush(mbp, s + 2.0f * rnd(seed, 8, 8), side, seed);
             }
         if (lod <= 1 && type == BR_SIDE_HILL && region == BR_REGION_COAST)
             for (float s = ceilf(s_lo / 96.0f) * 96.0f; s < s_hi; s += 96.0f) {
@@ -562,6 +520,22 @@ static void gen_lights(int seg, SegScn *sc)
             PG_V3 b, c, hn; sign_geom(&signs[i], &b, &c, &hn);
             add_light(sc, pg_v3_add(c, pg_v3_scale(hn, 0.5f)), pg_rgb(150, 190, 255), 3.6f, BR_LIGHT_SIGN, signs[i].s);
         }
+    for (int i = 0; i < w_gantry_count(); i++)                  /* gantry boards */
+        if (w_gantry_s(i) >= s0 && w_gantry_s(i) < s1) {
+            BR_TrackPoint g; br_track_at(w_gantry_s(i), &g);
+            for (int k = 0; k < 2; k++) add_light(sc, rowpos(&g, k ? 3.6f : -3.6f, 5.8f), pg_rgb(190, 235, 200), 3.0f, BR_LIGHT_SIGN, w_gantry_s(i));
+        }
+    if (w_track_region() == BR_REGION_CITY)                    /* rooftop neon of the buildings */
+        for (int side = -1; side <= 1; side += 2) {
+            WBld b; w_bld_get(seg, side, &b);
+            BR_TrackPoint t; br_track_at(b.s, &t);
+            if (!b.neon || b.lot || (t.flags & (BR_TF_TUNNEL | BR_TF_BRIDGE | BR_TF_UNDERPASS | BR_TF_DAM)) || (side < 0 ? t.side_l : t.side_r) != BR_SIDE_CITY) continue;
+            static const uint32_t nc[8] = { 0xFF3FA8, 0x2FD8FF, 0xFFB020, 0x6CFF7A, 0xB46CFF, 0xFF5A3C, 0x3FFFD0, 0xFFE63C };
+            PG_V3 c, tr, ac; float w, pw;
+            w_bld_neon(seg, side, &c, &w, &pw, &tr, &ac);
+            uint32_t k = nc[(b.neon - 1) & 7];
+            add_light(sc, pg_v3_add(c, pg_v3_scale(tr, 1.2f)), pg_rgb((uint8_t)(k >> 16), (uint8_t)(k >> 8), (uint8_t)k), pw * 1.9f, BR_LIGHT_NEON, b.s);
+        }
     float u0, u1;                                              /* underpass: two lamps under the cross-road */
     for (int n = 0; br_track_feature(BR_TF_UNDERPASS, n, &u0, &u1); n++) {
         float sc_ = 0.5f * (u0 + u1);
@@ -572,12 +546,43 @@ static void gen_lights(int seg, SegScn *sc)
     }
 }
 
+/* warm lamp pools on the asphalt: additive glow quads, one per lamp and side, cut at the segment borders so no seam can show */
+static void emit_pools(BR_MB *mb, float s0, float s1)
+{
+    const WTheme *th = w_theme();
+    if (th->lamp_mode == 0 || w_lamp_count() < 1) return;
+    float k = th->base < 0.5f ? 1.0f : 0.35f;
+    float Lsp = br_track_length() / (float)w_lamp_count(), R = 9.0f;
+    PG_Color c = pg_rgba(th->lamp_col.r, (uint8_t)(th->lamp_col.g * 0.9f), (uint8_t)(th->lamp_col.b * 0.6f), (uint8_t)(235.0f * k));
+    PG_V3 up = pg_v3(0, 1, 0);
+    for (int i = (int)floorf((s0 - R) / Lsp - 0.5f); i <= (int)ceilf((s1 + R) / Lsp); i++) {
+        if (i < 0 || i >= w_lamp_count() || !w_lamp_on(i)) continue;
+        float ls = w_lamp_s(i), a0 = fmaxf(s0, ls - R), a1 = fminf(s1, ls + R);
+        if (a1 <= a0 + 0.05f) continue;
+        for (int side = -1; side <= 1; side += 2) {
+            float d0 = side * -1.0f, d1 = side * 10.0f;
+            float va = (a0 - (ls - R)) / (2 * R), vb = (a1 - (ls - R)) / (2 * R);
+            float ss[4] = { a0, a0, a1, a1 }, dd[4] = { d0, d1, d1, d0 };
+            PG_V3 p[4];
+            for (int q = 0; q < 4; q++) {
+                BR_TrackPoint t; br_track_at(ss[q], &t);
+                p[q] = rowpos(&t, dd[q], 0); p[q].y = br_track_height(ss[q], dd[q]) + 0.05f;
+            }
+            PG_Color cc[4] = { c, c, c, c };
+            float tx[8] = { 0, va, 1, va, 1, vb, 0, vb };
+            br_mb_quad(mb, p, tx, cc, &up, 1);
+            br_mb_block(mb);
+        }
+    }
+}
+
 /* ---------------------------------------------------------------- build / free */
 static void free_segments(void)
 {
     if (!SC) return;
     for (int i = 0; i < nseg_built; i++) {
-        for (int l = 0; l < 3; l++) { br_mesh_free_pair(SC[i].a[l], SC[i].b[l]); br_mesh_free_pair(SC[i].ba[l], SC[i].bb[l]); br_mesh_free_pair(SC[i].ga[l], SC[i].gb[l]); }
+        for (int c = 0; c < SC_N; c++)
+            for (int l = 0; l < 3; l++) br_mesh_free_pair(SC[i].m[c][l][0], SC[i].m[c][l][1]);
         free(SC[i].lt);
     }
     free(SC); SC = NULL; nseg_built = 0;
@@ -589,8 +594,9 @@ static void build_segments(void)
     SC = calloc((size_t)n, sizeof *SC);
     if (!SC) pg_fatal("out of memory (scenery)");
     nseg_built = n;
-    BR_MB *mb = br_mb_new(), *mbb = br_mb_new(), *mbg = br_mb_new();
-    int city = w_track_region() == BR_REGION_CITY;
+    BR_MB *mbs[SC_N];
+    for (int c = 0; c < SC_N; c++) mbs[c] = br_mb_new();
+    w_gantry_gen();
     for (int i = 0; i < n; i++) {
         float s0 = (float)i * BR_SEG_LEN;
         BR_TrackPoint m; br_track_at(s0 + BR_SEG_LEN * 0.5f, &m);
@@ -599,20 +605,18 @@ static void build_segments(void)
         if (!SC[i].lt) pg_fatal("out of memory (lights)");
         gen_lights(i, &SC[i]);
         for (int lod = 0; lod < 3; lod++) {
-            br_mb_reset(mb); br_mb_reset(mbb); br_mb_reset(mbg);
-            for (int w = 0; w < 4; w++) { emit_window(mb, mbg, s0 + (float)w * 6.0f, s0 + (float)(w + 1) * 6.0f, lod); br_mb_block(mb); br_mb_block(mbg); }
-            if (city)
-                for (int side = -1; side <= 1; side += 2) emit_building(mbb, mbg, i, side, lod, &SC[i], 0);
-            if (br_mb_tris(mb) > 0) SC[i].a[lod] = br_mb_finish_pair(mb, SC[i].origin, &SC[i].b[lod]);
-            if (br_mb_tris(mbb) > 0) SC[i].ba[lod] = br_mb_finish_pair(mbb, SC[i].origin, &SC[i].bb[lod]);
-            if (br_mb_tris(mbg) > 0) SC[i].ga[lod] = br_mb_finish_pair(mbg, SC[i].origin, &SC[i].gb[lod]);
-        }
-        if (city) {                                            /* neon lights of this segment's buildings (once) */
-            br_mb_reset(mbb); br_mb_reset(mbg);
-            for (int side = -1; side <= 1; side += 2) emit_building(mbb, mbg, i, side, 0, &SC[i], 1);
+            for (int c = 0; c < SC_N; c++) br_mb_reset(mbs[c]);
+            for (int w = 0; w < 4; w++) {
+                emit_window(mbs[SC_OBJ], mbs[SC_SGN], mbs[SC_PROP], s0 + (float)w * 6.0f, s0 + (float)(w + 1) * 6.0f, lod);
+                br_mb_block(mbs[SC_OBJ]); br_mb_block(mbs[SC_SGN]); br_mb_block(mbs[SC_PROP]);
+            }
+            w_walls_segment(mbs, i, lod);
+            emit_pools(mbs[SC_POOL], s0, s0 + BR_SEG_LEN);
+            for (int c = 0; c < SC_N; c++)
+                if (br_mb_tris(mbs[c]) > 0) SC[i].m[c][lod][0] = br_mb_finish_pair(mbs[c], SC[i].origin, &SC[i].m[c][lod][1]);
         }
     }
-    br_mb_free(mb); br_mb_free(mbb); br_mb_free(mbg);
+    for (int c = 0; c < SC_N; c++) br_mb_free(mbs[c]);
 }
 
 static void build_backdrop(void)
@@ -620,13 +624,15 @@ static void build_backdrop(void)
     m_sky = build_sky();
     m_stars = build_stars();
     m_floor = build_floor();
-    m_ridge = build_ridge();
+    for (int r = 0; r < 3; r++) m_ridge[r] = build_ridge(r);
+    m_cloud = build_cloud();
 }
 
 static void free_backdrop(void)
 {
-    pg_mesh_free(m_sky); pg_mesh_free(m_stars); pg_mesh_free(m_floor); pg_mesh_free(m_ridge);
-    m_sky = m_stars = m_floor = m_ridge = NULL;
+    pg_mesh_free(m_sky); pg_mesh_free(m_stars); pg_mesh_free(m_floor); pg_mesh_free(m_cloud);
+    for (int r = 0; r < 3; r++) { pg_mesh_free(m_ridge[r]); m_ridge[r] = NULL; }
+    m_sky = m_stars = m_floor = m_cloud = NULL;
 }
 
 void br_scenery_rebuild(void)
@@ -655,6 +661,22 @@ static int env_skip(const char *name)
     return e && strstr(e, name) != NULL;
 }
 
+static PG_Tex cat_tex(int c)
+{
+    switch (c) {
+    case SC_FA0: return wf_tex(0);
+    case SC_FA1: return wf_tex(2);
+    case SC_FA2: return wf_tex(4);
+    case SC_SHOP: return wsf_tex();
+    case SC_TREE: return wt_tex(WT_PINE);
+    case SC_LOW: return wt_tex(WT_HEDGE);
+    case SC_OBJ: return br_tex()->scenery;
+    case SC_PROP: return wp_tex();
+    case SC_POOL: return pg3d_builtin(PG3D_TEX_GLOW);
+    default: return w_tex()->sgn;
+    }
+}
+
 void br_scenery_segment(int seg, int lod, int against)
 {
     static int skip_obj = -1, skip_lt = -1;
@@ -665,9 +687,12 @@ void br_scenery_segment(int seg, int lod, int against)
     if (!skip_obj) {
         PG_M4 m = pg_m4_translate(sc->origin.x, sc->origin.y, sc->origin.z);
         PG_Color white = pg_rgb(255, 255, 255);
-        if (sc->a[lod]) pg3d_mesh(against ? sc->a[lod] : sc->b[lod], br_tex()->scenery, &m, white, PG3D_BG | PG3D_TWOSIDED);
-        if (sc->ba[lod]) pg3d_mesh(against ? sc->ba[lod] : sc->bb[lod], w_tex()->bld, &m, white, PG3D_BG | PG3D_UNLIT);
-        if (sc->ga[lod]) pg3d_mesh(against ? sc->ga[lod] : sc->gb[lod], w_tex()->sgn, &m, white, PG3D_BG | PG3D_UNLIT);
+        for (int c = 0; c < SC_N; c++) {
+            const PG_Mesh *mesh = sc->m[c][lod][against ? 0 : 1];
+            if (!mesh) continue;
+            unsigned fl = c == SC_POOL ? PG3D_BG | PG3D_UNLIT | PG3D_TWOSIDED | PG3D_NOFOG : PG3D_BG | (c == SC_OBJ ? PG3D_TWOSIDED : c == SC_TREE || c == SC_LOW || c == SC_PROP ? PG3D_UNLIT | PG3D_TWOSIDED : PG3D_UNLIT);
+            pg3d_mesh(mesh, cat_tex(c), &m, white, fl);
+        }
     }
     if (skip_lt) return;
     PG_Tex glow = pg3d_builtin(PG3D_TEX_GLOW);
@@ -690,7 +715,8 @@ void br_scenery_segment(int seg, int lod, int against)
         if (fwdd < 1.0f) continue;
         float fade = 1.0f - smooth_fade(d, maxd);
         float size = l->size * (1.0f + d * (l->kind == BR_LIGHT_REFLECTOR || l->kind == BR_LIGHT_CHEVRON ? 0.012f : 0.012f * 3.5f));
-        float a = 220.0f * k * fade;
+        if (size > 6.0f) size = 6.0f;                           /* halos never grow into a wash over the frame */
+        float a = 190.0f * k * fade;
         pg3d_sprite(glow, l->pos, size, size, 0, pg_rgba(l->col.r, l->col.g, l->col.b, (uint8_t)(a > 255 ? 255 : a)), PG3D_ADDITIVE | PG3D_UNLIT | PG3D_NOFOG);
     }
 }
@@ -725,16 +751,18 @@ void br_scenery_render(SDL_Renderer *r, int phase)
     PG_M4 mc = pg_m4_translate(v->eye.x, v->eye.y, v->eye.z);
     unsigned fl = PG3D_BG | PG3D_UNLIT | PG3D_NOFOG | PG3D_TWOSIDED;
     pg3d_mesh(m_sky, pg3d_white(), &mc, pg_rgb(255, 255, 255), fl);
-    if (th->stars) pg3d_mesh(m_stars, w_tex()->sky, &mc, pg_rgb(255, 255, 255), fl);
+    if (th->stars) pg3d_mesh(m_stars, wk_tex(WK_STARS), &mc, pg_rgb(255, 255, 255), fl);
     if (th->orb_size > 0) {
         PG_V3 sp = pg_v3_add(v->eye, pg_v3_scale(th->orb_dir, 1500.0f));
         pg3d_sprite(pg3d_builtin(PG3D_TEX_GLOW), sp, th->orb_size * 3.0f, th->orb_size * 3.0f, 0, pg_rgba(th->orb_glow.r, th->orb_glow.g, th->orb_glow.b, 120), PG3D_BG | PG3D_UNLIT | PG3D_NOFOG);
         pg3d_sprite(pg3d_builtin(PG3D_TEX_DISC), sp, th->orb_size, th->orb_size, 0, pg_rgba(th->orb_col.r, th->orb_col.g, th->orb_col.b, 255), PG3D_BG | PG3D_UNLIT | PG3D_NOFOG);
     }
+    if (m_cloud) pg3d_mesh(m_cloud, wk_tex(WK_CLOUD), &mc, pg_rgb(255, 255, 255), fl);
     PG_M4 ms = pg_m4_translate(v->eye.x, BR_SEA_Y, v->eye.z);
     unsigned ffl = PG3D_BG | (th->backdrop == 0 ? PG3D_UNLIT : 0);
-    pg3d_mesh(m_floor, w_tex()->w2, &ms, th->backdrop == 0 ? mixc(th->base_tint, pg_rgb(255, 255, 255), 0.3f) : pg_rgb(255, 255, 255), ffl);
-    pg3d_mesh(m_ridge, w_tex()->sky, &ms, pg_rgb(255, 255, 255), PG3D_BG | PG3D_UNLIT | PG3D_NOFOG | PG3D_TWOSIDED);
+    pg3d_mesh(m_floor, w2_tex(floor_mat), &ms, th->backdrop == 0 ? mixc(th->base_tint, pg_rgb(255, 255, 255), 0.3f) : pg_rgb(255, 255, 255), ffl);
+    for (int r = 0; r < 3; r++)
+        if (m_ridge[r]) pg3d_mesh(m_ridge[r], wk_tex(ring_tex_id(r)), &ms, pg_rgb(255, 255, 255), PG3D_BG | PG3D_UNLIT | PG3D_NOFOG | PG3D_TWOSIDED);
 }
 
 void br_scenery_shutdown(void)
