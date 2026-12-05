@@ -979,5 +979,27 @@ int   br_track_valid(void);                                        /* 1 if the v
 void  br_track_dump(void);                                         /* the lap as a table in the log (also BR_TRACKDUMP=1 at load) */
 
 /* end of T8 additions */
+/* ===== AI additions (rivals, traffic, autopilot: ai*.c traffic*.c drive_line.c drive_race.c auto.c) ===================== */
+/* Modes: flow should call br_ai_set_mode() and br_ai_set_difficulty() BEFORE br_race_setup().  Without them the AI infers the mode from
+ * what it can see (crash mode = rampage, one rival = duel, no rival = hot lap, the first elimination = elimination) and the difficulty
+ * from the class and the track (compact on the first tracks about 0.25, super on the last about 0.85). */
+enum { BR_AIMODE_RACE, BR_AIMODE_RAMPAGE, BR_AIMODE_DUEL, BR_AIMODE_ELIM, BR_AIMODE_SERIES, BR_AIMODE_HOTLAP, BR_AIMODE_COUNT };
+void  br_ai_set_mode(int mode);                  /* BR_AIMODE_*, applies to the next br_race_setup() */
+int   br_ai_mode(void);                          /* the mode of the race in progress */
+void  br_ai_set_difficulty(float k);             /* 0..1 for the next br_race_setup(): scales pace, aggression, mistakes (default inferred) */
+float br_ai_difficulty(void);                    /* the value in use */
+int   br_ai_character(int car);                  /* the rival's driver, 0..7, -1 for anyone else */
+const char *br_ai_name(int car);                 /* "MARA VOSS": for the HUD's rival tags ("" when not a rival) */
+const char *br_ai_character_name(int idx);       /* the eight characters, idx 0..7 */
+enum { BR_AIINT_DRIVE, BR_AIINT_FOLLOW, BR_AIINT_PASS, BR_AIINT_DEFEND, BR_AIINT_SHOVE, BR_AIINT_REVENGE, BR_AIINT_RECOVER, BR_AIINT_WRONG, BR_AIINT_COUNT };
+int   br_ai_intent(int car);                     /* what a rival is doing now (BR_AIINT_*): the HUD may tag SHOVE / REVENGE, audio may react */
+int   br_traffic_signal(int car);                /* a traffic car about to change lane: -1 left, +1 right, 0 none (cars.c: indicator) */
+int   br_traffic_pileups(void);                  /* traffic cars wrecked by a wreck in their lane so far (stats) */
+/* the dev autopilot's skill: 0 novice, 1 average, 2 expert (BR_AUTO_SKILL, default 1) */
+void  br_auto_set_skill(int level);
+int   br_auto_skill(void);
+void  br_ai_stats_run(void);                     /* BR_AISTATS=1: the headless measurement batch (auto.c init calls it) */
+float br_contact_side_push_t(int car);           /* seconds since the car was shoved sideways by another racer (9 = long ago) */
+/* end of AI additions */
 
 #endif /* BR_H */

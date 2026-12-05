@@ -87,7 +87,7 @@ void br_hud_update(void)
             if (e->a != BR_PLAYER) break;
             {
                 GapTag *t = e->value > 0 ? &gap_ahead : &gap_behind;
-                snprintf(t->who, sizeof t->who, "%s", flow_driver_name(e->b)); t->secs = fabsf(e->value); t->t = 4.0f; t->ahead = e->value > 0;
+                { const char *nm = br_ai_name(e->b); snprintf(t->who, sizeof t->who, "%s", nm && nm[0] ? nm : flow_driver_name(e->b)); } t->secs = fabsf(e->value); t->t = 4.0f; t->ahead = e->value > 0;
             }
             break;
         case EV_LAP:

@@ -1,42 +1,113 @@
-/* traffic.c - lane traffic in both directions.
+/* traffic.c - lane traffic in both directions (rewritten by the AI work; see the "AI" section of the README).
  *
- * Reference section 6.2: both directions on two-way roads, seven size classes, "drives straight at steady speed", about 4
- * vehicles passed per 10 s in a city and 1 to 2 on a mountain road.  Density is defined as vehicles PASSED per 10 s (2 rural,
- * 4 city; default 3 when the track says nothing) and set with br_traffic_set_density().
+ * Reference: both directions on two-way roads, seven size classes, about 4 vehicles passed per 10 s in a city and 1 to 2 on a mountain
+ * road.  Density is vehicles PASSED per 10 s (br_traffic_set_density).  Up to BR_TRAFFIC_MAX live vehicles; they use the car array
+ * (slots 8..23) but not br_car_step(): they are placed on the road each tick.
  *
- * Up to 12 live vehicles; they are spawned 430 to 520 m ahead of the player (beyond the fog) and retired 250 m behind or 700 m
- * ahead.  Each keeps its lane at its own cruising speed with a small sine wander, slows down for anything ahead in its lane
- * (so they never pile into each other, and never run into a slow player), and never changes lanes (the plan's "no lane
- * changes into the player unfairly" is met by not having any: reference traffic never dodges).  A hit on traffic is judged in
- * drive_contact.c; near misses, horns and light flashes in drive_risk.c.  Traffic cars use the car array (slots 8..19) but not
- * br_car_step(): they are placed on the road each tick. */
-#include "br.h"
-#include "drive_priv.h"
+ * What a traffic car does:
+ *   - lane discipline: it drives on the centre of the nearest lane of its direction, asked per position (any lane count; the lane
+ *     description is only read through ai_road_at), with a small wander.  Heavy vehicles use the outermost lane of their direction.
+ *   - following: a braking envelope behind whatever is ahead in its lane (traffic, racers, wrecks).  Moving leaders are followed at a
+ *     safe gap; a wreck or a stopped vehicle is noticed at 70 m after a reaction delay, with a braking limit, so a wreck that appears
+ *     close ahead is hit: the chain reaction is a real pile-up (br_traffic_pileups counts them).
+ *   - lane changes: a slower vehicle ahead makes it want the next lane; a signal period of 1 s (br_traffic_signal, indicator) and then a
+ *     2.2 s smooth move, only into a lane that is free of racers (220 m) and of other traffic (35 m).  Never in the 10 s after one.
+ *   - late reactions: a fast racer closing from behind in its lane gets a brake-light tap and a small swerve (<= 0.55 m) after a
+ *     0.5 to 0.9 s delay.  Small enough that it never removes a near miss.
+ *   - spawning: only ahead of the front-most live racer, beyond the draw distance, never on a path a racer could not avoid
+ *     (the fairness test below), never where br_track_traffic_ok says no.  The first batch is placed 160 m or more ahead of the leader
+ *     and away from the start grid.  Retire: far behind the last racer and the player, or far ahead of the first.
+ * Cross traffic (junctions) is a boundary only: traffic_cross.c. */
+#include "ai_priv.h"
 
 #include <stdlib.h>
 #include <string.h>
 
-#define SPAWN_MIN      430.0f     /* m ahead of the player: beyond BR_DRAW_DIST (400 m) */
+#define SPAWN_MIN      430.0f     /* m ahead of the front racer: beyond BR_DRAW_DIST (400 m) */
 #define SPAWN_MAX      520.0f
-#define RETIRE_BEHIND  250.0f
-#define RETIRE_AHEAD   700.0f
-#define WANDER_AMP     0.30f      /* m */
-#define LANE_CLEAR     28.0f      /* m of free lane (plus both half-lengths) needed to spawn */
-#define FOLLOW_GAP     14.0f      /* m the traffic keeps to the car ahead in its lane */
+#define RETIRE_BEHIND  300.0f     /* behind the LAST racer */
+#define RETIRE_AHEAD   750.0f     /* ahead of the FIRST racer (and ahead of the player) */
+#define WANDER_AMP     0.28f      /* m */
+#define FOLLOW_GAP     12.0f      /* m the traffic keeps to the car ahead in its lane */
 #define DEFAULT_DENSITY 3.0f
+#define T_SAFE         5.5f       /* fairness: a racer needs at least this long to reach a spawn */
+#define LC_SIGNAL      1.0f
+#define LC_MOVE        2.2f
+#define LC_COOL        10.0f
+#define PARK_JAM_T     30.0f      /* s a parked wreck may block a standing player before it is cleared (deadlock breaker) */
+#define PARK_MAX       6          /* parked wrecks kept: beyond this the oldest one far ahead goes first */
+#define WRECK_HOLD     40.0f      /* a wreck nobody retired */
 
-/* ai[] slots of a traffic car (ai.c leaves traffic cars alone) */
-enum { T_CRUISE, T_LANE_D, T_PHASE, T_FREQ, T_PREV_REL, T_VNOW, T_N };
+/* ai[] slots of a traffic car */
+enum { T_CRUISE, T_LANE_D, T_PHASE, T_FREQ, T_PREV_REL, T_VNOW, T_LC_T, T_LC_FROM, T_LC_TO, T_LC_COOL, T_REACT_T, T_REACT_OFF,
+       T_SEEN, T_REACT_DONE, T_N };
 /* ai_i[] */
-enum { TI_VCLASS, TI_LANE };
+enum { TI_VCLASS, TI_LANE, TI_SIG };
 
 static float density = DEFAULT_DENSITY;
 static float spawn_acc;
 static int   prepop_done, live_n, passed_n;
 static float pass_t[64]; static int pass_head;
 static float tclock;
+static int unfair_n, inview_n, prepop_active, pileups;
+static void (*retire_orig)(int);
+static uint8_t parked[BR_MAX_CARS];                    /* a wrecked car crash.c has finished with but the player can still see: it stays as an obstacle */
+static int   hook_set;
 
 static inline float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+static inline float smooth01(float t) { t = clampf(t, 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); }
+
+/* ---------------------------------------------------------------- audit (dev measurement) */
+static int is_racer(const BR_Car *r) { return (r->role == BR_ROLE_PLAYER || r->role == BR_ROLE_RIVAL) && !(r->flags & BR_CF_WRECKED); }
+
+/* would any live racer reach t within T_SAFE (given its own speed and the closing speed) on a path that overlaps its lane? */
+static int spawn_is_fair(float s, float d, float v_t, int dir, float half_len)
+{
+    const BR_Car *cs = br_cars();
+    for (int i = 0; i < BR_MAX_RACERS; i++) {
+        const BR_Car *r = &cs[i];
+        if (!is_racer(r)) continue;
+        float rel = br_track_delta(r->s, s);                          /* + = the spawn is ahead of the racer */
+        if (rel <= -half_len - 8.0f || rel > 700.0f) continue;
+        if (fabsf(d - r->d) > 3.4f) continue;
+        float vt = v_t * (float)dir;
+        float vr = fmaxf(r->speed - vt, 0.0f);
+        float need = fmaxf(vr, 20.0f) * T_SAFE + 40.0f;
+        if (rel < need) return 0;
+    }
+    return 1;
+}
+static void audit_spawn(const BR_Car *t)
+{
+    const BR_Car *cs = br_cars();
+    for (int i = 0; i < BR_MAX_RACERS; i++) {
+        const BR_Car *r = &cs[i];
+        if (!is_racer(r)) continue;
+        float rel = br_track_delta(r->s, t->s);
+        if (rel <= -t->half_len || rel > 400.0f) continue;
+        if (fabsf(t->d - r->d) > 3.2f) continue;
+        float vt = t->speed * (float)t->dir, vr = fmaxf(r->speed - vt, 0.0f);
+        if (rel < vr * 1.5f + 20.0f) { unfair_n++; return; }
+    }
+}
+int br_traffic_unfair_count(void) { return unfair_n; }
+float br_traffic_unfair(void) { return (float)unfair_n; }
+int br_traffic_in_view_events(void) { return inview_n; }
+int br_traffic_pileups(void) { return pileups; }
+int br_traffic_signal(int car)
+{
+    if (car < 0 || car >= BR_MAX_CARS) return 0;
+    const BR_Car *c = &br_cars()[car];
+    return c->role == BR_ROLE_TRAFFIC && c->ai[T_LC_T] < LC_MOVE * 0.5f && c->ai_i[TI_SIG] != 0 ? c->ai_i[TI_SIG] : 0;
+}
+/* a traffic car's lane change in progress, for the racers' planners: the d it is heading for and the seconds left */
+int br_traffic_intent(const BR_Car *c, float *d_target, float *t_left)
+{
+    if (c->role != BR_ROLE_TRAFFIC || c->ai_i[TI_SIG] == 0) return 0;
+    *d_target = c->ai[T_LC_TO];
+    *t_left = fmaxf(LC_MOVE - c->ai[T_LC_T], 0.0f) + (c->ai[T_LC_T] < 0 ? -c->ai[T_LC_T] : 0.0f);
+    return 1;
+}
 
 void  br_traffic_set_density(float per10s) { density = clampf(per10s, 0.0f, 8.0f); }
 float br_traffic_density(void) { return density; }
@@ -56,6 +127,7 @@ void br_traffic_clear(void)
 {
     BR_Car *cs = br_cars();
     for (int i = 8; i < BR_MAX_CARS; i++) if (cs[i].role == BR_ROLE_TRAFFIC) br_car_free(i);
+    memset(parked, 0, sizeof parked);
     live_n = 0; spawn_acc = 0; prepop_done = 0; passed_n = 0; memset(pass_t, 0, sizeof pass_t); pass_head = 0; tclock = 0;
 }
 
@@ -64,13 +136,72 @@ int br_traffic_init(void)
     density = DEFAULT_DENSITY;
     float e = br_dev_traffic();
     if (e >= 0) density = clampf(e, 0.0f, 8.0f);
+    hook_set = 0;
     br_traffic_clear();
     return 0;
 }
 void br_traffic_shutdown(void) { br_traffic_clear(); }
 void br_traffic_render(SDL_Renderer *r, int phase) { (void)r; (void)phase; }
 
-/* ---------------------------------------------------------------- spawning */
+/* crash.c retires a traffic wreck through this hook: count the retirements the player could see (dev audit), then do what it did */
+static int in_view(const BR_Car *c)
+{
+    const BR_Car *P = br_player();
+    float rel = br_track_delta(P->s, c->s);
+    return rel > -12.0f && rel < 380.0f;
+}
+static void retire_hook(int car)
+{
+    if (car >= 0 && car < BR_MAX_CARS) {
+        BR_Car *c = &br_cars()[car];
+        if (c->role == BR_ROLE_TRAFFIC && in_view(c)) {            /* never vanish in front of the player: park the wreck until it is out of view */
+            c->flags |= BR_CF_WRECKED; c->speed = 0.0f; parked[car] = 1;
+            int n = 0, old = -1; float oldest = -1.0f;
+            for (int i = 8; i < BR_MAX_CARS; i++) if (parked[i]) {
+                n++;
+                BR_Car *o = &br_cars()[i];
+                float rel = br_track_delta(br_player()->s, o->s);
+                if (i != car && rel > 120.0f && o->wreck_t > oldest) { oldest = o->wreck_t; old = i; }   /* the oldest, and a long way off */
+            }
+            if (n > PARK_MAX && old >= 0) { parked[old] = 0; br_cars()[old].flags &= ~(uint32_t)BR_CF_WRECKED; br_car_free(old); }
+            return;
+        }
+        parked[car] = 0;
+    }
+    if (retire_orig) retire_orig(car); else br_car_free(car);
+}
+
+/* ---------------------------------------------------------------- lanes */
+/* the lane of c's direction closest to d at s; *outer = the outermost lane of that direction */
+static float lane_centre_for(float s, float d, int dir, int want_outer, float *lane_w)
+{
+    AiRoad r; ai_road_at(s, &r);
+    if (lane_w) *lane_w = r.lane_w;
+    if (want_outer) {
+        float best = d, bm = -1;
+        for (int i = 0; i < r.n; i++) if (r.dir[i] == dir && fabsf(r.d[i]) > bm) { bm = fabsf(r.d[i]); best = r.d[i]; }
+        return best;
+    }
+    int k = ai_lane_nearest(&r, d, dir);
+    return k >= 0 ? r.d[k] : d;
+}
+/* the neighbouring lane of the same direction on the side `side` (+1 = larger d); returns 0 when there is none */
+static int lane_neighbour(float s, float d, int dir, int side, float *out)
+{
+    AiRoad r; ai_road_at(s, &r);
+    int k = ai_lane_nearest(&r, d, dir);
+    if (k < 0) return 0;
+    float best = 1e9f; int bi = -1;
+    for (int i = 0; i < r.n; i++) {
+        if (r.dir[i] != dir || i == k) continue;
+        float dd = (r.d[i] - r.d[k]) * (float)side;
+        if (dd > 0.5f && dd < best) { best = dd; bi = i; }
+    }
+    if (bi < 0) return 0;
+    *out = r.d[bi];
+    return 1;
+}
+
 static int pick_class(void)
 {
     float tot = 0;
@@ -80,35 +211,55 @@ static int pick_class(void)
     return BR_VEH_SMALL;
 }
 
-static int lane_clear(float s, int lane, float len)
+static int lane_clear(float s, float d, float len)
 {
     const BR_Car *cs = br_cars();
-    float d = br_lane_centre(lane);
     for (int i = 0; i < BR_MAX_CARS; i++) {
         const BR_Car *o = &cs[i];
         if (o->role == BR_ROLE_NONE) continue;
         if (fabsf(o->d - d) > 2.2f) continue;
-        if (fabsf(br_track_delta(s, o->s)) < len + o->half_len + LANE_CLEAR) return 0;
+        if (fabsf(br_track_delta(s, o->s)) < len + o->half_len + 30.0f) return 0;
     }
     return 1;
 }
 
-static int spawn_one(float s_ahead)
+/* ---------------------------------------------------------------- spawning */
+/* s_ref = the s the offset is measured from (the front-most racer for live spawns, the player for the first batch) */
+static int spawn_one(float s_ref, float s_ahead)
 {
-    const BR_Car *P = br_player();
     int vc = pick_class();
     const BR_VehicleInfo *vi = br_vehicle_info(vc);
-    int dir = pg_randf() < 0.5f ? 1 : -1;
-    int heavy = vc >= BR_VEH_BUS;
-    int outer = pg_randf() < (heavy ? 0.85f : 0.45f);
-    int lane = dir > 0 ? (outer ? 0 : 1) : (outer ? 3 : 2);
-    float s = br_track_wrap(P->s + s_ahead);
+    float s = br_track_wrap(s_ref + s_ahead);
     if (!br_track_traffic_ok(s)) return -1;                         /* no spawns on jump landings, in underpasses or tunnel mouths */
-    if (!lane_clear(s, lane, vi->half_len)) {                       /* try the other lane of the same direction */
-        lane = dir > 0 ? 1 - lane : 5 - lane;
-        if (!lane_clear(s, lane, vi->half_len)) return -1;
+    AiRoad road; ai_road_at(s, &road);
+    int dir = (road.n_onc > 0 && pg_randf() < 0.5f) ? -1 : 1;
+    if (road.n_with == 0) dir = -1;
+    int heavy = vc >= BR_VEH_BUS;
+    int outer = pg_randf() < (heavy ? 0.9f : 0.45f);
+    /* pick a lane of that direction: the outermost or a random other one */
+    int idx_l[AI_MAX_LANES], nl = 0, outer_i = -1; float bm = -1;
+    for (int i = 0; i < road.n; i++) if (road.dir[i] == dir) { idx_l[nl++] = i; if (fabsf(road.d[i]) > bm) { bm = fabsf(road.d[i]); outer_i = i; } }
+    if (!nl) return -1;
+    int lane = outer ? outer_i : idx_l[pg_rand_int(0, nl - 1)];
+    float d = road.d[lane];
+    if (!lane_clear(s, d, vi->half_len)) {
+        if (nl < 2) return -1;
+        lane = idx_l[(pg_rand_int(0, nl - 1) + 1) % nl];
+        d = road.d[lane];
+        if (!lane_clear(s, d, vi->half_len)) return -1;
+    }
+    float v = pg_rand_range(vi->v_min, vi->v_max);
+    if (!prepop_active && !spawn_is_fair(s, d, v, dir, vi->half_len)) return -1;
+    if (prepop_active) {                                            /* the first batch: not within 160 m of any racer, and not in the grid lanes */
+        const BR_Car *cs = br_cars();
+        for (int i = 0; i < BR_MAX_RACERS; i++) {
+            if (!is_racer(&cs[i])) continue;
+            float rel = br_track_delta(cs[i].s, s);
+            if (rel > -80.0f && rel < 160.0f) return -1;
+        }
     }
     int idx = br_car_alloc(BR_ROLE_TRAFFIC);
+    if (idx >= 0 && idx < BR_MAX_CARS) parked[idx] = 0;
     if (idx < 0) return -1;
     BR_Car *c = &br_cars()[idx];
     c->half_len = vi->half_len; c->half_wid = vi->half_wid; c->mass = vi->mass;
@@ -121,13 +272,13 @@ static int spawn_one(float s_ahead)
         br_cars_dims(c->model, &hl, &hw, NULL);
         if (hl > 0.5f && hw > 0.3f) { c->half_len = hl; c->half_wid = hw; }
     }
-    float v = pg_rand_range(vi->v_min, vi->v_max);
-    float d = br_lane_centre(lane);
     br_car_place(c, s, d, v, dir);
-    c->ai_i[TI_VCLASS] = vc; c->ai_i[TI_LANE] = lane;
+    c->ai_i[TI_VCLASS] = vc; c->ai_i[TI_LANE] = lane; c->ai_i[TI_SIG] = 0;
+    for (int k = 0; k < 16; k++) c->ai[k] = 0;
     c->ai[T_CRUISE] = v; c->ai[T_LANE_D] = d; c->ai[T_PHASE] = pg_randf() * PG_TAU; c->ai[T_FREQ] = pg_rand_range(0.25f, 0.55f);
-    c->ai[T_VNOW] = v;
-    c->ai[T_PREV_REL] = br_track_delta(P->s, s);
+    c->ai[T_VNOW] = v; c->ai[T_LC_T] = LC_MOVE; c->ai[T_LC_COOL] = pg_rand_range(2.0f, 8.0f);
+    c->ai[T_PREV_REL] = br_track_delta(br_player()->s, s);
+    if (!prepop_active) audit_spawn(c);
     return idx;
 }
 
@@ -138,26 +289,103 @@ static void note_pass(void)
     pass_t[pass_head] = tclock; pass_head = (pass_head + 1) & 63;
 }
 
+/* what is ahead of c in its lane: nearest gap, that thing's speed along c's direction, whether it is a wreck / stopped */
+typedef struct { float gap, vo; int still; } Lead;
+static Lead find_lead(const BR_Car *c, int self, float d_for)
+{
+    const BR_Car *cs = br_cars();
+    Lead L = { 1e9f, 0, 0 };
+    for (int j = 0; j < BR_MAX_CARS; j++) {
+        const BR_Car *o = &cs[j];
+        if (j == self || o->role == BR_ROLE_NONE) continue;
+        int wreck = (o->flags & BR_CF_WRECKED) != 0;
+        if (!wreck && o->dir != c->dir) continue;
+        if (fabsf(o->d - d_for) > 0.5f * (c->half_wid + o->half_wid) + 1.6f) continue;
+        float ahead = br_track_delta(c->s, o->s) * (float)c->dir;
+        if (ahead <= 0) continue;
+        float gap = ahead - o->half_len - c->half_len;
+        if (gap < L.gap) {
+            L.gap = gap;
+            L.still = wreck || fabsf(o->speed) < 2.5f;
+            L.vo = L.still ? 0.0f : fmaxf(o->speed * (float)o->dir * (float)c->dir, 0.0f);
+            if (o->dir == c->dir && !wreck) L.vo = fmaxf(o->speed, 0.0f);
+        }
+    }
+    return L;
+}
+
+static int lane_free_for_change(const BR_Car *c, int self, float d_to)
+{
+    const BR_Car *cs = br_cars();
+    for (int j = 0; j < BR_MAX_CARS; j++) {
+        const BR_Car *o = &cs[j];
+        if (j == self || o->role == BR_ROLE_NONE) continue;
+        if (fabsf(o->d - d_to) > 2.4f && !(o->role != BR_ROLE_TRAFFIC && fabsf(o->d - d_to) < 3.0f)) continue;
+        float rel = br_track_delta(c->s, o->s) * (float)c->dir;     /* + = ahead of me */
+        if (o->role == BR_ROLE_TRAFFIC) { if (rel > -35.0f - o->half_len && rel < 35.0f + o->half_len) return 0; }
+        else if (rel > -220.0f && rel < 60.0f) return 0;            /* a racer (or a wreck) near the lane */
+    }
+    return 1;
+}
+
+static void wreck_chain(int i, BR_Car *c, const BR_Car *cs)
+{
+    /* a moving traffic car that overlaps a wreck wrecks too (the chain reaction) */
+    for (int j = 0; j < BR_MAX_CARS; j++) {
+        const BR_Car *o = &cs[j];
+        if (j == i || !(o->flags & BR_CF_WRECKED) || o->role == BR_ROLE_NONE) continue;
+        float ds = fabsf(br_track_delta(c->s, o->s));
+        if (ds > c->half_len + o->half_len + 1.0f) continue;
+        if (fabsf(c->d - o->d) > c->half_wid + o->half_wid + 0.3f) continue;
+        if (fabsf(c->speed) < 5.0f) continue;
+        pileups++;
+        br_crash_begin(i, BR_WRECK_HIT_WRECK, -1);
+        return;
+    }
+}
+
+static Uint64 prof_ticks; static long prof_n;
+double traffic_prof_us(void) { return prof_n ? (double)prof_ticks * 1.0e6 / (double)SDL_GetPerformanceFrequency() / (double)prof_n : 0.0; }
+
 void br_traffic_update(void)
 {
     const BR_Game *g = br_game();
     if (g->mode != BR_MODE_DRIVE) return;
+    Uint64 prof0 = SDL_GetPerformanceCounter();
     float dt = br_dt();
     BR_Car *cs = br_cars();
     BR_Car *P = br_player();
     tclock += dt;
+    if (!hook_set) {
+        BR_CrashHooks *h = br_crash_hooks();
+        if (h && h->retire_car != retire_hook) { retire_orig = h->retire_car; h->retire_car = retire_hook; }
+        hook_set = 1;
+    }
+
+    /* the racers' extremes along the road, measured from the player's position (a signed distance) */
+    float rf = 0, rb = 0;
+    for (int i = 0; i < BR_MAX_RACERS; i++) {
+        if (cs[i].role != BR_ROLE_PLAYER && cs[i].role != BR_ROLE_RIVAL) continue;
+        float rel = br_track_delta(P->s, cs[i].s);
+        if (rel > rf) rf = rel;
+        if (rel < rb) rb = rel;
+    }
 
     /* spawning */
     if (density > 0.001f) {
         if (!prepop_done) {
-            prepop_done = 1;
+            prepop_done = 1; prepop_active = 1;
             int n = (int)(density * 2.2f + 0.5f);
-            for (int k = 0; k < n && live_n < BR_TRAFFIC_MAX; k++) spawn_one(pg_rand_range(90.0f, SPAWN_MAX));
+            for (int k = 0; k < n * 2 && live_n < BR_TRAFFIC_MAX && k < 40; k++) {
+                if (spawn_one(P->s, pg_rand_range(160.0f, SPAWN_MAX)) >= 0) live_n++;
+                if (live_n >= n) break;
+            }
+            prepop_active = 0;
         }
         spawn_acc += density / 10.0f * dt;
         if (spawn_acc >= 1.0f && live_n < BR_TRAFFIC_MAX) {
-            if (spawn_one(pg_rand_range(SPAWN_MIN, SPAWN_MAX)) >= 0) spawn_acc -= 1.0f;
-            else if (spawn_acc > 3.0f) spawn_acc = 3.0f;                       /* blocked: try again next tick, but do not store a burst */
+            if (spawn_one(P->s, rf + pg_rand_range(SPAWN_MIN, SPAWN_MAX)) >= 0) spawn_acc -= 1.0f;
+            else if (spawn_acc > 3.0f) spawn_acc = 3.0f;
         }
         if (spawn_acc > 3.0f) spawn_acc = 3.0f;
     }
@@ -168,40 +396,113 @@ void br_traffic_update(void)
         BR_Car *c = &cs[i];
         if (c->role != BR_ROLE_TRAFFIC) continue;
         float rel = br_track_delta(P->s, c->s);
-        if (rel < -RETIRE_BEHIND || rel > RETIRE_AHEAD) { br_car_free(i); continue; }
         if (c->ai[T_PREV_REL] > 0 && rel <= 0) note_pass();
         c->ai[T_PREV_REL] = rel;
-        live_n++;
-        if (c->ai_i[7] == BR_DEV_DUMMY) continue;                   /* crash_dev drives it itself */
-        if (c->flags & BR_CF_WRECKED) {                             /* crash.c owns a wrecked car's body: no lane following, no road pose */
+        if (c->flags & BR_CF_WRECKED) {                             /* crash.c owns a wrecked car's body */
+            live_n++;
             c->wreck_t += dt;
-            if (c->wreck_t > 12.0f) br_car_free(i);                 /* a wreck nobody is animating any more */
+            if (c->ai_i[7] == BR_DEV_DUMMY) continue;
+            if (parked[i]) {
+                c->speed = 0.0f;
+                /* leaves when out of view; a dead-end breaker: a jam the player has been stuck in front of for a long time is cleared */
+                int stuck_jam = c->wreck_t > PARK_JAM_T && fabsf(P->speed) < 5.0f;
+                if (!in_view(c) || stuck_jam) { parked[i] = 0; br_car_free(i); }
+                continue;
+            }
+            if (c->wreck_t > WRECK_HOLD && !in_view(c)) br_car_free(i);
             continue;
         }
-
-        /* keep clear of whatever is ahead in my lane (traffic, racers, wrecks) */
-        float vt = c->ai[T_CRUISE];
-        for (int j = 0; j < BR_MAX_CARS; j++) {
-            const BR_Car *o = &cs[j];
-            if (j == i || o->role == BR_ROLE_NONE || o->dir != c->dir) continue;
-            if (fabsf(o->d - c->d) > 2.0f) continue;
-            float ahead = br_track_delta(c->s, o->s) * (float)c->dir;       /* distance in my direction of travel */
-            float gap = ahead - o->half_len - c->half_len;
-            if (ahead > 0 && gap < 60.0f) {
-                float vo = o->speed < 0 ? 0 : o->speed;
-                float lim = vo + (gap - FOLLOW_GAP) * 0.7f;
-                if (lim < vt) vt = lim < 0 ? 0 : lim;
-            }
-        }
-        float v = c->ai[T_VNOW];
-        float dv = clampf(vt - v, -8.0f * dt, 3.0f * dt);
-        v += dv; c->ai[T_VNOW] = v;
+        if (rel < rb - RETIRE_BEHIND && rel < -RETIRE_BEHIND) { br_car_free(i); continue; }
+        if (rel > rf + RETIRE_AHEAD && rel > RETIRE_AHEAD) { br_car_free(i); continue; }
+        live_n++;
+        if (c->ai_i[7] == BR_DEV_DUMMY) continue;                   /* crash_dev drives it itself */
 
         BR_TrackPoint tp;
         br_track_at(c->s, &tp);
+        const int heavy = c->ai_i[TI_VCLASS] >= BR_VEH_BUS;
+
+        /* ---- lane (target d) */
+        float lane_w = BR_LANE_W;
+        c->ai[T_LC_COOL] -= dt;
+        if (c->ai_i[TI_SIG] == 0) {
+            /* keep to the nearest lane centre of my direction (it can move as the lane count changes), a heavy vehicle to the outer lane */
+            float tgt = lane_centre_for(c->s, c->ai[T_LANE_D], c->dir, heavy && c->ai[T_LC_COOL] < 0, &lane_w);
+            float dl = tgt - c->ai[T_LANE_D];
+            c->ai[T_LANE_D] += clampf(dl, -1.2f * dt, 1.2f * dt);
+        }
+
+        /* ---- what is ahead */
+        Lead L = find_lead(c, i, c->d);
+        float vt = c->ai[T_CRUISE];
+        if (L.gap < 150.0f) {
+            if (L.still) {
+                if (L.gap < 70.0f) {                                /* noticed late: a reaction delay, then a limited brake */
+                    c->ai[T_SEEN] += dt;
+                    float delay = 0.6f + 0.8f * (float)((i * 7) % 5) / 4.0f;
+                    if (c->ai[T_SEEN] > delay) vt = fminf(vt, sqrtf(2.0f * 9.0f * fmaxf(L.gap - 5.0f, 0.0f)));
+                } else c->ai[T_SEEN] = 0;
+            } else {
+                c->ai[T_SEEN] = 0;
+                float lim = L.vo + sqrtf(fmaxf(0.0f, 2.0f * 6.0f * fmaxf(L.gap - FOLLOW_GAP, 0.0f)) + 0.0f) * 0.35f;
+                if (L.gap < FOLLOW_GAP + 8.0f) lim = L.vo * 0.97f;
+                vt = fminf(vt, lim);
+            }
+        } else c->ai[T_SEEN] = 0;
+
+        /* ---- lane change: a slower vehicle ahead, not just after another change, never heavy into the fast lane */
+        if (c->ai_i[TI_SIG] == 0 && c->ai[T_LC_COOL] < 0 && L.gap < 55.0f && !L.still && L.vo < c->ai[T_CRUISE] - 3.0f && !heavy
+            && c->ai_i[7] != BR_DEV_DUMMY) {
+            int side = (c->d >= 0) == (c->dir > 0) ? -1 : 1;        /* prefer the lane toward the centre line */
+            float to = 0;
+            int ok = lane_neighbour(c->s, c->d, c->dir, side, &to);
+            if (!ok) { side = -side; ok = lane_neighbour(c->s, c->d, c->dir, side, &to); }
+            if (ok && lane_free_for_change(c, i, to)) {
+                c->ai_i[TI_SIG] = side; c->ai[T_LC_T] = -LC_SIGNAL; c->ai[T_LC_FROM] = c->ai[T_LANE_D]; c->ai[T_LC_TO] = to;
+            } else c->ai[T_LC_COOL] = 1.5f;
+        }
+        if (c->ai_i[TI_SIG] != 0) {
+            if (c->ai[T_LC_T] < 0 && !lane_free_for_change(c, i, c->ai[T_LC_TO]) && c->ai[T_LC_T] > -0.4f) {   /* the gap closed: back out */
+                c->ai_i[TI_SIG] = 0; c->ai[T_LC_T] = LC_MOVE; c->ai[T_LC_COOL] = 4.0f;
+            } else {
+                c->ai[T_LC_T] += dt;
+                if (c->ai[T_LC_T] >= 0) c->ai[T_LANE_D] = c->ai[T_LC_FROM] + (c->ai[T_LC_TO] - c->ai[T_LC_FROM]) * smooth01(c->ai[T_LC_T] / LC_MOVE);
+                if (c->ai[T_LC_T] >= LC_MOVE) { c->ai_i[TI_SIG] = 0; c->ai[T_LANE_D] = c->ai[T_LC_TO]; c->ai[T_LC_COOL] = LC_COOL; }
+            }
+        }
+
+        /* ---- late reaction to a fast racer coming up behind in my lane */
+        {
+            float *rt = &c->ai[T_REACT_T];
+            if (*rt > 0) { *rt -= dt; if (*rt <= 0) { c->ai[T_REACT_DONE] = 1.4f; c->flags |= BR_CF_BRAKING; } }
+            else if (c->ai[T_REACT_DONE] > 0) {
+                c->ai[T_REACT_DONE] -= dt;
+                if (c->ai[T_REACT_DONE] <= 0) c->ai[T_REACT_OFF] = 0;
+            } else {
+                for (int j = 0; j < BR_MAX_RACERS; j++) {
+                    const BR_Car *r = &cs[j];
+                    if (!is_racer(r) || fabsf(r->d - c->d) > 2.2f) continue;
+                    float behind = -br_track_delta(c->s, r->s) * (float)c->dir;
+                    float clos = r->speed * (float)r->dir - c->speed * (float)c->dir;
+                    clos = (r->speed - c->speed * (float)c->dir * (float)r->dir);
+                    if (c->dir > 0 && behind > 5.0f && behind < 70.0f && clos > 15.0f) {
+                        *rt = pg_rand_range(0.5f, 0.9f);
+                        c->ai[T_REACT_OFF] = (c->d >= r->d ? 1.0f : -1.0f) * 0.55f;
+                        break;
+                    }
+                }
+            }
+        }
+        float react = 0;
+        if (c->ai[T_REACT_DONE] > 0) react = c->ai[T_REACT_OFF] * smooth01(fminf(1.4f - c->ai[T_REACT_DONE], 0.5f) / 0.5f) * smooth01(c->ai[T_REACT_DONE] / 0.5f);
+
+        /* ---- speed */
+        float v = c->ai[T_VNOW];
+        float dv = clampf(vt - v, -9.0f * dt, 3.0f * dt);
+        v += dv; c->ai[T_VNOW] = v;
+
         c->ai[T_PHASE] += c->ai[T_FREQ] * dt * PG_TAU * 0.35f;
         float d_prev = c->d;
-        float d_t = c->ai[T_LANE_D] + WANDER_AMP * sinf(c->ai[T_PHASE]);
+        float d_t = c->ai[T_LANE_D] + WANDER_AMP * sinf(c->ai[T_PHASE]) + react;
         float den = clampf(1.0f - c->d * tp.curv, 0.5f, 1.5f);               /* the lane's path is longer outside a bend */
         float ds = (float)c->dir * v * dt / den;
         float s_new = br_track_wrap(c->s + ds);
@@ -214,9 +515,16 @@ void br_traffic_update(void)
         c->heading = yaw; c->yaw = yaw; c->speed = v; c->slip = 0; c->yaw_rate = 0;
         c->pitch = atanf(tp.slope * (float)c->dir); c->roll = -tp.bank * 0.9f * (float)c->dir;
         c->wheel_rot += v / 0.34f * dt;
-        c->flags &= ~(uint32_t)(BR_CF_BRAKING);
+        if (!(c->ai[T_REACT_DONE] > 0)) c->flags &= ~(uint32_t)(BR_CF_BRAKING);
         if (dv < -2.0f * dt) c->flags |= BR_CF_BRAKING;
+
+        wreck_chain(i, c, cs);
     }
+
+    /* cross traffic: nothing yet (no junctions); the boundary is traffic_cross.c */
+    (void)traffic_cross_spawn(P->s);
+
+    prof_ticks += SDL_GetPerformanceCounter() - prof0; prof_n++;
 
     /* contacts, risks, race bookkeeping: once per tick, after everything has moved */
     br_drive_tick(dt);

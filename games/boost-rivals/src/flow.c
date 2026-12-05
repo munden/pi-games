@@ -136,6 +136,13 @@ static void setup_race(void)
     br_car_set_class(p, cls);
     int rivals = br_dev_rivals() != 5 ? br_dev_rivals() : e->rivals;
     int place = e->mode == EM_DUEL ? 1 : e->mode == EM_HOTLAP ? 1 : 4;
+    {   /* the rivals' driving: the event's mode, and a difficulty that rises over the events (a function of the event only, so a retry is the same race) */
+        static const int AIMODE[EM_COUNT] = { BR_AIMODE_RACE, BR_AIMODE_RAMPAGE, BR_AIMODE_DUEL, BR_AIMODE_HOTLAP, BR_AIMODE_ELIM, BR_AIMODE_SERIES };
+        int nev = br_ev_count();
+        float k = 0.12f + 0.76f * (nev > 1 ? (float)F.ev / (float)(nev - 1) : 0.5f) + (e->mode == EM_SERIES ? 0.02f * (float)F.leg : 0.0f);
+        br_ai_set_mode(AIMODE[e->mode < 0 || e->mode >= EM_COUNT ? 0 : e->mode]);
+        br_ai_set_difficulty(k > 1.0f ? 1.0f : k);
+    }
     br_race_setup(rivals, laps, place, tr->start_speed * BR_KMH);
     BR_Car *cs = br_cars();
     for (int i = 0; i < BR_MAX_RACERS; i++) {

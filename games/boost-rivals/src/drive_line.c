@@ -1,8 +1,11 @@
-/* drive_line.c - what a computer driver needs from the track: the speed the curvature allows (per car class, with braking
- * propagated backwards), the racing line (which side of the road to hug), pure-pursuit steering and a speed controller.
- * Shared by the rivals (ai.c) and the dev autopilot (auto.c); everything is built once at init (no per-frame allocation). */
-#include "br.h"
-#include "drive_priv.h"
+/* drive_line.c - what a computer driver needs from the track: the speed the curvature allows (per car class, with braking propagated
+ * backwards), the racing line (where in the carriageway to be), pure-pursuit steering and a speed controller.  Shared by the rivals
+ * (ai.c, ai_brain.c) and the dev autopilot (auto.c); the tables are built from the loaded track and rebuilt whenever another track is
+ * loaded (br_line_sync(), called by every driver each tick: the check is two compares).  No per-frame allocation.
+ *
+ * The racing line is stored as a number in -1..+1 across whatever carriageway the driver may use at that s, so it is correct for any lane
+ * count: br_line_d_in(s, lo, hi) turns it into a lateral offset inside [lo, hi].  +1 is the inside of a right bend. */
+#include "ai_priv.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -12,8 +15,10 @@
 #define DEC_FRAC    0.62f         /* fraction of the brake a driver plans to use */
 
 static float *vl[BR_CLASS_COUNT];     /* curvature-limited speed per class */
-static float *kc, *kabs, *dl;         /* signed curvature, |curvature| windowed (max over +-12 m), racing-line offset */
+static float *kc, *kabs, *dl;         /* signed curvature, |curvature| windowed (max over +-12 m), racing line -1..+1 */
 static int    np;
+static int    tab_track = -1;         /* the track the tables were built for */
+static float  tab_len, tab_sig;
 
 static inline float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 static float wrap_pi(float a) { while (a > PG_PI) a -= PG_TAU; while (a < -PG_PI) a += PG_TAU; return a; }
@@ -29,7 +34,14 @@ static float samp(const float *a, float s)
 void br_line_shutdown(void)
 {
     for (int k = 0; k < BR_CLASS_COUNT; k++) { free(vl[k]); vl[k] = NULL; }
-    free(kc); free(kabs); free(dl); kc = kabs = dl = NULL; np = 0;
+    free(kc); free(kabs); free(dl); kc = kabs = dl = NULL; np = 0; tab_track = -1;
+}
+
+static float track_signature(void)
+{
+    float sg = 0, L = br_track_length();
+    for (int i = 0; i < 16; i++) { BR_TrackPoint tp; br_track_at(L * (float)i / 16.0f + 3.0f, &tp); sg += tp.curv * 1000.0f * (float)(i + 1); }
+    return sg;
 }
 
 void br_line_init(void)
@@ -55,17 +67,37 @@ void br_line_init(void)
                 if (v[a] > lim) v[a] = lim;
             }
     }
-    /* racing line: hug the inside of the coming bend (mean curvature over the next 48 m) */
+    /* racing line: the inside of the coming bend (mean curvature over the next 48 m) and, before a bend that is still far, a move to
+     * the outside to set it up (out - in - out).  The result is a fraction of the carriageway half width. */
     for (int i = 0; i < np; i++) {
-        float k = 0;
-        for (int j = 0; j < 12; j++) k += kc[(i + j) % np];
-        k /= 12.0f;
-        dl[i] = 3.0f + 2.7f * clampf(k / 0.008f, -1.0f, 1.0f);
+        float kn = 0, kf = 0;
+        for (int j = 0; j < 12; j++) kn += kc[(i + j) % np];
+        for (int j = 12; j < 30; j++) kf += kc[(i + j) % np];
+        kn /= 12.0f; kf /= 18.0f;
+        float in = clampf(kn / 0.008f, -1.0f, 1.0f);
+        float setup = -0.5f * clampf(kf / 0.008f, -1.0f, 1.0f) * (1.0f - fabsf(in));
+        dl[i] = clampf(0.92f * in + setup, -1.0f, 1.0f);
     }
+    tab_track = br_track_index(); tab_len = L; tab_sig = track_signature();
+}
+
+void br_line_sync(void)
+{
+    if (np >= 8 && tab_track == br_track_index() && fabsf(tab_len - br_track_length()) < 0.5f) return;
+    if (np < 8 && tab_track == -2) return;
+    br_line_init();
+    if (np < 8) tab_track = -2;
 }
 
 float br_line_speed(int cls, float s) { if (np < 8) return 80.0f; return samp(vl[cls < 0 || cls >= BR_CLASS_COUNT ? 0 : cls], s); }
-float br_line_d(float s) { if (np < 8) return 3.0f; return samp(dl, s); }
+float br_line_speed_at(int cls, float s, float lat_frac) { return br_line_speed(cls, s) * sqrtf(lat_frac / A_LAT_FRAC); }
+float br_line_k_at(float s) { return np < 8 ? 0.0f : samp(kc, s); }
+float br_line_d_in(float s, float lo, float hi) { float t = np < 8 ? 0.0f : samp(dl, s); return lo + (hi - lo) * (0.5f + 0.5f * t); }
+float br_line_d(float s)
+{
+    AiExtent e; ai_extent(s, 1.0f, &e);
+    return br_line_d_in(s, e.w_lo, e.w_hi);
+}
 float br_line_curv(float s, float span)
 {
     if (np < 8) return 0;
@@ -80,6 +112,7 @@ float br_line_kmax(float s, float span)
     for (int i = 0; i < n; i++) m = fmaxf(m, samp(kabs, s + (float)i * STEP));
     return m;
 }
+int br_line_hairpin_near(float s, float span) { return br_line_kmax(s, span) > 0.012f; }
 
 float br_line_la(const BR_Car *c) { return clampf(10.0f + 0.5f * fabsf(c->speed), 14.0f, 60.0f); }
 
@@ -106,70 +139,11 @@ float br_line_steer(const BR_Car *c, float d_t, float *wcap_out)
     return wcap > 0.02f ? clampf(omega / wcap, -1.0f, 1.0f) : 0.0f;
 }
 
-/* ---------------------------------------------------------------- perception and lateral planning */
-#define AVOID_TTC 2.8f        /* s of closing time a driver leaves itself */
-
-int br_line_gather(const BR_Car *c, BR_Obs *out, int max, int with_oncoming)
-{
-    const BR_Car *cs = br_cars();
-    int n = 0;
-    for (int j = 0; j < BR_MAX_CARS && n < max; j++) {
-        const BR_Car *o = &cs[j];
-        if (o == c || o->role == BR_ROLE_NONE || (o->flags & BR_CF_GHOST) || br_drive_ghost(j) || o->ai_i[7] == BR_DEV_DUMMY) continue;
-        int same = o->dir == c->dir;
-        if (!same && !with_oncoming) continue;
-        float rel = br_track_delta(c->s, o->s) * (float)c->dir;        /* + = ahead in my direction of travel */
-        if (rel > 170.0f || rel < -40.0f) continue;
-        int down = (o->flags & BR_CF_WRECKED) || br_drive_standin(j);
-        out[n].o = o; out[n].rel_s = rel; out[n].idx = j;
-        out[n].speed = down ? 0.0f : (same ? o->speed : -o->speed);
-        out[n].racer = o->role == BR_ROLE_PLAYER || o->role == BR_ROLE_RIVAL;
-        n++;
-    }
-    return n;
-}
-
-/* cost of driving at lateral offset dk; also the smallest bumper gap and the speed of the obstacle that makes it */
-float br_line_eval(const BR_Car *c, const BR_Obs *ob, int n, float dk, int ignore, float *gap_out, float *vobs_out)
-{
-    float cost = 0, worst = 1e9f, vo = 0;
-    float v = c->speed;
-    for (int k = 0; k < n; k++) {
-        const BR_Car *o = ob[k].o;
-        if (ob[k].idx == ignore) continue;
-        float ov = c->half_wid + o->half_wid + 0.55f - fabsf(dk - o->d);
-        if (ov <= 0) continue;
-        float gap = ob[k].rel_s - c->half_len - o->half_len;
-        if (ob[k].rel_s < -(c->half_len + o->half_len) - 1.0f) continue;       /* already past it */
-        float closing = v - ob[k].speed;
-        if (gap > 0 && closing <= 0.5f && gap > 12.0f) continue;               /* it is pulling away */
-        float horizon = clampf(10.0f + fmaxf(closing, 0.0f) * AVOID_TTC, 10.0f, 130.0f);
-        if (gap > horizon) continue;
-        cost += 20.0f + 100.0f * (1.0f - clampf(gap / horizon, 0.0f, 1.0f));
-        if (gap < worst) { worst = gap; vo = ob[k].speed; }
-    }
-    if (gap_out) *gap_out = worst;
-    if (vobs_out) *vobs_out = vo;
-    return cost;
-}
-
-float br_line_plan(const BR_Car *c, const BR_Obs *ob, int n, float d_want, float d_prev, int ignore, const float *cand, int ncand, float *gap_out, float *vobs_out)
-{
-    float best = 1e30f, bg = 1e9f, bv = 0, dk = d_want;
-    for (int k = -1; k < ncand; k++) {
-        float x = k < 0 ? d_want : cand[k], g, vo;
-        float cost = br_line_eval(c, ob, n, x, ignore, &g, &vo) + 1.4f * fabsf(x - d_want) + 0.7f * fabsf(x - d_prev);
-        if (cost < best) { best = cost; dk = x; bg = g; bv = vo; }
-    }
-    if (gap_out) *gap_out = bg;
-    if (vobs_out) *vobs_out = bv;
-    return dk;
-}
-
+/* speed controller: brakes in proportion to the excess, eases the throttle near the target so that following does not chatter */
 void br_line_speed_ctl(const BR_Car *c, BR_Controls *o, float vt)
 {
     float err = c->speed - vt;
-    if (err > 0.6f) { o->brake = clampf(err / 5.0f, 0.0f, 1.0f); o->throttle = 0; }
-    else o->throttle = 1.0f;
+    if (err > 0.6f) { o->brake = clampf(0.12f + err / 4.5f, 0.0f, 1.0f); o->throttle = 0; }
+    else { o->brake = 0; o->throttle = err <= -1.5f ? 1.0f : clampf(0.15f - (err - 0.6f) * 0.405f, 0.15f, 1.0f); }
     if ((c->flags & BR_CF_DRIFTING) && o->throttle < 0.5f) o->throttle = 0.5f;   /* lifting would end the drift */
 }

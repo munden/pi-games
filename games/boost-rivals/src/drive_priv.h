@@ -46,13 +46,6 @@ float br_line_d(float s);                            /* racing-line lateral offs
 float br_line_steer(const BR_Car *c, float d_target, float *wcap);   /* pure pursuit: steering -1..1 */
 void  br_line_speed_ctl(const BR_Car *c, BR_Controls *o, float v_target);
 float br_line_la(const BR_Car *c);                   /* look-ahead distance used by the pursuit */
-/* perception and lateral planning shared by rivals and the autopilot */
-typedef struct { const BR_Car *o; float rel_s, speed; int racer, idx; } BR_Obs;      /* speed is along MY direction of travel (negative = oncoming) */
-int   br_line_gather(const BR_Car *c, BR_Obs *out, int max, int with_oncoming);
-float br_line_eval(const BR_Car *c, const BR_Obs *ob, int n, float dk, int ignore, float *gap_out, float *vobs_out);
-/* picks the cheapest lateral offset among the wanted one and `cand`; returns it, with the gap to and speed of what is in the way */
-float br_line_plan(const BR_Car *c, const BR_Obs *ob, int n, float d_want, float d_prev, int ignore, const float *cand, int ncand, float *gap_out, float *vobs_out);
-
 /* ---- ai.c */
 void  br_ai_think(float dt);                         /* sets the controls of every rival for this tick (called by br_car_update) */
 void  br_ai_respawned(int car);                      /* a rival is back on the road */
