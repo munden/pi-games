@@ -63,6 +63,62 @@ static PG_Image *t_leaf(uint32_t seed, uint32_t dk, uint32_t md, uint32_t lt)
         }
     return im;
 }
+static float lclamp(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
+/* foliage as clumps of leaves: a wrapped Voronoi of 8 px cells, each lit from the upper left (bright crescent on top, shade below), dark gaps between the
+ * clumps and a few bright specks, so a crown reads as leaf masses and not as green noise */
+static PG_Image *t_foliage(uint32_t seed, uint32_t dk, uint32_t md, uint32_t lt, uint32_t hi)
+{
+    enum { G = 8, P = 8 };
+    float cx[G * G], cy[G * G];
+    for (int j = 0; j < G; j++)
+        for (int i = 0; i < G; i++) { cx[j * G + i] = ((float)i + 0.5f + (hf(seed + (uint32_t)(j * G + i) * 3u) - 0.5f) * 0.8f) * (float)P; cy[j * G + i] = ((float)j + 0.5f + (hf(seed + (uint32_t)(j * G + i) * 3u + 1u) - 0.5f) * 0.8f) * (float)P; }
+    PG_Image *im = pg_img_new(64, 64, 0xFF000000u);
+    for (int y = 0; y < 64; y++)
+        for (int x = 0; x < 64; x++) {
+            float d1 = 1e9f, d2 = 1e9f, ox = 0, oy = 0; int id = 0;
+            int gi = x / P, gj = y / P;
+            for (int dj = -1; dj <= 1; dj++)
+                for (int di = -1; di <= 1; di++) {
+                    int ci = (gi + di + G) % G, cj = (gj + dj + G) % G;
+                    float px = cx[cj * G + ci], py = cy[cj * G + ci];
+                    if (gi + di < 0) px -= 64.0f; else if (gi + di >= G) px += 64.0f;
+                    if (gj + dj < 0) py -= 64.0f; else if (gj + dj >= G) py += 64.0f;
+                    float ddx = (float)x + 0.5f - px, ddy = (float)y + 0.5f - py, d = ddx * ddx + ddy * ddy;
+                    if (d < d1) { d2 = d1; d1 = d; ox = ddx; oy = ddy; id = cj * G + ci; }
+                    else if (d < d2) d2 = d;
+                }
+            float r = sqrtf(d1), gap = sqrtf(d2) - r;                                  /* gap small = on the border between two clumps */
+            float lit = lclamp((-ox * 0.6f - oy * 0.9f) / (float)P * 0.9f + 0.5f, 0.0f, 1.0f);   /* 1 on the upper left of the clump */
+            uint32_t c = mx(md, lt, lit);
+            if (lit > 0.78f) c = mx(c, hi, (lit - 0.78f) * 3.0f);
+            c = sh(c, 0.84f + 0.32f * hf(seed + (uint32_t)id * 7u));
+            if (lit < 0.3f) c = mx(c, dk, (0.3f - lit) * 2.2f);
+            if (gap < 1.6f) c = mx(c, dk, 0.85f * (1.6f - gap) / 1.6f);
+            put(im, x, y, c);
+        }
+    return im;
+}
+/* bark: vertical ridges of random width with a lit left flank, dark furrows, lichen and moss at the foot of the tile */
+static PG_Image *t_bark(uint32_t seed, uint32_t dk, uint32_t md, uint32_t lt, uint32_t moss)
+{
+    PG_Image *im = pg_img_new(32, 32, 0xFF000000u);
+    int x = 0;
+    while (x < 32) {
+        int w = 2 + (int)(hf(seed + (uint32_t)x * 5u) * 4.0f);
+        float tone = hf(seed + 100u + (uint32_t)x);
+        for (int i = 0; i < w && x + i < 32; i++)
+            for (int y = 0; y < 32; y++) {
+                float wob = nz(seed + 7u, (x + i) * 3, y, 32, 32, 3);
+                uint32_t c = mx(md, lt, i == 0 ? 0.85f : i == 1 ? 0.5f : 0.1f + wob * 0.3f);
+                c = sh(c, 0.78f + 0.4f * tone);
+                if (i == w - 1) c = mx(c, dk, 0.8f);
+                if (wob > 0.72f && y > 16) c = mx(c, moss, 0.55f + 0.3f * (float)(y - 16) / 16.0f);
+                put(im, (x + i) & 31, y, c);
+            }
+        x += w;
+    }
+    return im;
+}
 /* banded rock face: colours bands[] (n of them) with noisy boundaries, vertical weathering streaks and cracks */
 static PG_Image *t_strata(int w, int h, uint32_t seed, const uint32_t *bands, int nb, int bandh, float streak, float cracks, uint32_t moss, float mossf)
 {
@@ -304,6 +360,46 @@ static PG_Image *t_bands(int w, int h, uint32_t seed, const uint32_t *bands, int
         }
     return im;
 }
+/* sedimentary strata, not masonry: horizontal beds of very different thickness (3 to 10 px) whose colours step gradually through the palette, wavy bed
+ * boundaries, a lit lip on every hard bed and a dark undercut below it (soft beds sit back in shade), long thin vertical joints that run through several beds,
+ * a few dark crevices and soft grain.  Wraps in both directions, so stacked tiles never show a seam. */
+static PG_Image *t_strata2(int w, int h, uint32_t seed, const uint32_t *pal, int np)
+{
+    enum { MAXB = 24 };
+    int top[MAXB + 1], nb = 0, y = 0;
+    float hard[MAXB], tone[MAXB]; int col[MAXB];
+    int ci = (int)(hf(seed) * (float)np);
+    while (y < h && nb < MAXB) {
+        int bh = 3 + (int)(hf(seed + 3u + (uint32_t)nb * 7u) * 7.99f);
+        if (y + bh > h || h - (y + bh) < 3) bh = h - y;
+        top[nb] = y; hard[nb] = hf(seed + 11u + (uint32_t)nb * 5u); tone[nb] = 0.9f + 0.2f * hf(seed + 17u + (uint32_t)nb);
+        ci = (ci + 1 + (int)(hf(seed + 23u + (uint32_t)nb) * 2.0f)) % np; col[nb] = ci;
+        y += bh; nb++;
+    }
+    top[nb] = h;
+    PG_Image *im = pg_img_new(w, h, 0xFF000000u);
+    for (int py = 0; py < h; py++)
+        for (int px = 0; px < w; px++) {
+            float wob = (nz(seed + 2u, px * 2, 0, w, h, 12) - 0.5f) * 2.4f + (nz(seed + 6u, px, 1, w, h, 5) - 0.5f) * 0.7f;
+            int yy = ((int)floorf((float)py + wob) % h + h) % h;
+            int b = 0;
+            while (b + 1 < nb && yy >= top[b + 1]) b++;
+            int bh = top[b + 1] - top[b], k = yy - top[b];
+            uint32_t c = pal[col[b]];
+            c = sh(c, tone[b] * (hard[b] > 0.55f ? 1.06f : 0.88f));
+            float fy = (float)k / (float)(bh > 1 ? bh - 1 : 1);
+            c = sh(c, 1.08f - 0.18f * fy);
+            if (k == 0) c = sh(c, hard[b] > 0.55f ? 1.22f : 1.08f);                  /* lit lip */
+            if (k >= bh - 1) c = sh(c, 0.60f);                                       /* undercut shadow */
+            else if (k >= bh - 2 && hard[b] > 0.55f) c = sh(c, 0.80f);
+            c = sh(c, 0.93f + 0.14f * nz(seed + 9u, px, py, w, h, 2));              /* grain */
+            /* joints: one pixel wide, running through several beds, broken by gaps; a few per tile */
+            if (hf(seed + 41u + (uint32_t)px * 13u) < 0.075f && nz(seed + 33u + (uint32_t)px, 0, py, w, h, 9) > 0.30f && k > 0) c = sh(c, 0.50f);
+            if (nz(seed + 51u, px, py, w, h, 6) > 0.86f) c = sh(c, 0.66f);           /* crevice pocket */
+            put(im, px, py, c);
+        }
+    return im;
+}
 /* a fluted wall: built to be stretched tall (terrain cuts and cliffs map one tile over tens of metres of height): smooth vertical flutes in two tones, a gentle
  * light-to-dark fall, a few dark varnish stripes and one pale band.  No fine noise, so big close-up texels read as soft tone changes. */
 static PG_Image *t_flute(int w, int h, uint32_t seed, const uint32_t *c4)
@@ -434,9 +530,9 @@ void lf_paint_redrock(WLTex *lt, const WPal *p)
     lf_ground(5001u, &g);
     to_role(lt, KRF_NEEDLE, t_needle(501u, C(0x4A5A30), C(0x6E7E44), C(0x94A25C), C(0xD8C8A0), 0.0f));
     uint32_t rd[5] = { C(0xC85A30), C(0xE08A50), C(0x9A3E26), C(0xF0B678), C(0xB04A2A) };
-    to_role(lt, KRF_STRATA, t_bands(64, 32, 511u, rd, 5, 6, 0, 0.0f));
+    to_role(lt, KRF_STRATA, t_strata2(64, 32, 511u, rd, 5));
     uint32_t dr[4] = { C(0x6A2C1C), C(0x84402A), C(0x522418), C(0x9C5434) };
-    to_role(lt, KRF_STRATA2, t_bands(64, 32, 521u, dr, 4, 7, 0, 0.0f));
+    to_role(lt, KRF_STRATA2, t_strata2(64, 32, 521u, dr, 4));
     to_role(lt, KRF_TOP, t_tile(32, 32, 531u, C(0xE4C08A), C(0xC89A64), 0.3f, 5));
     to_role(lt, KR_SNOW, t_tile(32, 32, 541u, C(0xF0DCB8), C(0xD4B888), 0.25f, 4));
     to_role(lt, KR_ROCK, t_tile(32, 32, 561u, C(0x9A4A2C), C(0xC8703E), 0.35f, 4));
@@ -466,13 +562,13 @@ void lf_paint_rainforest(WLTex *lt, const WPal *p)
     for (int i = 0; i < 4; i++) { g.rock[i] = C(gd.rock[i]); g.cut[i] = C(gd.cut[i]); g.cliff[i] = C(gd.cliff[i]); }
     lf_ground(7001u, &g);
     to_role(lt, KRF_NEEDLE, t_leaf(701u, C(0x145A2C), C(0x2C8A40), C(0x78C858)));
-    to_role(lt, KRF_LEAF, t_leaf(711u, C(0x1A6A30), C(0x3C9C48), C(0x8CDC60)));
+    to_role(lt, KRF_LEAF, t_foliage(711u, C(0x0E4A24), C(0x2E8038), C(0x66BC48), C(0xB8F078)));
     uint32_t wt[4] = { C(0x607060), C(0x7E9078), C(0x465648), C(0x90A488) };
     to_role(lt, KRF_STRATA, t_bands(64, 32, 721u, wt, 4, 7, C(0x4C9A3C), 0.0f));
     uint32_t wt2[4] = { C(0x44564A), C(0x586C5C), C(0x34443A), C(0x6C8470) };
     to_role(lt, KRF_STRATA2, t_bands(64, 32, 731u, wt2, 4, 8, C(0x3C8A34), 0.0f));
     to_role(lt, KRF_TOP, t_tile(32, 32, 741u, C(0x3C7A34), C(0x74B050), 0.35f, 4));
-    to_role(lt, KR_BARK, t_tile(32, 32, 751u, C(0x4A3424), C(0x7A5A3C), 0.5f, 3));
+    to_role(lt, KR_BARK, t_bark(751u, C(0x2A1C14), C(0x5A4230), C(0x8C6A48), C(0x4C8A3C)));
     to_role(lt, KR_ROCK, t_tile(32, 32, 761u, C(0x58685C), C(0x8CA090), 0.35f, 4));
     to_role(lt, KR_HAZARD, t_redwhite());
     to_role(lt, KRF_WOOD, t_planks(771u, C(0x8A6238)));

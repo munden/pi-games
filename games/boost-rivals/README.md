@@ -1545,3 +1545,19 @@ for 30 events across all regions and modes: no sanitizer output, no FATAL. A com
 * Lap times: roads are 7-9 km and the fastest class tops out near 196 km/h, so the 125-150 s lap target cannot be reached; laps are 130-330 s. Event length was fixed with lap
   counts: races 169-195 s on average, Fjord and Rainforest still about 300 s, link routes 40-75 s by their length.
 * Old Canal Town still costs the autopilot about 11 wrecks per race (narrow roads, traffic and a tight pack); the loose targets there come from the autopilot, not the road.
+
+## Final visual pass, round 2
+
+Every sheet was opened at 960x540 per shot (four per sheet).  Nothing ran on the Pi or the touch frame; frame time, audio and colour on the real panel are unverified.
+
+**Effects** (`fx.c`, `cars.c`): boost jets are longer with a blue halo, orange sheath and blue-white core (`BR_FX_DEMO=boost` charges the bar for a still); drift smoke puffs are bigger and denser; wall-scrape sparks are longer streaks, 4 to 10 per tick, with a small orange light on the wall; at night each car throws a lit pool on the road ahead and a red wash behind (`br_fx_roadglow`), and lamp glows grew.  Dev switches added: `BR_FX_DEMO=boost`, `BR_CARYAW`, `BR_ART_SIGNAL`.
+
+**Rainforest Spur**: three tree shapes (emergent umbrella giant, round broadleaf, tiered column), tree ferns, ground ferns and banana plants, fallen trunks, bushes and a stream glimpse (`KPX_FALLEN`, `KPX_BUSH`, `KPX_STREAM`); rounder lighter-topped canopies with a clumped leaf texture and a bark texture; irregular spacing.  Tris max 4,903.
+
+**Redrock Canyon**: canyon walls use a new strata tile (varied bed heights, vertical joints, dark crevices); the dam wall is split into panels of dark rock strata with concrete piers, courses, spill gates, a parapet and stains.
+
+**Cars**: the baked sheet has a bigger front panel (72x36) with grille, lamps and bumper; the noisy Rook patch is gone; wheels show rims.  The vehicle atlas grew (about 648k px).
+
+**Reverse and forks**: all 15 layouts driven in reverse, alternating fork sides, a shot about every 500 m.  Fixed: the overhead gantry sign now has a plain back instead of a mirrored sign face; the map polyline of long laps is no longer cut at 96 points (Gull Head's location-screen outline).  The Fjord lighthouse moved to s 5,500 on the water side so more stretches see it.
+
+**Still weak**: traffic indicators were not isolated in a clean still; the boost flames read mostly white-blue in the chase view (the orange sheath is thin); the stream is a thin ribbon; the impact demo frame shows no crash camera; Gull Head has a spot near the fork gore in reverse (s about 7,300) where the paved wedge and the cliff skirt look odd and was not resolved; Fjord slate walls still read as stacked masonry; the Marina and Cinder reverse passes were only skimmed.
