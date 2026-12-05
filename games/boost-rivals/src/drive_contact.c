@@ -316,7 +316,7 @@ void br_contact_update(float dt)
                 float lever = (px - V->pos.x) * box[vi].fx + (pz - V->pos.z) * box[vi].fz;
                 float diff = br_ai_difficulty();
                 float cons = V->role == BR_ROLE_RIVAL ? ai_character(br_ai_character(V->index))->cons : 0.5f;
-                int human = V->role == BR_ROLE_PLAYER && !br_dev_auto();
+                int human = V->role == BR_ROLE_PLAYER;                  /* the autopilot stands in for a person: it gets the person's treatment (shorter loss of control, gentler throw) */
                 int ai_i = br_ai_intent(Ag->index);
                 int intended = Ag->role == BR_ROLE_PLAYER || ai_i == BR_AIINT_SHOVE || ai_i == BR_AIINT_REVENGE;   /* a rival only takes a car out on purpose; bumping in the pack is just a bump */
                 if (vf < 0.8f) {                                                    /* a side contact */

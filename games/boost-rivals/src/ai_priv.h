@@ -25,6 +25,10 @@ static inline float ai_clampf(float v, float lo, float hi) { return v < lo ? lo 
 static inline float ai_sqr(float x) { return x * x; }
 static inline float ai_smooth(float x) { x = x < 0 ? 0 : x > 1 ? 1 : x; return x * x * (3.0f - 2.0f * x); }
 
+/* a tuning constant that a developer can override with the environment variable BR_T_<name> (read once; ignored when unset): the balance work
+ * of the README ("Balance and QA") was done with these, the defaults are the shipped values. */
+#define AI_TUNE(name, def) ({ static int tl_; static float tv_; if (!tl_) { tl_ = 1; const char *te_ = getenv("BR_T_" name); tv_ = te_ && *te_ ? (float)atof(te_) : (float)(def); } tv_; })
+
 /* ================================================================ road (ai_road.c) */
 typedef struct {
     int   n;                          /* lanes at s                                                               */
@@ -154,13 +158,18 @@ typedef struct AiDriver {
     int    fork_on;                   /* committed to fk and still on the spine before the merge                  */
     BR_Branch fk; float fk_d;         /* the branch and the lane (its own frame) the driver heads for             */
     int    last_strand;
+    /* ---- the safety net (ai.c): a rival that faces the wrong way, or makes no progress, for a few seconds is put back on the race path */
+    float  wrong_t, noprog_t, prog_ref, prog_t;
 } AiDriver;
+int br_ai_recoveries(int *stuck, int *wrong);                /* dev: rivals reset by the safety net since the counters were cleared */
+void br_ai_recoveries_clear(void);
 
 void  ai_driver_reset(AiDriver *d, const BR_Car *c);
 void  ai_driver_setup(AiDriver *d, int char_idx, float difficulty, int is_rival);
 /* one tick of one driver: fills c->ctl-like output.  `plan_now` = replan this tick */
 void  ai_drive(BR_Car *c, AiDriver *d, BR_Controls *out, float dt);
 void  ai_debug_line(int car, char *buf, int n);
+void  ai_debug_objs(int car, char *buf, int n);                 /* dev: the cars a rival's driver sees around it */
 double ai_prof_us(void);                                     /* dev: mean microseconds per tick spent in the rivals' think */
 double traffic_prof_us(void);                                /* dev: mean microseconds per tick in the traffic movement */             /* dev: one line of a rival's brain state */
 
