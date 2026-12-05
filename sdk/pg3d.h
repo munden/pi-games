@@ -56,6 +56,9 @@ PG_V3 pg_m4_apply(const PG_M4 *m, PG_V3 p);
 typedef struct { float u0, v0, u1, v1; } PG_Tex;      /* a rectangle of the shared atlas */
 PG_Tex pg3d_texture(const PG_Image *img);             /* copy a painted image into the atlas (call in init) */
 PG_Tex pg3d_white(void);                              /* solid white, for vertex-coloured geometry */
+void   pg3d_atlas_save(void);                         /* checkpoint the atlas after the shared textures ...            */
+void   pg3d_atlas_restore(void);                      /* ... and drop everything painted since (one world's textures)   */
+int    pg3d_atlas_used(void);                         /* texels in use, of 1024 x 2048                                  */
 enum { PG3D_TEX_DISC, PG3D_TEX_SHADOW, PG3D_TEX_GLOW, PG3D_TEX_STAR, PG3D_TEX_COUNT };
 PG_Tex pg3d_builtin(int which);                       /* soft disc, dark soft shadow disc, white glow, 5-point star */
 

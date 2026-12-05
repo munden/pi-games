@@ -117,6 +117,28 @@ PG_Tex pg3d_texture(const PG_Image *img)
 }
 
 PG_Tex pg3d_white(void) { return white_tex; }
+
+/* Atlas checkpoints: a game with several worlds paints the shared textures, saves, paints one world's textures, and
+ * restores before painting the next world's. Textures made after the save are invalid after the restore. */
+static struct { int y, h, x; } shelf_saved[SHELVES];
+static int n_shelf_saved = -1, atlas_y_saved;
+void pg3d_atlas_save(void)
+{
+    memcpy(shelf_saved, shelf, sizeof shelf);
+    n_shelf_saved = n_shelf; atlas_y_saved = atlas_y;
+}
+void pg3d_atlas_restore(void)
+{
+    if (n_shelf_saved < 0) return;
+    memcpy(shelf, shelf_saved, sizeof shelf);
+    n_shelf = n_shelf_saved; atlas_y = atlas_y_saved;
+}
+int pg3d_atlas_used(void)                 /* texels in use, of 1024 x 2048 */
+{
+    int n = 0;
+    for (int i = 0; i < n_shelf; i++) n += shelf[i].x * shelf[i].h;
+    return n;
+}
 PG_Tex pg3d_builtin(int which) { return builtin[which >= 0 && which < PG3D_TEX_COUNT ? which : 0]; }
 
 void pg3d_init(SDL_Renderer *r)
@@ -127,7 +149,7 @@ void pg3d_init(SDL_Renderer *r)
     if (zero) { SDL_UpdateTexture(atlas, NULL, zero, ATLAS * 4); free(zero); }
     SDL_SetTextureBlendMode(atlas, SDL_BLENDMODE_BLEND);
     SDL_SetTextureScaleMode(atlas, SDL_ScaleModeNearest);
-    n_shelf = 0; atlas_y = 0;
+    n_shelf = 0; atlas_y = 0; n_shelf_saved = -1;
 
     bg_t = malloc(sizeof(Tri) * MAX_BG); main_t = malloc(sizeof(Tri) * MAX_MAIN); add_t = malloc(sizeof(Tri) * MAX_ADD);
     order = malloc(sizeof(uint16_t) * MAX_MAIN); vbuf = malloc(sizeof(SDL_Vertex) * CHUNK * 3);
