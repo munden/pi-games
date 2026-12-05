@@ -63,14 +63,14 @@ static int game_init(SDL_Renderer *r)
 {
     (void)r;
     memset(&game_state, 0, sizeof game_state);
-    game_state.laps_total = BR_LAPS; game_state.pad = -1; game_state.dev_auto = br_dev_auto();
-    game_state.mode = game_state.dev_auto ? BR_MODE_DRIVE : BR_MODE_NOPAD;
+    game_state.laps_total = BR_LAPS; game_state.pad = -1; game_state.dev_auto = br_dev_auto_env();
+    game_state.mode = BR_MODE_NOPAD;
     tscale = 1.0f; tris_lap_max = tris_peak = 0;
     pg_pad_pointer(false);
 #define INIT(m) if (br_##m##_init() != 0) pg_fatal("boost-rivals: module " #m " failed to initialise");
     MODULES(INIT)
 #undef INIT
-    br_race_start();
+    br_flow_start();
     br_camera_update();
     pg_log("boost-rivals: ready (car %d tris)", br_cars_tris());
     return 0;
@@ -80,19 +80,12 @@ static void game_update(void)
 {
     BR_Game *g = &game_state;
     BR_Input in; BR_Controls ctl;
-    if (g->dev_auto) { memset(&in, 0, sizeof in); in.connected = 1; in.pad = -1; }
-    else br_input_read(&in, &ctl);
-    g->pad = in.pad;
-    if (g->mode == BR_MODE_NOPAD && in.connected) g->mode = BR_MODE_DRIVE;
-    else if (g->mode != BR_MODE_NOPAD && !in.connected) g->mode = BR_MODE_NOPAD;
-    if (in.pause_pressed) {
-        if (g->mode == BR_MODE_DRIVE) g->mode = BR_MODE_PAUSED;
-        else if (g->mode == BR_MODE_PAUSED) g->mode = BR_MODE_DRIVE;
-    }
-    br_camera_look_back(in.look_back);
+    memset(&in, 0, sizeof in);
+    if (!g->dev_auto) br_input_read(&in, &ctl);
     br_events_clear();
-
-    br_flow_update();
+    br_flow_update();                                 /* T7: input, screens, modes, pause, camera for the screens (sets g->mode) */
+    g->pad = br_flow_pad();
+    br_camera_look_back(in.look_back && br_flow_in_race());
     br_auto_update();                                 /* dev: BR_SIMX runs extra whole ticks through br_sim_tick() first */
     br_sim_tick();
 }
@@ -124,6 +117,7 @@ void br_sim_tick(void)
     br_music_update();
     br_hud_update();
     br_save_update();
+    br_flow_tick();                                    /* T7: lap / finish / wreck / clock rules of the event modes for this tick */
 
     if (br_dev_evlog()) {                              /* BR_EVLOG=1: the wreck / reward / crash events with their tick (evidence logs) */
         for (int i = 0; i < br_event_count(); i++) {
@@ -149,20 +143,29 @@ void br_sim_tick(void)
 
 static void game_render(SDL_Renderer *r)
 {
-    const BR_View *v = br_view();
-    pg3d_begin(&v->cam);
-    for (int ph = BR_PH_BACKDROP; ph <= BR_PH_FX; ph++) {
+    int scene = br_flow_scene();
+    if (scene == 1) {
+        const BR_View *v = br_view();
+        pg3d_begin(&v->cam);
+        for (int ph = BR_PH_BACKDROP; ph <= BR_PH_FX; ph++) {
 #define DRAW(m) if (!skipped(#m)) br_##m##_render(r, ph);
-        MODULES(DRAW)
-    }
-    pg3d_end(r);
-    {   /* overlay: every module in order, the crash overlay (letterbox, banner, popup) LAST so nothing paints over it */
-        int ph = BR_PH_OVERLAY;
+            MODULES(DRAW)
+        }
+        pg3d_end(r);
+        {   /* overlay: every module in order, the crash overlay (letterbox, banner, popup) LAST so nothing paints over it */
+            int ph = BR_PH_OVERLAY;
 #define DRAWO(m) if (!skipped(#m) && strcmp(#m, "crash") != 0) br_##m##_render(r, ph);
-        MODULES(DRAWO)
+            MODULES(DRAWO)
 #undef DRAWO
-        if (!skipped("crash")) br_crash_render(r, ph);
+            if (!skipped("crash") && br_flow_in_race()) br_crash_render(r, ph);
 #undef DRAW
+        }
+    } else {
+        /* menus: a flat backdrop or the garage; only the flow draws */
+        SDL_SetRenderDrawColor(r, 6, 8, 24, 255);
+        SDL_RenderClear(r);
+        if (scene == 2) br_flow_render_scene(r);
+        br_flow_render(r, BR_PH_OVERLAY);
     }
     int t = pg3d_last_tris();
     if (t > tris_lap_max) tris_lap_max = t;

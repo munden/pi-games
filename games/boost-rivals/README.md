@@ -381,3 +381,103 @@ sheets. Roadside enclosure comes from layered alpha-cut walls (pine, broadleaf, 
 canyon (64x128 facade tiles, shop fronts, awnings, set-back towers, neon), overhead gantries, and three hazy backdrop
 rings (ridges or skylines) plus clouds or stars. Files: `world_road.c`, `world_walls.c`, `world_tex_road.c`,
 `world_tex_env.c`. Dev switch `BR_WSKIP=ground,road`.
+## Flow, menus, HUD and save (T7)
+
+Files: `flow.c` (state machine, event modes, per-tick rules), `flow_data.c` (the 36 events, cars, milestones, progress rules, medal targets), `flow.h`
+(internal header), `menu_title.c` (no-controller picture, title with the live attract flyby), `menu_map.c`, `menu_car.c`, `menu_card.c`, `menu_results.c`,
+`menu_pause.c`, `menu_nav.c` (controller input for menus), `hud.c` (race HUD), `hud_gfx.[ch]` (own italic display font painted at init from stroke glyphs,
+slanted panels, medals, pins, controller button icons, the animated flame bar), `save.c`.  `br.h` has a "T7 additions" block at its very end.
+
+### Screens
+NOPAD (drawn controller with a link symbol, "CONNECT A CONTROLLER"; the game starts when a pad connects; a pad lost in a race pauses it and shows the same
+picture) -> TITLE (logo over the coast track on autopilot, four camera shots, SFX bus muted, press Start / A) -> MAP (painted three-region map with six
+place pins, the events of the selected place with medals and padlocks; a locked event says what opens it; Y opens the garage) -> CAR (3D turntable with the
+real meshes, locked cars as dark silhouettes with the unlock condition, four paints, stat bars) -> CARD (event, place, laps, class, goal, medal targets, one
+mechanic tip; A starts, or it starts by itself after 4.6 s) -> RACE (rolling start, the player 4th of 6 at the track's start speed, READY / GO cue, no
+countdown) -> finish camera (the car drives itself while the camera pulls round it, 3.4 s, A skips) -> RESULTS (pages: finish with placing and medal; points
+counting up with the wreck tally and records; series standings; one page per unlocked car on the turntable; class unlock; other unlocks; career totals with
+the next thresholds; end menu Continue / Retry). Holding A for 0.9 s jumps to the end menu. An elimination shows the fail page (Retry / Quit to map).
+Pause (Start): Resume, Restart, Music on/off, Rumble on/off, Quit to map; the game clock stops completely (checked: race clock and car state identical
+after 300 paused ticks). Music and rumble settings are saved the moment they change.
+
+Controls are unchanged (RT gas, LT brake, A boost, X look back, left stick / d-pad steer, B / RB handbrake, Start pause); in menus left stick / d-pad
+move (repeat 0.42 s then 0.11 s), A selects, B backs out, Y / X opens the garage on the map. Rumble on impacts is on by default; when it is off the flow
+cancels the rumble the crash module started in the same tick.
+
+### The tour (36 events)
+Medal rules: Race / Elimination / Series: 1st gold, 2nd silver, 3rd bronze (Series by points over three races, 6 4 3 2 1 0 per race, ties by the last
+race); Duel: a win is gold; Rampage: wrecks in 3:00 (1 / 3 / 5 compact, 3 / 7 / 10 sport, 5 / 10 / 15 super); Hot Lap: lap time against three targets
+(gold, silver = gold x 1.10, bronze = gold x 1.22) in a loaned super car with unlimited boost after the first 4 s.  Elimination: the last car is out at every
+lap line from lap 2 on, 3 laps; a player in last place at a lap line is out (fail page, Retry).  Events unlock through medals (`Opens when`).
+
+| # | Event | Mode | Track | Class | Length | Medal targets | Opens when | Reward |
+|---|---|---|---|---|---|---|---|---|
+| 1 | OPENING RUN | Race | coast-a | compact | 2 laps | 1st / 2nd / 3rd | open from the start |  |
+| 2 | WRECK WARM-UP | Rampage | coast-a | compact | 3:00 | 1 / 3 / 5 wrecks (bronze / silver / gold) | any medal in #1 OPENING RUN |  |
+| 3 | HEAD TO HEAD | Duel | coast-a | compact | 1 lap, 1 rival | win = gold | any medal in #1 OPENING RUN | car PICO |
+| 4 | CAPE CUP | Series | coast-a / coast-b / coast-a | compact | 2+1+2 laps | 1st / 2nd / 3rd overall | any medal in #2 WRECK WARM-UP | class sport |
+| 5 | KNOCKOUT | Elimination | coast-a | compact | 3 laps | 1st / 2nd / 3rd | win #3 HEAD TO HEAD |  |
+| 6 | ROCKET LOAN | Hot Lap | coast-a | loan Halcyon | 1 lap | lap time, see below | win #3 HEAD TO HEAD |  |
+| 7 | PIER DASH | Race | coast-b | compact | 2 laps | 1st / 2nd / 3rd | any medal in #2 WRECK WARM-UP |  |
+| 8 | SALT RAMPAGE | Rampage | coast-b | compact | 3:00 | 1 / 3 / 5 wrecks (bronze / silver / gold) | any medal in #7 PIER DASH |  |
+| 9 | LONG PIER | Race | coast-b | compact | 3 laps | 1st / 2nd / 3rd | any medal in #8 SALT RAMPAGE |  |
+| 10 | PIER KNOCKOUT | Elimination | coast-b | compact | 3 laps | 1st / 2nd / 3rd | any medal in #4 CAPE CUP |  |
+| 11 | SPORT DEBUT | Race | coast-b | sport | 2 laps | 1st / 2nd / 3rd | gold in #4 CAPE CUP |  |
+| 12 | ROCKET LOAN II | Hot Lap | coast-b | loan Halcyon | 1 lap | lap time, see below | any medal in #5 KNOCKOUT |  |
+| 13 | NEON OPENER | Race | city-a | compact | 2 laps | 1st / 2nd / 3rd | any medal in #4 CAPE CUP |  |
+| 14 | NIGHT RAMPAGE | Rampage | city-a | compact | 3:00 | 1 / 3 / 5 wrecks (bronze / silver / gold) | any medal in #13 NEON OPENER |  |
+| 15 | NEON SPORT | Race | city-a | sport | 2 laps | 1st / 2nd / 3rd | gold in #4 CAPE CUP |  |
+| 16 | NEON WRECKFEST | Rampage | city-a | sport | 3:00 | 3 / 7 / 10 wrecks (bronze / silver / gold) | any medal in #15 NEON SPORT |  |
+| 17 | NEON KNOCKOUT | Elimination | city-a | sport | 3 laps | 1st / 2nd / 3rd | any medal in #16 NEON WRECKFEST |  |
+| 18 | DOCK DUEL | Duel | city-b | sport | 1 lap, 1 rival | win = gold | any medal in #15 NEON SPORT | car ARGO |
+| 19 | DOCK CUP | Series | city-a / city-b / city-a | sport | 2+1+2 laps | 1st / 2nd / 3rd overall | any medal in #17 NEON KNOCKOUT | class super |
+| 20 | CHROME RUN | Race | city-b | sport | 2 laps | 1st / 2nd / 3rd | win #18 DOCK DUEL |  |
+| 21 | CHROME RAMPAGE | Rampage | city-b | sport | 3:00 | 3 / 7 / 10 wrecks (bronze / silver / gold) | any medal in #20 CHROME RUN |  |
+| 22 | ROCKET LOAN III | Hot Lap | city-b | loan Halcyon | 1 lap | lap time, see below | win #18 DOCK DUEL |  |
+| 23 | RIDGE RUN | Race | mountain-a | sport | 2 laps | 1st / 2nd / 3rd | any medal in #19 DOCK CUP |  |
+| 24 | SUPER DEBUT | Race | mountain-a | super | 2 laps | 1st / 2nd / 3rd | gold in #19 DOCK CUP |  |
+| 25 | RIDGE RAMPAGE | Rampage | mountain-a | super | 3:00 | 5 / 10 / 15 wrecks (bronze / silver / gold) | any medal in #24 SUPER DEBUT |  |
+| 26 | RIDGE KNOCKOUT | Elimination | mountain-a | super | 3 laps | 1st / 2nd / 3rd | any medal in #25 RIDGE RAMPAGE |  |
+| 27 | SUMMIT DUEL | Duel | mountain-a | super | 1 lap, 1 rival | win = gold | any medal in #24 SUPER DEBUT | car NIMBUS |
+| 28 | ROCKET LOAN IV | Hot Lap | mountain-a | loan Nimbus | 1 lap | lap time, see below | win #27 SUMMIT DUEL |  |
+| 29 | DAM DASH | Race | mountain-b | super | 2 laps | 1st / 2nd / 3rd | any medal in #24 SUPER DEBUT |  |
+| 30 | DAM RAMPAGE | Rampage | mountain-b | super | 3:00 | 5 / 10 / 15 wrecks (bronze / silver / gold) | any medal in #29 DAM DASH |  |
+| 31 | PASS CUP | Series | mountain-a / mountain-b / mountain-a | super | 2+1+2 laps | 1st / 2nd / 3rd overall | any medal in #29 DAM DASH |  |
+| 32 | DAM KNOCKOUT | Elimination | mountain-b | super | 3 laps | 1st / 2nd / 3rd | any medal in #31 PASS CUP |  |
+| 33 | DAM MARATHON | Race | mountain-b | super | 3 laps | 1st / 2nd / 3rd | any medal in #30 DAM RAMPAGE |  |
+| 34 | CHAMPION RAMPAGE | Rampage | mountain-b | super | 3:00 | 5 / 10 / 15 wrecks (bronze / silver / gold) | any medal in #32 DAM KNOCKOUT |  |
+| 35 | FINAL DUEL | Duel | mountain-b | super | 1 lap, 1 rival | win = gold | gold in #31 PASS CUP |  |
+| 36 | GRAND CUP | Series | mountain-b / mountain-a / mountain-b | super | 2+2+2 laps | 1st / 2nd / 3rd overall | win #35 FINAL DUEL |  |
+
+Hot lap gold times (seconds): coast-a 81.4, coast-b 81.0, city-b 115.5, mountain-a (Nimbus) 87.3 (silver x 1.10, bronze x 1.22).  They are calibrated on the
+dev autopilot's lap in the loaned car (coast-a 83.89 s with 0 crashes, coast-b 83.55 s with 0, city-b 127.13 s with 2 crashes, mountain-a 94.06 s with 1)
+times 0.97 with about 4 s per crash taken out, so the autopilot lands on silver and a clean human lap can reach gold.  These are estimates from one
+measurement per track, not a tuned difficulty: they need a human with a pad.
+
+### Unlocks
+Cars (class): ROOK start; PICO win Head to Head; WASP 15 career wrecks; VESPER (sport) gold in Cape Cup; ARGO win Dock Duel; TALON 25,000 career points;
+HALCYON (super) gold in Dock Cup; NIMBUS win Summit Duel.  Classes: sport opens with gold in Cape Cup, super with gold in Dock Cup (their events and cars follow).
+Paints: 1 at the start, 2 at 10,000 career points, 3 at 30 career wrecks, 4 at 50,000 career points.  Ranks (name by milestones reached): ROOKIE, DRIVER,
+CONTENDER, RIVAL, ACE, WRECKER, HOTSHOT, LEGEND, CHAMPION at 10,000 points / 15 wrecks / 25,000 / 30 wrecks / 50,000 / 60 wrecks / 100,000 / 100 wrecks.
+The stat bars in the garage (speed, boost, grip, weight) are presentation ratings; the class decides the real handling.
+
+### Save format (`pg_save("progress")`, one fixed-size record, 316 bytes)
+`magic "BRS1"`, `version 1`, `size`, medals per event (40 x u8: 0 none .. 3 gold), best hot lap ms per event, best lap ms per track, career points and
+wrecks, longest drift / oncoming metres, seen-masks (cars, milestones, events, classes: they decide what is announced as newly unlocked), selected car and
+paint per car, music and rumble switches, hint flags, last region / event, padding, and an FNV-1a checksum of everything before it.  Written only after a
+result and when a setting changes.  `pg_load` wants the exact size, so a missing or truncated file and a wrong magic, version, size or checksum all mean a
+fresh start (logged), never a crash.  In headless runs the SDK writes nothing unless `$PG_SAVE_DIR` is set.
+
+### Developer switches (T7)
+`BR_SCREEN=nopad|title|map|events|regions|car|card|race|pause|finish|results|medal|points|unlock|class|end|standings|fail` shows a screen without a pad (with `BR_EVENT=n`
+for the event, `BR_SAVE_PRESET=fresh|mid|all` for progress, `BR_CAR`, `BR_PAINT`); `BR_EVENT=n` alone goes to that event's card; `BR_AUTO=1` plays: every screen
+confirms itself after a short dwell and the autopilot drives; `BR_AUTO_EVENTS=a,b,c` plays these events one after the other; `BR_AUTO_ONCE=1` quits when the map is
+reached; `BR_ELIM_ME=1` makes the player the one eliminated at the first lap line; `BR_FAIL_PICK=0|1` picks Retry / Quit on the fail page for the auto player.
+
+### Budgets seen (dev machine, `make check`)
+smoke (test.touch, 300 ticks, front end to the start of a race): update 0.03 ms, cpu3d 0.12 ms, tris_avg 1107, tris_max 2580.  Menus draw with `SDL_RenderGeometry`
+(a few hundred vertices); the three font atlases and the 128 x 20 flame texture are SDL textures made at init (no pg3d atlas use).  Nothing is allocated per frame.
+
+### Not verified
+Nothing here was run on the Pi or with a real controller: frame time, the feel of the menus with a stick, rumble, the music and stings in the menus, and the lost-controller
+pause (no pad disconnect exists in the touch script; the code path is written and read, not run).  The map outlines per place are stylised, not the real circuits.

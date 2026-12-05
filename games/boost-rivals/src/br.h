@@ -830,4 +830,20 @@ void br_race_start(void);                /* main.c: a race on the loaded track (
 
 
 
+/* ===== T7 additions (flow, menus, hud, save) ============================================================================= */
+int  br_flow_scene(void);                /* 0 flat menu backdrop, 1 the world (track scene), 2 the garage (turntable)                       */
+int  br_flow_hud_on(void);               /* 1 while the race HUD should draw                                                              */
+int  br_flow_race_active(void);          /* 1 while an event is being driven (not finish camera, results or menus)                         */
+int  br_flow_pause_active(void);         /* 1 while the pause menu is up                                                                   */
+int  br_flow_lost_pad(void);             /* 1 while the controller is missing during a race                                                */
+int  br_flow_screen(void);               /* flow.h SC_*                                                                                    */
+int  br_flow_in_race(void);            /* 1 on the race screen (driving, finish camera, pause)                                           */
+int  br_flow_pad(void);                  /* index of the controller in use, -1                                                              */
+void br_flow_start(void);                /* after every module init: routes to the first screen (dev switches included)                    */
+void br_flow_tick(void);                 /* end of every simulation tick: lap / finish / wreck / clock rules of the event modes            */
+void br_flow_render_scene(SDL_Renderer *r);   /* the garage scene when scene == 2                                                          */
+int  br_dev_auto_env(void);              /* 1 only when the developer set BR_AUTO (not the attract override)                                */
+void br_auto_pilot(int on);             /* flow: switch the dev autopilot override on / off (title attract flyby)                         */
+/* end of T7 additions */
+
 #endif /* BR_H */
