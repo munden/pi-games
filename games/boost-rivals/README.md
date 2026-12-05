@@ -1473,3 +1473,55 @@ Known limits: the Old Canal lock, mill and the Quarry excavator are hard to see 
 the Stack is dark at night; the bell tower is small.  The Airfield connector and the reverse fork autopilot were not examined by eye.  On the
 15-layout AI batch, Gull Head (1 stuck + 1 wrong way, with forks on) and Old Canal Town (1 stuck, reverse) show a rare fault that the baseline did not;
 the baseline faults in Fjord, Redrock, Rainforest and Cinder are unchanged.  Nothing here was run on the Pi or the touch frame.
+
+## Balance and QA
+
+Everything below is measured headless on a desktop machine with the dev autopilot (skills 0 novice / 1 average / 2 expert) standing in for the player.
+Frame time, touch feel and audio levels on the Pi are not measured. Harness: `BR_AISTATS=1` (`BR_AIS_*`, see `ai_stats.c`), event batch `BR_AIS_EVENTS=1 BR_AIS_EV=a-b`,
+tunables `BR_T_<NAME>` for balance experiments (`RBUP RBUPD AGGP AGGP0 AGGP1 AGGR REVG LAPSE MIST STRAG STRAGT PACED DUELP EASEF RBD`, defaults are the shipped values).
+
+**What changed**
+
+* Safety net (`ai.c`): a rival without progress for 3 s, or facing the wrong way for 2.5 s, is put back on the race path (`br_drive_respawn_ahead`).
+* Pack (`drive_race.c`): the odometer of a rival used to freeze while its wreck slid down the road (up to 300 m), so a rival standing next to the player read as 300 m behind; the
+  rubber band and the straggler rule then fought a phantom gap. The slide now counts as travel. This was the main cause of the loose field.
+* The autopilot is treated like a human in contacts (`drive_contact.c`); rivals shove rivals less (`AGGR` 0.3 to 0.15) and the player a little less (`AGGP` x0.7).
+* Late events: rival pace weight `PACED` 0.055 to 0.08, rubber band eases less on high difficulty (`RBD` 0.25 to 0.5, `EASEF` 0.8 to 1.2); duel rival pace 1.055 to 1.10.
+* Laps: 19 long-loop events cut by one lap (`flow_data.c`); `flow_targets.c` regenerated for all 68 roads (the 5 Frost and Wild locations included).
+
+**Pack and contacts, 120 events, autopilot, race mode (before to after)**
+
+| | skill 0 | skill 1 | skill 2 |
+|---|---|---|---|
+| field spread at finish, s | 12.7 to 4.2 | 14.1 to 4.8 | 12.4 to 5.3 |
+| rivals within 30 m (2 or more), % of time | 44 to 53 | 34 to 38 | 30 to 34 |
+| takedowns of rivals per race | 4.8 to 5.0 | 5.3 to 4.8 | 5.0 to 4.6 |
+| rival takedowns of the player per race | 5.5 to 1.7 | 3.9 to 1.5 | 3.0 to 1.3 |
+| player wrecks per race | 7.5 to 3.5 | 6.8 to 3.3 | 5.8 to 3.0 |
+| race length, s | 276 to 195 | 252 to 175 | 245 to 169 |
+
+**Difficulty curve (all modes, per region; medal = top 3 / duel win / rampage target)**
+
+| region | novice medal % | average gold % | expert gold % | expert medal % |
+|---|---|---|---|---|
+| Coast (1-42) | 78 | 64 | 78 | 93 |
+| Iron (43-84) | 89 | 73 | 77 | 94 |
+| Frost (85-120) | 68 | 58 | 63 | 95 |
+
+Duel win rate (player): skill 0 37 %, skill 1 69 %, skill 2 81 %. Duel pace barely moves the result (the rival is limited by traffic and wrecks, not speed).
+
+**Faults, 25 roads (layouts 10-34), routes 0-3, both directions, skills 0-2, several seeds**: stuck 3, wrong way 0, fell 0 in over 1100 races (Rainforest 1, one link 2);
+the safety net fired about 19 times (mostly Rainforest, Fjord, Cinder, Refinery). Some races ended with the player or a rival not finishing the harness's full 3-lap run
+within 12 min (Fjord, Rainforest, Stack reverse); the events use fewer laps.
+
+**Soak (ASan/UBSan build)**: all 120 events started (`BR_EVENT`), 124 event legs of all modes played to the finish with the full tick (`BR_AIS_FULL=1`), the results screen shown
+for 30 events across all regions and modes: no sanitizer output, no FATAL. A complete autoplay through the menus to the results screen was not possible in the time available
+(software rasterising costs 60-80 ms a frame, one race is 15+ minutes).
+
+**Still weak**
+
+* Race and series takedowns of rivals are 4.6-5.0 per race, below the reference 6-12 (rampage is 10-15). The expert autopilot does not hunt harder than the average one.
+* The medal rule is lenient (top 3 of 6): the expert medals 93-95 % everywhere, the late-game push only shows in gold % and in the novice (68 % in Frost).
+* Lap times: roads are 7-9 km and the fastest class tops out near 196 km/h, so the 125-150 s lap target cannot be reached; laps are 130-330 s. Event length was fixed with lap
+  counts: races 169-195 s on average, Fjord and Rainforest still about 300 s, link routes 40-75 s by their length.
+* Old Canal Town still costs the autopilot about 11 wrecks per race (narrow roads, traffic and a tight pack); the loose targets there come from the autopilot, not the road.
