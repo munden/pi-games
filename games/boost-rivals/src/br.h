@@ -1,0 +1,389 @@
+/* br.h - Boost Rivals: the ONE shared header.  Data model and every cross-module function.
+ *
+ * This file is the contract between the modules.  Phase-2 agents own whole .c files and must not edit this header
+ * (ask for a change).  No module reads or writes another module's statics: everything crosses through the
+ * functions and structs below.  Nothing here is allocated per frame.
+ *
+ * ---------------------------------------------------------------------------------------------------------------
+ * CONVENTIONS
+ *   World units are METRES, y is up, 1 s = 1 s.  Speeds are m/s (HUD km/h = m/s * 3.6).  Angles are radians.
+ *   Yaw: forward = (sin yaw, 0, -cos yaw), yaw grows clockwise seen from above, so turning RIGHT = +yaw.
+ *        right   = (cos yaw, 0,  sin yaw).   Steering: -1 = left, +1 = right.   Curvature: + = right bend.
+ *   Track coordinates: s = metres along the centre line (0..L, wraps, direction of play = increasing s),
+ *        d = lateral offset from the centre line in metres, + = to the RIGHT of the direction of play.
+ *   Lanes (4): lane 0 d=+5.4 and lane 1 d=+1.8 run WITH the player (dir +1); lane 2 d=-1.8 and lane 3 d=-5.4 run
+ *        AGAINST (oncoming, dir -1).  "Driving in the oncoming half" means d < -ONCOMING_D while going with +s.
+ *   Draw order (see main.c): the world is painted with PG3D_BG in strict far-to-near SEGMENT order (no depth
+ *        buffer), dynamic things (cars, debris, particles) go through the depth-sorted list, 2D overlays last.
+ *   Time: use br_dt() (fixed 1/60 times the global time scale) in every update; T4 slows time through it.
+ *   Randomness: pg_rand*() only (the SDK seeds it; headless runs are deterministic).
+ * ---------------------------------------------------------------------------------------------------------------
+ */
+#ifndef BR_H
+#define BR_H
+
+#include "pg3d.h"
+
+/* =============================================================== 1. shared tuning constants */
+#define BR_G              9.81f
+#define BR_KMH            3.6f                     /* m/s -> km/h */
+#define BR_LANES          4
+#define BR_LANE_W         3.6f
+#define BR_ROAD_HALF      7.2f                     /* half width of the asphalt (4 lanes) */
+#define BR_KERB_W         1.2f                     /* rumble kerb outside the asphalt */
+#define BR_WALL_HALF      9.6f                     /* barrier inner face, open road (bridge/tunnel sections are narrower) */
+#define BR_ONCOMING_D     0.6f                     /* d below -this counts as the oncoming half */
+#define BR_SEG_LEN        24.0f                    /* track segment length (the unit of visibility and LOD) */
+#define BR_MAX_SEGS       256
+#define BR_MAX_VIS        72                       /* visible segments per frame, at most */
+#define BR_DRAW_DIST      400.0f                   /* fog hides everything beyond this */
+#define BR_MAX_CARS       24                       /* slot 0 = player, 1..7 rivals, 8..23 traffic (convention, see br_car_alloc) */
+#define BR_PLAYER         0
+#define BR_SEA_Y          0.0f                     /* water level; the road runs 8..32 m above it */
+#define BR_LAPS           3
+
+#define BR_VTOP           75.0f                    /* 270 km/h, normal top speed (boost: +25%) */
+#define BR_BOOST_SPEED    1.25f                    /* boost top speed multiplier */
+#define BR_BOOST_SECONDS  6.0f                     /* a standard full bar burns for this long */
+#define BR_BOOST_CAP0     1.0f                     /* starting bar length (in standard bars) */
+#define BR_BOOST_CAPMAX   2.0f                     /* longest bar after many takedowns */
+#define BR_BOOST_CAPSTEP  0.15f                    /* bar growth per takedown */
+
+/* =============================================================== 2. modules, hooks and render phases */
+/* Every module (a .c file of the same name) provides all four hooks; a module with nothing to do leaves them empty.
+ * init: allocate, paint, build meshes (called in the order of the list below); returns 0 or calls pg_fatal.
+ * update: one fixed tick, called by main.c in the order listed in the "update order" comment below.
+ * render: called once per phase (BR_PH_*) in this order; a module draws only in the phases it cares about.
+ * shutdown: free everything allocated in init. */
+#define BR_DECLARE_MODULE(m) \
+    int  br_##m##_init(void); \
+    void br_##m##_update(void); \
+    void br_##m##_render(SDL_Renderer *r, int phase); \
+    void br_##m##_shutdown(void);
+
+BR_DECLARE_MODULE(paint)     /* textures, mesh builder                      (T5) */
+BR_DECLARE_MODULE(track)     /* track data, queries, road/tunnel/bridge     (T2) */
+BR_DECLARE_MODULE(scenery)   /* sky, sea, hills, roadside objects           (T2) */
+BR_DECLARE_MODULE(cars)      /* vehicle meshes and drawing                  (T5) */
+BR_DECLARE_MODULE(car)       /* vehicle model, player input, events, boost  (T1, shared) */
+BR_DECLARE_MODULE(camera)    /* chase camera                                (T1) */
+BR_DECLARE_MODULE(traffic)   /* lane traffic                                (T3) */
+BR_DECLARE_MODULE(ai)        /* rival drivers                               (T3) */
+BR_DECLARE_MODULE(crash)     /* wrecks, reactions to hits                   (T4) */
+BR_DECLARE_MODULE(debris)    /* flying parts                                (T4) */
+BR_DECLARE_MODULE(pileup)    /* Pile-Up mode                                (T4) */
+BR_DECLARE_MODULE(fx)        /* particles, speed effects                    (T5) */
+BR_DECLARE_MODULE(audio)     /* engine, effects                             (T6) */
+BR_DECLARE_MODULE(music)     /* music tracks on PG_BUS_MUSIC                (T6) */
+BR_DECLARE_MODULE(hud)       /* heads-up display                            (T7) */
+BR_DECLARE_MODULE(flow)      /* menus, events, results                      (T7) */
+BR_DECLARE_MODULE(save)      /* persistence                                 (T7) */
+BR_DECLARE_MODULE(auto)      /* dev autopilot and handling tests (BR_AUTO, BR_TEST) */
+
+/* init order:    paint, track, scenery, cars, car, camera, traffic, ai, crash, debris, pileup, fx, audio, music, hud, flow, save, auto
+ * update order:  flow, auto (writes player controls when BR_AUTO), car (player input + all cars), ai, traffic, crash,
+ *                debris, pileup, camera, fx, audio, music, hud, save   -- events raised by earlier modules in a tick are
+ *                visible to later ones in the same tick.
+ * shutdown order: reverse of init. */
+enum {
+    BR_PH_BACKDROP,    /* sky, sun, sea, far hills (BG, first)                                              */
+    BR_PH_WORLD,       /* track segments far to near; track.c calls br_scenery_segment() per segment (BG)  */
+    BR_PH_SHADOW,      /* blob shadows, skid marks and other decals lying on the road (BG, after the world) */
+    BR_PH_OBJECTS,     /* cars, debris (depth sorted)                                                       */
+    BR_PH_FX,          /* particles, flames, glows (sorted / additive)                                       */
+    BR_PH_OVERLAY      /* after pg3d_end(): 2D speed lines, HUD, menus                                       */
+};
+
+/* =============================================================== 3. game state (owned by main.c, read by all) */
+enum { BR_MODE_DRIVE, BR_MODE_PAUSED, BR_MODE_NOPAD };
+typedef struct {
+    int   mode;           /* BR_MODE_*                                                              */
+    int   laps_total;     /* laps in this event                                                     */
+    float race_time;      /* seconds since the start of the event (stops when paused/finished)       */
+    int   finished;       /* 1 once the player crossed the line on the last lap                       */
+    int   pad;            /* index of the controller in use (0..3), -1 = none                         */
+    int   dev_auto;       /* 1 when the dev autopilot drives                                          */
+} BR_Game;
+const BR_Game *br_game(void);
+void  br_set_mode(int mode);
+float br_dt(void);                    /* PG_DT * time scale: the step every update() must use */
+float br_timescale(void);
+void  br_set_timescale(float k);      /* 1 = normal; T4 uses this for crash slow motion */
+
+/* =============================================================== 4. events */
+enum {
+    EV_NONE = 0,
+    EV_NEAR_MISS,     /* a = player car, b = the other car, value = gap in metres                              */
+    EV_DRIFT,         /* a drift began.  a = car, value = entry speed m/s                                       */
+    EV_DRIFT_END,     /* a = car, value = drift duration s                                                      */
+    EV_AIR,           /* landed after air time > 0.35 s.  a = car, value = air time s                           */
+    EV_LAND,          /* every touchdown.  a = car, value = vertical impact speed m/s (>= 0)                    */
+    EV_ONCOMING,      /* once per second in the oncoming half at speed.  a = car, value = seconds so far         */
+    EV_TAILGATE,      /* a = chaser, b = car ahead, value = seconds so far                                      */
+    EV_BOOST_START,   /* a = car, value = bar level (standard bars)                                             */
+    EV_BOOST_END,     /* a = car, value = burn duration s                                                       */
+    EV_HIT_WALL,      /* first tick of a barrier contact.  a = car, value = impact speed along the wall normal m/s,
+                         car->wall_angle holds the angle between travel and wall (rad)                          */
+    EV_SCRAPE,        /* every tick while rubbing a barrier.  a = car, value = scrape speed (along wall) m/s     */
+    EV_HIT_CAR,       /* a, b = cars, value = closing speed m/s                                                 */
+    EV_WRECK,         /* a = victim, b = culprit (-1 = nobody/wall), value = reason (BR_WRECK_*)                 */
+    EV_TAKEDOWN,      /* a = culprit, b = victim                                                                */
+    EV_LAP,           /* a = car, value = lap time s (lap number is car->lap after the event)                   */
+    EV_FINISH,        /* a = car, value = total time s                                                          */
+    EV_REWARD,        /* the boost meter was fed.  a = car, b = BR_RW_* reason, value = bars added              */
+    EV_CHAIN,         /* a full-bar burn that earned rewards refilled part of the bar.  a = car, value = bars    */
+    EV_COUNT
+};
+enum { BR_WRECK_WALL, BR_WRECK_TRAFFIC, BR_WRECK_SHUNT, BR_WRECK_OFFROAD };
+typedef struct { int kind, a, b; float value; } BR_Event;
+void br_event(int kind, int car_a, int car_b, float value);   /* queue (silently dropped when 128 are pending) */
+int  br_event_count(void);                                    /* events raised since the start of this tick     */
+const BR_Event *br_events(void);                              /* array of br_event_count() entries              */
+void br_events_clear(void);                                   /* main.c, once at the start of each tick         */
+
+/* =============================================================== 5. the car */
+typedef struct { float steer, throttle, brake, boost, handbrake; } BR_Controls;
+/* steer -1..+1 (right +); throttle, brake, boost, handbrake 0..1.  The player, the rivals' AI and the dev autopilot all
+ * drive through this struct (br_car_step() reads it); nothing else steers a car. */
+
+typedef struct {                       /* handling of one car class; br_handling() returns the shared defaults */
+    float top_speed;                   /* m/s, no boost                         */
+    float accel;                       /* m/s^2 from standstill, full throttle   */
+    float brake;                       /* m/s^2                                  */
+    float grip;                        /* max lateral acceleration, grip mode    */
+    float drift_grip;                  /* multiplier on grip while sliding       */
+    float steer_low;                   /* max yaw rate at low speed, rad/s       */
+    float boost_speed, boost_accel;    /* multipliers while boosting             */
+} BR_Handling;
+const BR_Handling *br_handling(int car_class);
+
+enum { BR_ROLE_NONE = 0, BR_ROLE_PLAYER, BR_ROLE_RIVAL, BR_ROLE_TRAFFIC };
+enum {
+    BR_CF_WRECKED  = 1 << 0,    /* tumbling / out of the race (T4 owns the state; br_car_step() ignores the car)   */
+    BR_CF_AIRBORNE = 1 << 1,
+    BR_CF_DRIFTING = 1 << 2,
+    BR_CF_BOOSTING = 1 << 3,
+    BR_CF_ONCOMING = 1 << 4,    /* in the oncoming half of the road                                                 */
+    BR_CF_ON_VERGE = 1 << 5,
+    BR_CF_SCRAPING = 1 << 6,    /* touching a barrier this tick                                                      */
+    BR_CF_GHOST    = 1 << 7,    /* no car-car collisions (respawn grace)                                             */
+    BR_CF_BRAKING  = 1 << 8,    /* brake lights on                                                                   */
+    BR_CF_REVERSE  = 1 << 9
+};
+enum { BR_MODEL_PLAYER = 0, BR_MODEL_COUNT };    /* cars.c: mesh set to draw, T5 adds more */
+
+typedef struct BR_Car {
+    int      role;                  /* BR_ROLE_*; NONE = free slot                                                  */
+    int      index;                 /* slot in the car array                                                         */
+    uint32_t flags;                 /* BR_CF_*                                                                       */
+    int      model, paint;          /* which mesh set and colour variant cars.c draws                                */
+    const BR_Handling *hd;
+    float    half_len, half_wid;    /* collision box half extents, metres                                            */
+    float    mass;                  /* relative mass for shoves (player 1.0, van 2.0, bus 6.0, ...)                  */
+    BR_Controls ctl;                /* the ONLY input of the vehicle model                                           */
+
+    /* track coordinates (refreshed by br_car_step / br_car_place) */
+    float    s, d;                  /* position along / across the track                                             */
+    float    s_total;               /* distance driven in the direction of play since the start, never wraps          */
+    int      dir;                   /* +1 drives with increasing s, -1 against (oncoming traffic)                    */
+    int      lap;                   /* 1-based, increments when crossing s = 0 going forward                         */
+    float    lap_time;              /* seconds in the current lap                                                    */
+
+    /* motion in the plan (the model is a 2D arcade model plus a vertical state; not pg_phys) */
+    PG_V3    pos;                   /* centre of the car on the road surface (y = ground under the car)               */
+    float    yaw;                   /* body heading                                                                  */
+    float    heading;               /* direction of travel; yaw = heading + slip                                     */
+    float    speed;                 /* signed m/s along `heading` (negative = reversing)                              */
+    float    slip;                  /* slip angle, rad, + = body points right of the travel direction                */
+    float    yaw_rate;              /* body yaw rate, rad/s                                                          */
+    float    lat_g;                 /* lateral acceleration in g (camera roll, tyre sound), + = to the right          */
+    float    vy;                    /* vertical speed m/s                                                            */
+    float    air_time;              /* seconds airborne so far (0 on the ground)                                     */
+    float    pitch, roll;           /* visual body attitude, rad                                                     */
+    float    susp;                  /* suspension compression 0..1 (landing squash), visual                           */
+    float    wheel_rot;             /* accumulated wheel rotation, rad                                               */
+    float    steer_vis;             /* front wheel steer angle, rad                                                  */
+    float    wall_angle;            /* angle of the last wall contact, rad                                           */
+
+    /* boost (see br_boost_*) */
+    float    boost;                 /* bar level, standard bars (1.0 = one full normal bar)                          */
+    float    boost_cap;             /* bar length, standard bars; grows with takedowns                               */
+    float    boost_fx;              /* 0..1 smoothed "boost is on" for flames / FOV / sound                           */
+    float    burn_time;             /* seconds of the current burn                                                    */
+    float    burn_start, burn_earned;
+
+    /* drifting */
+    int      drift_dir;             /* -1 left, +1 right, 0 none                                                      */
+    float    drift_time;
+
+    /* wreck / credit (T4) */
+    float    wreck_t;               /* seconds since the wreck started                                                */
+    int      last_hit_by;           /* car index that last shoved this car, -1 none                                   */
+    float    last_hit_t;            /* seconds since that shove                                                       */
+
+    /* scratch owned by one module each */
+    float    sim[12];               /* car.c internal (do not touch elsewhere)                                        */
+    float    ai[16];                /* ai.c / traffic.c                                                               */
+    int      ai_i[8];
+    float    fx_t[4];               /* fx.c / cars.c                                                                  */
+} BR_Car;
+
+BR_Car *br_cars(void);                              /* array of BR_MAX_CARS; role NONE = free                         */
+BR_Car *br_player(void);                            /* = &br_cars()[BR_PLAYER]                                        */
+int     br_car_alloc(int role);                     /* first free slot of the role's range (player 0, rivals 1..7, traffic 8..23), -1 if full */
+void    br_car_free(int index);
+void    br_car_place(BR_Car *c, float s, float d, float speed, int dir);   /* put a car on the track, facing along dir */
+void    br_car_step(BR_Car *c, float dt);           /* the vehicle model for one car (reads c->ctl); also edges, jumps, boost, events */
+void    br_car_matrix(const BR_Car *c, PG_M4 *out); /* model matrix: origin on the road under the car, -z forward, y up, with pitch/roll */
+static inline float br_car_kmh(const BR_Car *c) { return fabsf(c->speed) * BR_KMH; }
+
+/* ---- boost meter */
+enum { BR_RW_DRIFT, BR_RW_AIR, BR_RW_ONCOMING, BR_RW_NEAR_MISS, BR_RW_TAILGATE, BR_RW_TAKEDOWN, BR_RW_COUNT };
+void  br_boost_add(BR_Car *c, int reason, float bars);   /* feed the meter (clamped to the bar length); emits EV_REWARD; counts as "earned" for the chain */
+float br_boost_frac(const BR_Car *c);                    /* level / length, 0..1 (the HUD draws the bar this full)           */
+void  br_boost_grow(BR_Car *c);                          /* a takedown: the bar gets longer (BR_BOOST_CAPSTEP)                */
+void  br_boost_lose(BR_Car *c);                          /* a crash: the bar empties                                          */
+const char *br_reward_name(int reason);                  /* "DRIFT", "AIR", "ONCOMING", ... for pop-up text                   */
+
+/* ---- player input (car.c).  One call per tick fills the controls from the pad (or the autopilot) */
+typedef struct {
+    int  connected;      /* a controller is present (or the autopilot is on)                                         */
+    int  look_back;      /* X held                                                                                   */
+    int  pause_pressed;  /* Start went down this tick                                                                */
+    int  pad;            /* controller index in use                                                                   */
+} BR_Input;
+void br_input_read(BR_Input *in, BR_Controls *out);
+
+/* =============================================================== 6. the track (track.c) */
+enum { BR_TF_TUNNEL = 1, BR_TF_BRIDGE = 2, BR_TF_JUMP = 4, BR_TF_HAIRPIN = 8 };      /* BR_TrackPoint.flags */
+enum { BR_SIDE_CLIFF, BR_SIDE_HILL, BR_SIDE_FLAT, BR_SIDE_NONE };                      /* what lies beside the barrier */
+enum { BR_SURF_ROAD, BR_SURF_KERB, BR_SURF_VERGE, BR_SURF_WALL };                      /* br_track_surface() */
+
+typedef struct {
+    PG_V3 pos;        /* centre-line point on the road surface                                            */
+    PG_V3 tan;        /* unit tangent, including the slope                                                 */
+    PG_V3 right;      /* unit right vector lying in the road surface (includes banking)                    */
+    PG_V3 up;         /* road surface normal                                                                */
+    float yaw;        /* heading of the tangent in the plan                                                */
+    float curv;       /* plan curvature 1/m, + = bends right                                               */
+    float slope;      /* dy/ds                                                                              */
+    float bank;       /* radians, + = right edge lower (banked into a right bend)                          */
+    float wall;       /* half width to the barrier's inner face                                            */
+    int   flags;      /* BR_TF_*                                                                            */
+    int   side_l, side_r;   /* BR_SIDE_*                                                                    */
+} BR_TrackPoint;
+
+float br_track_length(void);                                  /* total length L in metres, a multiple of BR_SEG_LEN */
+int   br_track_segments(void);                                /* L / BR_SEG_LEN                                     */
+void  br_track_at(float s, BR_TrackPoint *out);               /* s wraps                                            */
+PG_V3 br_track_world(float s, float d);                       /* point on the road surface at (s, d)                */
+float br_track_height(float s, float d);                      /* surface height only (cheap)                        */
+int   br_track_surface(float s, float d);                     /* BR_SURF_*                                          */
+float br_track_wall(float s);                                 /* half width to the barrier at s                     */
+/* terrain height beside the barrier: side = -1 left / +1 right, o = metres beyond the barrier's outer edge (0..).  BR_SEA_Y when
+ * there is no ground (bridge).  Scenery uses it to stand things on the slope. */
+float br_track_ground(float s, int side, float o);
+/* nearest point on the centre line to a world position.  hint_s < 0 = search the whole track (slow, init/respawn);
+ * otherwise a local search around the hint (cheap, each tick).  Returns s, writes the lateral offset to *d. */
+float br_track_nearest(float x, float z, float hint_s, float *d);
+float br_lane_centre(int lane);                               /* d of a lane centre (lane 0..3)                      */
+int   br_lane_dir(int lane);                                  /* +1 with the player, -1 oncoming                      */
+int   br_lane_at(float d);                                    /* lane index of an offset                              */
+float br_track_wrap(float s);                                 /* wrap into 0..L                                      */
+float br_track_delta(float from_s, float to_s);               /* signed shortest distance along the loop, -L/2..L/2    */
+float br_track_tunnel(float s);                               /* 0..1 how "inside a tunnel" s is (soft edges), for light and sound */
+int   br_track_feature(int flag, int nth, float *s0, float *s1);   /* range of the nth feature carrying a BR_TF_* flag (0 based); 0 if none. Dev tools and fx */
+
+typedef struct { int n; int seg[BR_MAX_VIS]; float dist[BR_MAX_VIS]; } BR_Vis;
+/* Segments that can be in view of a camera, sorted FAR to NEAR (the order to paint them in). */
+void  br_track_visible(PG_V3 eye, float yaw, float fov_deg, float dist, BR_Vis *out);
+float br_track_seg_mid(int seg);                              /* s at the middle of a segment */
+
+/* scenery.c is asked for each visible segment by track.c while it paints the world (phase BR_PH_WORLD).
+ * lod 0 = near (< 70 m), 1 = mid (< 200 m), 2 = far.  against = 1 when the camera is ahead of the segment and looks
+ * against the direction of play (the segment's cells must then be painted in ascending s, otherwise descending). */
+void  br_scenery_segment(int seg, int lod, int against);
+
+/* =============================================================== 7. camera (camera.c) */
+typedef struct {
+    PG_Camera cam;       /* what pg3d_begin() gets                                       */
+    PG_V3 eye, fwd;      /* world                                                        */
+    float yaw;           /* camera heading (forward = sin, -cos)                         */
+    float fov;           /* vertical degrees                                             */
+    float roll;          /* radians                                                       */
+    float speed01;       /* 0..1 how fast the player is going (fx intensity)             */
+    float boost01;       /* 0..1                                                         */
+    int   look_back;
+} BR_View;
+const BR_View *br_view(void);
+void  br_camera_shake(float amount);       /* amount ~ 0.0..1.0; decays by itself  */
+void  br_camera_snap(void);                /* jump to the ideal position (respawn, start) */
+void  br_camera_look_back(int on);         /* main.c passes the look-back button each tick */
+
+/* =============================================================== 8. art (paint.c, cars.c, fx.c) */
+typedef struct { float u0, v0, u1, v1; } BR_UV;        /* sub-rectangle of a sheet, sheet-relative 0..1, inset half a texel */
+enum { BRW_ROAD, BRW_EDGE, BRW_BARRIER, BRW_BARRIER_TOP, BRW_CONCRETE, BRW_TUNNEL, BRW_GRASS, BRW_ROCK, BRW_SAND, BRW_CLIFF,
+       BRW_HILL, BRW_LIGHT, BRW_COUNT };               /* world sheet 128x128 */
+enum { BRS_PALM_TRUNK, BRS_FROND, BRS_PINE, BRS_BUSH, BRS_POLE, BRS_CHEVRON, BRS_SIGN, BRS_VILLA_WALL, BRS_VILLA_ROOF, BRS_POST,
+       BRS_FENCE, BRS_BOULDER, BRS_LAMP, BRS_STEEL, BRS_COUNT };   /* scenery sheet 128x128 */
+typedef struct {
+    PG_Tex world, scenery, car, sky, hills, sea;       /* atlas rectangles (pass to pg3d_mesh) */
+    PG_Tex smoke, spark, flame;                        /* soft particle sprites (white-ish, tinted when drawn) */
+} BR_Tex;
+const BR_Tex *br_tex(void);
+BR_UV br_uv_world(int which);
+BR_UV br_uv_scn(int which);
+
+/* mesh builder helpers (paint.c): init-time only, never per frame */
+typedef struct BR_MB BR_MB;
+BR_MB   *br_mb_new(void);
+void     br_mb_free(BR_MB *mb);
+void     br_mb_reset(BR_MB *mb);
+int      br_mb_tris(const BR_MB *mb);
+int      br_mb_verts(const BR_MB *mb);
+int      br_mb_mark(const BR_MB *mb);                        /* current triangle count, used as a block boundary          */
+/* quad p0 p1 p2 p3, CCW seen from the visible side.  uv = {u,v} of p0..p3.  col per corner (NULL = white).  `hint`
+ * is a direction the face should look toward: the winding is flipped if the geometric normal disagrees (NULL = trust
+ * the winding).  two_sided adds the back face as well. */
+void     br_mb_quad(BR_MB *mb, const PG_V3 p[4], const float uv[8], const PG_Color col[4], const PG_V3 *hint, int two_sided);
+void     br_mb_quad_uv(BR_MB *mb, const PG_V3 p[4], BR_UV uv, const PG_Color col[4], const PG_V3 *hint, int two_sided);   /* uv: p0 = (u0,v1) p1 = (u1,v1) p2 = (u1,v0) p3 = (u0,v0) */
+void     br_mb_tri(BR_MB *mb, PG_V3 a, PG_V3 b, PG_V3 c, const float uv[6], PG_Color col, const PG_V3 *hint, int two_sided);
+/* oriented box: centre c, axes (unit) ax/ay/az scaled by half extents; skips the bottom face when open_bottom */
+void     br_mb_box(BR_MB *mb, PG_V3 c, PG_V3 ax, PG_V3 ay, PG_V3 az, float hx, float hy, float hz, BR_UV uv, PG_Color col, int open_bottom);
+/* prism with n sides along `axis` from a to b (radius ra at a, rb at b), side faces only (+ optional cap at b) */
+void     br_mb_prism(BR_MB *mb, PG_V3 a, PG_V3 b, float ra, float rb, int n, BR_UV uv, PG_Color col, int cap_b);
+/* copy the builder into a mesh whose vertices are translated by -origin (so the mesh is centred and culls well; draw it with
+ * a translate(origin) matrix).  Blocks are delimited by br_mb_block(). */
+void     br_mb_block(BR_MB *mb);                             /* close a block of triangles (a "cell"); triangles after the last block are dropped by the *_pair/reverse variants */
+int      br_mb_vertex(BR_MB *mb, PG_V3 p, PG_V3 n, float u, float v, PG_Color c);   /* low level: add a vertex (smooth normals, lofts)   */
+void     br_mb_index(BR_MB *mb, int a, int b, int c);
+const PG_Vertex *br_mb_data(const BR_MB *mb);                               /* the vertices added so far (valid until the next add) */                                /* low level: add a triangle, CCW seen from outside   */
+PG_Mesh *br_mb_finish(const BR_MB *mb, PG_V3 origin, int reverse_blocks);
+/* returns the mesh with blocks as built and, in *second, the mesh with the block order reversed; both share one vertex array
+ * (free them together with br_mesh_free_pair).  Used by the track: far-to-near painter order for either look direction. */
+PG_Mesh *br_mb_finish_pair(const BR_MB *mb, PG_V3 origin, PG_Mesh **second);
+void     br_mesh_free_pair(PG_Mesh *fwd, PG_Mesh *rev);
+
+/* cars.c: vehicle drawing.  Everything for one car: body, wheels (turning and steered), brake lights, boost flames, shadow */
+void     br_cars_draw(const BR_Car *c);                        /* BR_PH_OBJECTS: body, wheels, lights                      */
+void     br_cars_shadow(const BR_Car *c);                      /* BR_PH_SHADOW: soft shadow on the road                    */
+PG_V3    br_cars_point(const BR_Car *c, float lx, float ly, float lz);   /* local (x right, y up, -z forward) -> world; exhausts, wheels */
+void     br_cars_exhaust(const BR_Car *c, PG_V3 out[2]);       /* world positions of the two exhaust tips                  */
+void     br_cars_wheel(const BR_Car *c, int wheel, PG_V3 *pos);/* contact point of wheel 0..3 (FL FR RL RR) in the world   */
+int      br_cars_tris(void);                                   /* triangles one car costs (for the budget log)             */
+
+/* fx.c: particles and effects.  Safe to call from any update(). */
+void     br_fx_sparks(PG_V3 pos, PG_V3 dir, int n, float speed);         /* metal sparks, additive                          */
+void     br_fx_smoke(PG_V3 pos, PG_V3 vel, float size, float life, float alpha);   /* tyre smoke / dust                     */
+void     br_fx_burst(PG_V3 pos, float size);                             /* a soft flash-free puff for landings and impacts  */
+int      br_fx_tris(void);                                               /* triangles the particles cost this frame           */
+
+/* =============================================================== 9. dev tools (auto.c) */
+int      br_dev_auto(void);                       /* BR_AUTO env: 1 = autopilot (drives player controls), 2 = also scripted oncoming-lane runs */
+float    br_dev_start_s(void);                    /* BR_START env (s in metres), < 0 when unset                               */
+int      br_dev_camera(float *angle_deg, float *dist, float *height);   /* BR_CAMANG / BR_CAMDIST / BR_CAMH: orbit camera for screenshots, 0 when unset */
+float    br_dev_start_speed(void);                /* BR_SPEED env (km/h), < 0 when unset                                      */
+int      br_dev_log(void);                        /* BR_LOG env: 0 off, 1 lap summaries, 2 per-second telemetry                */
+void     br_auto_controls(BR_Car *c, BR_Controls *out);   /* what the autopilot would do now (also usable as a driver)       */
+
+#endif /* BR_H */

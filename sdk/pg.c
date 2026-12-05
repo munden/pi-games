@@ -463,7 +463,7 @@ static void script_load(const char *path)
         }
     }
     fclose(f);
-    qsort(sev, sev_n, sizeof *sev, sev_cmp);
+    if (sev_n) qsort(sev, sev_n, sizeof *sev, sev_cmp);
     sev_next = 0;
     pg_log("touch script: %zu events", sev_n);
 }

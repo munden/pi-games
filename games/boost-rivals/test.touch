@@ -1,0 +1,22 @@
+# boost-rivals test: a controller in slot 0 (no real pad needed), the smoke test runs 300 ticks, `make shot` stops at 240.
+# 1. full throttle from the start line, a little steering, look back, pause and resume, a brake tap in a gentle bend, boost
+pad 1 0 axis rt 1
+pad 40 0 axis lx 0.35
+pad 70 0 axis lx 0
+pad 100 0 press a
+pad 110 0 down x
+pad 140 0 up x
+pad 150 0 press start
+pad 175 0 press start
+pad 190 0 axis lx -0.5
+pad 195 0 axis lt 1
+pad 203 0 axis lt 0
+pad 225 0 axis lx 0
+pad 226 0 press a
+# 2. d-pad steering and everything at once with the sticks hard over
+pad 250 0 down left
+pad 262 0 up left
+pad 266 0 axis lx 1
+pad 266 0 axis lt 0.6
+# 3. ten fingers on the glass (touch is ignored by this game, nothing may break)
+fuzz 270 30 10
