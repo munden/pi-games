@@ -73,6 +73,25 @@ font of digits and capitals (`br_art_text`, height 24 is 1:1). Boost bar: draw `
 
 Dev switches added by T5: `BR_SHOWROOM=<model list>` with `BR_ART_YAW`, `BR_ART_PAINT`, `BR_ART_LOD`, `BR_ART_DAMAGE`, `BR_ART_MISSING`, `BR_ART_BOOST`,
 `BR_ART_LIST=1` (triangle table in the log), `BR_NIGHT=0..1`, `BR_FX_BLUR=0..1`, `BR_FX_DEMO=smoke|scrape|land|impact`.
+## Crashes and cameras (T4)
+
+Files: `camera.c` (chase camera and override channel), `crash.c` (detection, wreck table, the player's 5.0 s / 3.0 s sequence, the rival
+cutaway), `crash_body.c` (small rigid-body engine for tumbling wrecks), `debris.c` (40 detachable panels, wheels and chips),
+`crash_ui.c` (letterbox, description line, popup), `crash_dev.c` (dev triggers), `crash_priv.h` (internal). The shared API is the
+"T4 additions" block at the end of `br.h`.
+
+- Camera: car about 27 % of the width, centre about 67 % of the height, horizon about 44 %, constant size at any speed, instant look-back,
+  shake only from `br_camera_shake`. `br_camera_edge_blur/streaks/whip` expose the effect strengths. Near plane 1.0 m.
+- Player crash (thresholds are one table, `T` at the top of `crash.c`): letterbox 12 %, about 0.4x slow motion for 2 s, hard cuts
+  close (0.5 s), close (0.5 s), wide; 5.0 s in races, 3.0 s in rampage (`br_crash_set_mode`). Hold A during the slow motion and push
+  the stick to shove the wreck (limited budget, small indicator). Respawn rolls at about 40 % of boosted top speed, steady transparency
+  for 2 s, crash-type pop-up with consolation points, boost bar emptied.
+- A rival wrecked by the player triggers a 2.4 s cutaway (the player's car drives itself, the event clock is paused, a large bonus and the
+  boost reward are paid). Rival and traffic wrecks use the same rigid-body code; at most 8 tumbling bodies and 40 debris pieces.
+- Dev switches: `BR_CRASH=wall|traffic|oncoming|shunt|rival|land|stress`, `BR_CRASH_AT=<tick>` (default 150), `BR_CRASH_SPEED=<m/s>`,
+  `BR_CRASH_MODE=rampage`, `BR_CRASH_LOG=1` (phase log with ticks and the player position). Combine with `BR_SKIP=hud` for clean screenshots.
+  `traffic` and `oncoming` spawn the dummy at `BR_CRASH_AT` and the impact follows 40 to 90 ticks later.
+- Not verified: anything on a real controller or on the Pi (frame time, rumble feel, audio levels).
 
 ## Verification status
 

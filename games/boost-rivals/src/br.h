@@ -544,6 +544,89 @@ int   br_dev_simx(void);                                   /* BR_SIMX=n: run n s
  * Phase 2: this block belongs to T4. Append new shared declarations HERE and nowhere else in this file.
  * Everything above the phase-2 blocks is frozen. */
 
+/* ---- camera (camera.c) -------------------------------------------------------------------------------------------------
+ * The chase camera follows the reference (car 25..30 % of the width, centred at ~66 % of the height, constant size at any speed).
+ * T5's effects read these instead of br_view()->speed01 (which is kept too). All are 0..1. */
+float br_camera_edge_blur(void);     /* strength of the radial blur on the outer third of the frame: speed above ~60 % of the boosted top, plus boost */
+float br_camera_streaks(void);       /* strength of light streaks and speed lines: mostly boost                                                  */
+float br_camera_whip(void);          /* 0..1 peak mid-way through the whip pan into and out of a rival-wreck cutaway: smear the whole frame        */
+/* A camera pose for THIS TICK only (crash.c uses it every tick of a crash shot).  blend 0 = chase camera, 1 = this pose.  Call before
+ * br_camera_update() runs (i.e. from an update that runs earlier in the tick); the view fields br_view() returns follow the result. */
+void br_camera_override(PG_V3 eye, PG_V3 target, float fov_deg, float roll, float blend);
+
+/* ---- events T4 raises (kinds start at 64 so they cannot collide with the frozen enum or other tasks' additions; a consumer
+ * that indexes an array by event kind must bound-check against EV_COUNT first) --------------------------------------------- */
+enum {
+    EV_CRASH_START = 64,   /* the PLAYER's wreck began.  a = player, b = culprit car (-1 none), value = cause (BR_WRECK_*)                   */
+    EV_CRASH_IMPACT,       /* a wreck hit something.  a = car, b = BR_HIT_* what, value = strength 0..1 (rate-limited, <= ~6 per second)      */
+    EV_CRASH_SLOWMO,       /* slow motion changed.  a = 1 start / 0 end, value = time scale now                                             */
+    EV_CRASH_CUT,          /* the camera cut.  a = shot (BR_SHOT_*)                                                                         */
+    EV_CRASH_END,          /* the player respawned.  a = player, value = consolation points paid                                            */
+    EV_CUTAWAY_START,      /* a rival-wreck cutaway began.  a = victim rival, b = player                                                    */
+    EV_CUTAWAY_END,
+    EV_CRASH_BONUS,        /* points the crash system awards.  a = player, b = BR_BONUS_*, value = points                                     */
+    EV_WRECK_GONE          /* a wreck was retired (traffic freed / rival handed back).  a = car                                             */
+};
+enum { BR_WRECK_LANDING = 4, BR_WRECK_HIT_WRECK = 5 };              /* causes beyond the frozen BR_WRECK_* (EV_WRECK value, EV_CRASH_START value) */
+enum { BR_HIT_NONE, BR_HIT_GROUND, BR_HIT_BARRIER, BR_HIT_CAR_BODY };
+enum { BR_SHOT_NONE, BR_SHOT_CLOSE_A, BR_SHOT_CLOSE_B, BR_SHOT_WIDE, BR_SHOT_CUTAWAY, BR_SHOT_BACK_TO_CHASE };
+enum { BR_BONUS_CRASH, BR_BONUS_TAKEDOWN, BR_BONUS_DOUBLE };
+
+/* ---- wrecks (crash.c) -------------------------------------------------------------------------------------------------- */
+enum { BR_CRASHMODE_RACE = 0, BR_CRASHMODE_RAMPAGE = 1 };
+void  br_crash_set_mode(int mode);          /* flow: the player's crash camera lasts 5.0 s in races (default) and 3.0 s in rampage          */
+int   br_crash_mode(void);
+void  br_crash_reset(void);                 /* flow: a new event starts (clears wreck counters and every wreck)                              */
+/* Make a car a wreck NOW (anyone may call: contact code, the dev trigger).  cause = BR_WRECK_*, credit = the car that gets the takedown
+ * (-1 none).  A car that already is a wreck, or the player during its respawn grace, is ignored. */
+void  br_crash_begin(int car, int cause, int credit);
+int   br_crash_is_wreck(int car);
+/* T3 -> T4: report every car-to-car contact (once per contact is enough; repeats within 0.25 s are merged).  `a` and `b` are the two cars,
+ * `normal` points from b to a, `closing` is the closing speed along it (m/s).  Contacts at >= ~6 m/s remember who shoved whom, so a wall
+ * or traffic wreck within 1.5 s credits the shover.  Traffic hits and wrecks are decided here, not in T3. */
+void  br_crash_report_contact(int a, int b, float closing, PG_V3 normal, PG_V3 point);
+/* Hooks, so T2/T3 can plug in their own versions without T4 knowing their names.  Every field has a working default; a NULL field keeps it.
+ * Fill them in your init (crash init never clears them). */
+typedef struct {
+    void  (*boost_penalty)(BR_Car *player);                      /* the player's wreck is over: bar penalty (default br_boost_lose)                    */
+    void  (*boost_cancel_penalty)(BR_Car *player);               /* the wreck took out a rival: no penalty (default: skips the penalty)                  */
+    void  (*boost_reward)(BR_Car *player, int victim);           /* the player wrecked a rival (default: bar full and one length step longer)          */
+    int   (*respawn_pose)(float near_s, float *s, float *d, float *speed_frac);   /* return 1 and fill: where the player comes back (T2); default computed here */
+    void  (*respawn_car)(int car);                               /* a rival wreck is over: roll it back onto the road (T3); default places it 50 m ahead of the wreck */
+    void  (*retire_car)(int car);                                /* a traffic wreck is over (default br_car_free)                                       */
+} BR_CrashHooks;
+BR_CrashHooks *br_crash_hooks(void);
+/* T3: br_car_update() should call this once per tick for the player BEFORE br_car_step: while a rival-wreck cutaway runs the player's
+ * car drives itself at the speed it had (steering from br_auto_controls).  Returns 1 and fills *out when the autopilot has the car.
+ * If nobody calls it, crash.c replays the player's step itself (events of the discarded step are duplicated, harmless). */
+int   br_crash_autopilot(BR_Car *player, BR_Controls *out);
+/* Flags other modules read */
+int   br_crash_clock_paused(void);          /* 1 during a rival-wreck cutaway: the event clock (rampage) must stop                         */
+int   br_crash_hud_hidden(void);            /* 1 during crash shots and cutaways: the HUD should not draw (the letterbox and text are ours) */
+enum { BR_CS_NONE, BR_CS_CRASH, BR_CS_RESPAWN };
+int   br_crash_state(void);                 /* the player's state: BR_CS_*                                                                 */
+int   br_crash_cutaway(void);               /* 1 while a rival-wreck cutaway runs                                                          */
+float br_crash_ghost_alpha(int car);        /* < 1 while a car is in its respawn grace (steady, never flickers): cars.c should draw it with this alpha */
+/* Damage for T5's meshes: 0..1 crush per side after impacts (front/rear: nose and tail pushed in, left/right: flanks, roof: pressed down) */
+typedef struct { float front, rear, left, right, roof, level; } BR_Damage;
+void  br_crash_damage(int car, BR_Damage *out);
+enum { BR_PART_BONNET = 1, BR_PART_BOOT = 2, BR_PART_BUMPER_F = 4, BR_PART_BUMPER_R = 8, BR_PART_DOOR_L = 16, BR_PART_DOOR_R = 32,
+       BR_PART_WHEEL0 = 64, BR_PART_WHEEL1 = 128, BR_PART_WHEEL2 = 256, BR_PART_WHEEL3 = 512 };
+int   br_crash_part_mask(int car);          /* bits of the parts that have flown off (cars.c: leave them out)                               */
+/* The full model matrix of a wreck: exact rotation plus the non-uniform squash from the damage.  Returns 0 (and leaves *m) when the car is
+ * not a wreck: cars.c should then use br_car_matrix().  Until cars.c calls it, br_car_matrix() sees the same rotation through yaw, pitch and
+ * roll (set every tick by crash.c) and a vertical squash through c->susp. */
+int   br_crash_matrix(const BR_Car *c, PG_M4 *m);
+float br_crash_ground_y(const BR_Car *c);   /* road or ground height under a wreck (cars.c: put the blob shadow there, not under the tumbling hull) */
+/* What the HUD may draw itself (crash.c draws all of this in its own overlay for now) */
+typedef struct { char title[28]; int points; float age; int active; } BR_CrashPopup;
+const BR_CrashPopup *br_crash_popup(void);
+int   br_crash_description(char *buf, int n);   /* the live one-line description of the player's wreck ("WALL + AIR 1.2 S + ROLL 2 ..."), 0 when none */
+float br_crash_letterbox(void);             /* 0..1 how far the 12 % bars are closed (they cut in at once: 0 or 1)                          */
+/* Counters for the results screen */
+typedef struct { int wrecks_caused, double_wrecks, own_crashes; int bonus_points; } BR_CrashStats;
+const BR_CrashStats *br_crash_stats(void);
+
 /* end of T4 additions */
 
 
