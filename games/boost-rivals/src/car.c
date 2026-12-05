@@ -1,31 +1,102 @@
-/* car.c - the vehicle model (arcade, not pg_phys), the car array, the event queue, the boost meter and the player's input.
+/* car.c - the vehicle model (arcade, not pg_phys), the car array, the event queue, the boost bar and the player's input.
  *
  * The model works in the plan with a vertical state:  position (x, z) integrates the velocity (speed along `heading`);
  * the body points at yaw = heading + slip.  Grip mode: the travel direction turns at yaw rate = steer * w_cap(speed) where
  * w_cap = min(steer_low, grip / speed) (so the lateral acceleration never exceeds `grip`), and the body leads the motion by a
- * small slip angle.  Drift mode (a brake tap or the handbrake while steering at speed): the slip angle is regulated to a
+ * small slip angle.  Drift mode (brake, then accelerate while steering, or the handbrake): the slip angle is regulated to a
  * target that grows with steering into the turn and falls with counter-steer; the path still bends (at 55%..105% of lock)
  * and only a little speed is scrubbed.  Barriers are tested with the body's lateral extent against the wall distance.
  * Heights: the car follows the road surface until the road falls away faster than gravity allows, then flies.
+ *
+ * T3 (phase 2): handling retuned to docs/plans/boost-rivals-reference.md (sections 3 and 4), three car classes, the four-step
+ * boost bar and its rules, car-to-car state lives in drive_contact.c, risk rewards in drive_risk.c.
  */
 #include "br.h"
+#include "drive_priv.h"
 
 #include <string.h>
 
-/* ---------------------------------------------------------------- shared tuning */
-static const BR_Handling HD_DEFAULT = {
-    .top_speed = 80.7f, .accel = 5.6f, .brake = 24.0f, .grip = 24.0f, .drift_grip = 1.14f, .steer_low = 1.9f,
-    .boost_speed = BR_BOOST_SPEED, .boost_accel = 1.7f };
-const BR_Handling *br_handling(int car_class) { (void)car_class; return &HD_DEFAULT; }
+/* =================================================================================================================
+ * TUNING.  Every handling number of every car class is in this one table.  (The traffic vehicle sizes follow it.)
+ * Speeds are m/s (km/h = x 3.6).  The measured targets (docs/plans/boost-rivals-reference.md) are in the comments; `make`
+ * `BR_TEST=accel` and `BR_TEST=corner` log what the model really does.
+ *
+ *   h.top_speed     no-boost top speed (reached asymptotically; the reference compact sits at 117..124 mph = 188..200 km/h)
+ *   h.accel         m/s^2 at standstill, full throttle; falls as 1 - (v/top)^accel_exp (reference: 80 -> 160 km/h in ~5 s)
+ *   h.brake         m/s^2 at full brake
+ *   h.grip          max lateral acceleration in grip mode (R_min = v^2 / grip); drift_grip scales it while sliding
+ *   h.steer_low     yaw-rate cap at low speed, rad/s
+ *   h.boost_speed   multiplier on top speed while boosting; a HARD flat cap (reference ratio 1.30 for the compact)
+ *   h.boost_accel   informational: boost_acc / accel
+ *   boost_acc       m/s^2 at the start of a boost; falls as 1 - (v/(top*boost_speed))^boost_exp (reference 160 -> 255 km/h in ~2 s)
+ *   drift_scrub0/1  speed lost while sliding: scrub0 + scrub1 * |slip| m/s^2  (reference: a drift costs ~10 km/h over ~1.5 s)
+ *   half_len/wid    collision box; mass: relative shove weight
+ * ================================================================================================================= */
+typedef struct {
+    BR_Handling h;
+    const char *name;
+    float half_len, half_wid, mass;
+    float accel_exp;
+    float boost_acc, boost_exp;
+    float drift_scrub0, drift_scrub1;
+} CarClass;
 
+static const CarClass CLASSES[BR_CLASS_COUNT] = {
+    /* compact: 196 km/h, boosted 255 km/h (x1.30); 80->160 in ~5.0 s; 160->250 on boost in ~2.0 s */
+    { { .top_speed = 54.4f, .accel = 7.8f, .brake = 24.0f, .grip = 25.0f, .drift_grip = 1.12f, .steer_low = 1.90f,
+        .boost_speed = 1.30f, .boost_accel = 24.0f / 7.8f },
+      "compact", 2.20f, 0.98f, 1.00f, 2.0f, 24.0f, 6.0f, 0.70f, 3.0f },
+    /* sport: 209 km/h, boosted 272 km/h */
+    { { .top_speed = 58.0f, .accel = 8.6f, .brake = 26.0f, .grip = 27.0f, .drift_grip = 1.12f, .steer_low = 2.00f,
+        .boost_speed = 1.30f, .boost_accel = 26.0f / 8.6f },
+      "sport", 2.30f, 1.00f, 1.15f, 2.0f, 26.0f, 6.0f, 0.70f, 3.0f },
+    /* super: 252 km/h, boosted 328 km/h (the reference's loaned top-class car reads 325) */
+    { { .top_speed = 70.0f, .accel = 11.0f, .brake = 30.0f, .grip = 34.0f, .drift_grip = 1.12f, .steer_low = 2.10f,
+        .boost_speed = 1.30f, .boost_accel = 32.0f / 11.0f },
+      "super", 2.35f, 1.02f, 1.30f, 2.0f, 32.0f, 6.0f, 0.70f, 3.0f },
+};
+
+/* traffic vehicle sizes: reference section 6.2 (small car, taxi/saloon, van, pickup, box truck, coach, articulated tanker).
+ * Cruising speeds are a guess (the reference only says "steady speed"); the player's compact is 54 m/s, so all of it is slower. */
+static const BR_VehicleInfo VEHICLES[BR_VEH_COUNT] = {
+    /* name       half_len half_wid height mass  v_min v_max weight */
+    { "small car",   1.95f, 0.88f, 1.35f, 0.90f, 24.0f, 36.0f, 0.28f },
+    { "estate",      2.30f, 0.95f, 1.50f, 1.10f, 24.0f, 34.0f, 0.20f },
+    { "van",         2.60f, 1.00f, 2.00f, 1.60f, 22.0f, 30.0f, 0.14f },
+    { "pickup",      2.60f, 1.00f, 1.80f, 1.50f, 22.0f, 32.0f, 0.12f },
+    { "bus",         5.20f, 1.30f, 3.00f, 5.00f, 18.0f, 25.0f, 0.07f },
+    { "truck",       3.80f, 1.25f, 3.00f, 6.00f, 18.0f, 26.0f, 0.10f },
+    { "long truck",  7.50f, 1.30f, 3.30f, 9.00f, 18.0f, 24.0f, 0.09f },
+};
+
+/* risk rewards that are NOT in drive_risk.c's table are the continuous ones of the model itself: none (all moved there). */
 #define DRIFT_MIN_SPEED   24.0f       /* m/s to start a drift (86 km/h) */
-#define DRIFT_REWARD      0.060f      /* bars per second of drifting */
-#define AIR_REWARD        0.100f      /* bars per second of air time */
-#define ONCOMING_REWARD   0.040f      /* bars per second in the oncoming half */
+#define DRIFT_PRIME_S     0.70f       /* a brake press at speed arms the drift for this long; throttle + steering then starts it */
+#define DRIFT_COOLDOWN_S  0.45f
 #define ONCOMING_MIN      27.8f       /* m/s (100 km/h) */
 
 /* sim[] slots (private to this file) */
-enum { SM_STEER, SM_BRAKE_PREV, SM_TAP_T, SM_EXIT_T, SM_WALL_PREV, SM_ONC_T, SM_BOOST_PREV, SM_HB_PREV, SM_PITCH_AV, SM_ONC_TOT, SM_LOW_THR_T, SM_N };
+enum { SM_STEER, SM_BRAKE_PREV, SM_TAP_T, SM_EXIT_T, SM_WALL_PREV, SM_ONC_T, SM_PRIME, SM_HB_PREV, SM_DCOOL, SM_ONC_TOT, SM_LOW_THR_T, SM_N };
+
+const BR_Handling *br_handling(int car_class)
+{
+    if (car_class < 0 || car_class >= BR_CLASS_COUNT) car_class = 0;
+    return &CLASSES[car_class].h;
+}
+const char *br_class_name(int car_class) { return car_class >= 0 && car_class < BR_CLASS_COUNT ? CLASSES[car_class].name : ""; }
+const BR_VehicleInfo *br_vehicle_info(int vclass) { return &VEHICLES[vclass < 0 || vclass >= BR_VEH_COUNT ? 0 : vclass]; }
+static const CarClass *cls_of(const BR_Car *c)
+{
+    for (int i = 0; i < BR_CLASS_COUNT; i++) if (c->hd == &CLASSES[i].h) return &CLASSES[i];
+    return &CLASSES[0];
+}
+int br_car_class(const BR_Car *c) { return (int)(cls_of(c) - CLASSES); }
+void br_car_set_class(BR_Car *c, int car_class)
+{
+    if (car_class < 0 || car_class >= BR_CLASS_COUNT) car_class = 0;
+    const CarClass *k = &CLASSES[car_class];
+    c->hd = &k->h; c->half_len = k->half_len; c->half_wid = k->half_wid; c->mass = k->mass;
+}
 
 /* ---------------------------------------------------------------- events */
 #define EVQ 128
@@ -57,14 +128,15 @@ int br_car_alloc(int role)
     for (int i = lo; i <= hi; i++)
         if (cars[i].role == BR_ROLE_NONE) {
             memset(&cars[i], 0, sizeof cars[i]);
-            cars[i].role = role; cars[i].index = i; cars[i].hd = &HD_DEFAULT;
-            cars[i].half_len = 2.2f; cars[i].half_wid = 0.98f; cars[i].mass = 1.0f; cars[i].dir = 1; cars[i].lap = 1;
+            cars[i].role = role; cars[i].index = i; cars[i].dir = 1; cars[i].lap = 1;
+            br_car_set_class(&cars[i], BR_CLASS_COMPACT);
             cars[i].boost_cap = BR_BOOST_CAP0; cars[i].last_hit_by = -1;
+            br_drive_car_reset(i);
             return i;
         }
     return -1;
 }
-void br_car_free(int index) { if (index >= 0 && index < BR_MAX_CARS) { cars[index].role = BR_ROLE_NONE; } }
+void br_car_free(int index) { if (index >= 0 && index < BR_MAX_CARS) { cars[index].role = BR_ROLE_NONE; br_drive_car_reset(index); } }
 
 /* ---------------------------------------------------------------- helpers */
 static inline float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -72,24 +144,31 @@ static inline float sgn(float v) { return v < 0 ? -1.0f : 1.0f; }
 static float wrap_pi(float a) { while (a > PG_PI) a -= PG_TAU; while (a < -PG_PI) a += PG_TAU; return a; }
 static float approach(float v, float target, float rate, float dt) { return v + (target - v) * (1.0f - expf(-rate * dt)); }
 
-/* ---------------------------------------------------------------- boost meter */
+/* ---------------------------------------------------------------- boost bar
+ * Reference section 4: the bar starts one unit long and empty; risk fills it while driving AND while burning; one unit burns in
+ * 6..8 s; a rival wreck fills it completely and adds one unit (max four); a crash removes one unit of length and about half the
+ * content; steering the wreck into a rival cancels that penalty.  There is no separate "chain" rule: with constant risk the bar
+ * simply refills as fast as it burns. */
 const char *br_reward_name(int reason)
 {
-    static const char *const n[BR_RW_COUNT] = { "DRIFT", "AIR", "ONCOMING", "NEAR MISS", "TAILGATE", "TAKEDOWN" };
-    return reason >= 0 && reason < BR_RW_COUNT ? n[reason] : "";
+    static const char *const n[BR_RW_ALL] = { "DRIFT", "AIR", "ONCOMING", "NEAR MISS", "TAILGATE", "TAKEDOWN", "RAM", "RUB", "OVERTAKE" };
+    return reason >= 0 && reason < BR_RW_ALL ? n[reason] : "";
 }
 
 /* continuous rewards would flood the event queue: gather per car and reason, announce at most every 0.6 s */
-static float rw_acc[BR_MAX_CARS][BR_RW_COUNT], rw_t[BR_MAX_CARS][BR_RW_COUNT];
+static float rw_acc[BR_MAX_CARS][BR_RW_ALL], rw_t[BR_MAX_CARS][BR_RW_ALL];
+static float pen_cap[BR_MAX_CARS], pen_level[BR_MAX_CARS];       /* the bar before the last crash penalty (cap 0 = none to cancel) */
+static uint8_t unlimited[BR_MAX_CARS];
 
 void br_boost_add(BR_Car *c, int reason, float bars)
 {
-    if (bars <= 0 || (c->flags & BR_CF_WRECKED) || reason < 0 || reason >= BR_RW_COUNT) return;
+    if (bars <= 0 || (c->flags & BR_CF_WRECKED) || reason < 0 || reason >= BR_RW_ALL) return;
     float room = c->boost_cap - c->boost;
     float add = bars < room ? bars : room;
     c->boost += add;
-    if (c->flags & BR_CF_BOOSTING) c->burn_earned += bars;        /* counts for the chain even when the bar is full */
+    if (c->flags & BR_CF_BOOSTING) c->burn_earned += bars;
     int i = c->index;
+    br_stats_rw(i)->boost_earned[reason] += bars;
     rw_acc[i][reason] += bars;
     if (rw_t[i][reason] <= 0 || bars >= 0.04f) {                   /* first of a run, or a lump: announce now */
         br_event(EV_REWARD, i, reason, rw_acc[i][reason]);
@@ -99,7 +178,7 @@ void br_boost_add(BR_Car *c, int reason, float bars)
 static void rewards_tick(BR_Car *c, float dt)
 {
     int i = c->index;
-    for (int r = 0; r < BR_RW_COUNT; r++) {
+    for (int r = 0; r < BR_RW_ALL; r++) {
         if (rw_t[i][r] > 0) {
             rw_t[i][r] -= dt;
             if (rw_t[i][r] <= 0 && rw_acc[i][r] > 0.001f) { br_event(EV_REWARD, i, r, rw_acc[i][r]); rw_acc[i][r] = 0; rw_t[i][r] = 0.6f; }
@@ -108,38 +187,55 @@ static void rewards_tick(BR_Car *c, float dt)
     }
 }
 float br_boost_frac(const BR_Car *c) { return c->boost_cap > 0 ? clampf(c->boost / c->boost_cap, 0, 1) : 0; }
-void br_boost_grow(BR_Car *c) { c->boost_cap = fminf(BR_BOOST_CAPMAX, c->boost_cap + BR_BOOST_CAPSTEP); }
-void br_boost_lose(BR_Car *c) { c->boost = 0; c->flags &= ~(uint32_t)BR_CF_BOOSTING; }
+void br_boost_grow(BR_Car *c) { c->boost_cap = fminf(BR_BAR_MAX_UNITS, c->boost_cap + 1.0f); }
+void br_boost_wreck_reward(BR_Car *c)
+{
+    c->boost_cap = fminf(BR_BAR_MAX_UNITS, c->boost_cap + 1.0f);
+    c->boost = c->boost_cap;
+    pen_cap[c->index] = 0;
+    br_stats_rw(c->index)->boost_earned[BR_RW_TAKEDOWN] += c->boost_cap;
+    br_event(EV_REWARD, c->index, BR_RW_TAKEDOWN, c->boost_cap);
+}
+void br_boost_crash_penalty(BR_Car *c)
+{
+    int i = c->index;
+    pen_cap[i] = c->boost_cap; pen_level[i] = c->boost;
+    float newcap = fmaxf(BR_BOOST_CAP0, c->boost_cap - 1.0f);
+    c->boost = 0.5f * fminf(c->boost, newcap);
+    c->boost_cap = newcap;
+    c->flags &= ~(uint32_t)BR_CF_BOOSTING;
+}
+void br_boost_penalty_cancel(BR_Car *c)
+{
+    int i = c->index;
+    if (pen_cap[i] <= 0) return;
+    c->boost_cap = pen_cap[i]; c->boost = pen_level[i]; pen_cap[i] = 0;
+}
+void br_boost_lose(BR_Car *c) { br_boost_crash_penalty(c); }
+void br_boost_unlimited(BR_Car *c, int on) { unlimited[c->index] = on != 0; if (on) { c->boost_cap = BR_BAR_MAX_UNITS; c->boost = BR_BAR_MAX_UNITS; } }
 
 static void boost_update(BR_Car *c, float dt)
 {
+    int i = c->index;
+    if (unlimited[i]) { c->boost_cap = BR_BAR_MAX_UNITS; c->boost = BR_BAR_MAX_UNITS; }
     int want = c->ctl.boost > 0.5f && !(c->flags & BR_CF_WRECKED);
     int on = (c->flags & BR_CF_BOOSTING) != 0;
     if (want && c->boost > 0.0005f) {
         if (!on) {
             c->flags |= BR_CF_BOOSTING; c->burn_time = 0; c->burn_earned = 0; c->burn_start = c->boost;
-            br_event(EV_BOOST_START, c->index, -1, c->boost);
+            br_event(EV_BOOST_START, i, -1, c->boost);
         }
-        c->boost -= dt / BR_BOOST_SECONDS;
+        if (!unlimited[i]) c->boost -= dt / BR_BURN_SECONDS;
         c->burn_time += dt;
+        br_stats_rw(i)->boost_burned += dt;
         if (c->boost <= 0) {                                      /* the bar ran dry */
             c->boost = 0;
-            int full = c->burn_start >= 0.9f * c->boost_cap;
-            br_event(EV_BOOST_END, c->index, -1, c->burn_time);
+            br_event(EV_BOOST_END, i, -1, c->burn_time);
             c->flags &= ~(uint32_t)BR_CF_BOOSTING;
-            if (full && c->burn_earned >= 0.03f) {                 /* the chain: risks taken during a full burn refill part of the bar */
-                float refill = fminf(0.6f * c->boost_cap, c->burn_earned * 1.2f);
-                c->boost = refill;
-                br_event(EV_CHAIN, c->index, -1, refill);
-                if (want) {                                       /* button still held: roll straight into the next burn, still a chain */
-                    c->flags |= BR_CF_BOOSTING; c->burn_time = 0; c->burn_earned = 0; c->burn_start = c->boost_cap;
-                    br_event(EV_BOOST_START, c->index, -1, c->boost);
-                }
-            }
         }
     } else if (on) {
         c->flags &= ~(uint32_t)BR_CF_BOOSTING;
-        br_event(EV_BOOST_END, c->index, -1, c->burn_time);
+        br_event(EV_BOOST_END, i, -1, c->burn_time);
     }
     c->boost_fx = approach(c->boost_fx, (c->flags & BR_CF_BOOSTING) ? 1.0f : 0.0f, 7.0f, dt);
 }
@@ -198,6 +294,8 @@ static void wall_collide(BR_Car *c, const BR_TrackPoint *tp, float dt, float *u,
     if (v_into > 0.4f && !prev) {
         c->wall_angle = ang;
         br_event(EV_HIT_WALL, c->index, -1, v_into);
+        PG_V3 at = pg_v3_add(c->pos, pg_v3_scale(hr, side * e));               /* the body's extent on the wall side */
+        br_drive_wall_hit(c, v_into, ang, at);
     }
     if (v_into > 0.4f) {                                                      /* the impact itself */
         float sev = clampf((ang - 0.30f) / 0.35f, 0, 1); sev = sev * sev * (3 - 2 * sev);
@@ -225,7 +323,8 @@ static void wall_collide(BR_Car *c, const BR_TrackPoint *tp, float dt, float *u,
 void br_car_step(BR_Car *c, float dt)
 {
     if (c->role == BR_ROLE_NONE || (c->flags & BR_CF_WRECKED)) return;
-    const BR_Handling *hd = c->hd ? c->hd : &HD_DEFAULT;
+    const CarClass *cc = cls_of(c);
+    const BR_Handling *hd = &cc->h;
     BR_Controls in = c->ctl;
     in.steer = clampf(in.steer, -1, 1); in.throttle = clampf(in.throttle, 0, 1); in.brake = clampf(in.brake, 0, 1);
     in.boost = clampf(in.boost, 0, 1); in.handbrake = clampf(in.handbrake, 0, 1);
@@ -242,32 +341,41 @@ void br_car_step(BR_Car *c, float dt)
     ss += clampf(in.steer - ss, -rate * dt, rate * dt);
     c->sim[SM_STEER] = ss;
 
-    /* ---- brake tap / handbrake edge -> drift */
+    /* ---- drift entry: brake at speed (arms for DRIFT_PRIME_S), then accelerate while steering; or the handbrake edge */
     int brake_edge = in.brake > 0.30f && c->sim[SM_BRAKE_PREV] <= 0.30f;
     int hb_edge = in.handbrake > 0.5f && c->sim[SM_HB_PREV] <= 0.5f;
     c->sim[SM_BRAKE_PREV] = in.brake; c->sim[SM_HB_PREV] = in.handbrake;
     if (brake_edge) c->sim[SM_TAP_T] = 0.0f; else c->sim[SM_TAP_T] += dt;
+    if (in.brake > 0.30f && au > DRIFT_MIN_SPEED) c->sim[SM_PRIME] = DRIFT_PRIME_S;
+    else if (c->sim[SM_PRIME] > 0) c->sim[SM_PRIME] -= dt;
+    if (c->sim[SM_DCOOL] > 0) c->sim[SM_DCOOL] -= dt;
     int drifting = (c->flags & BR_CF_DRIFTING) != 0;
-    if (!drifting && !air && u > DRIFT_MIN_SPEED && fabsf(ss) > 0.20f && (brake_edge || hb_edge)) {
+    int primed = c->sim[SM_PRIME] > 0 && in.throttle > 0.5f;
+    if (!drifting && !air && u > DRIFT_MIN_SPEED && fabsf(ss) > 0.20f && c->sim[SM_DCOOL] <= 0 && (primed || hb_edge)) {
         drifting = 1;
         c->flags |= BR_CF_DRIFTING; c->drift_dir = ss < 0 ? -1 : 1; c->drift_time = 0; c->sim[SM_EXIT_T] = 0; c->sim[SM_LOW_THR_T] = 0;
+        c->sim[SM_PRIME] = 0;
         c->slip += c->drift_dir * 0.14f;                                  /* the tail steps out */
         br_event(EV_DRIFT, c->index, -1, u);
     }
 
     /* ---- longitudinal */
     float thr = boosting ? 1.0f : in.throttle;
-    float vcap = hd->top_speed * (boosting ? hd->boost_speed : 1.0f);
+    float vb = hd->top_speed * hd->boost_speed;                           /* the boosted cap: a hard, flat ceiling */
     float acc = 0;
     if (u > 0.8f) {
-        float r = clampf(au / vcap, 0, 1);
-        acc += thr * hd->accel * (boosting ? hd->boost_accel : 1.0f) * (1.0f - powf(r, 3.0f));
-        if (au > vcap) acc -= (au - vcap) * 0.8f;
+        float r = clampf(au / hd->top_speed, 0, 1.35f);
+        float a_eng = thr * hd->accel * (1.0f - powf(r, cc->accel_exp)); /* negative above the cap: the pull-back after a boost */
+        if (c->boost_fx > 0.01f) {                                         /* boost: its own, much stronger curve, blended in with the flame */
+            float rb = clampf(au / vb, 0, 1.2f);
+            float a_b = cc->boost_acc * (1.0f - powf(rb, cc->boost_exp));
+            a_eng = a_eng + (a_b - a_eng) * c->boost_fx;
+        }
+        acc += a_eng;
         if (thr < 0.05f) acc -= 1.0f + 0.00055f * au * au;               /* coasting: engine braking + air drag */
-        else acc -= 0.0002f * au * au;
         float tap = (c->sim[SM_TAP_T] < 0.28f && au > DRIFT_MIN_SPEED && fabsf(ss) > 0.2f) ? 0.25f : 1.0f;   /* a tap is not a stop */
         acc -= in.brake * hd->brake * tap;
-        if (drifting) acc -= 1.0f + 4.0f * fabsf(c->slip);
+        if (drifting) acc -= cc->drift_scrub0 + cc->drift_scrub1 * fabsf(c->slip);
     } else if (u < -0.8f) {
         acc += thr * 14.0f * (0.4f + 0.6f * clampf(au / 8.0f, 0, 1));    /* throttle brakes the reverse roll */
         acc -= in.brake * 8.0f * clampf(1.0f - au / 14.0f, 0, 1);
@@ -279,6 +387,7 @@ void br_car_step(BR_Car *c, float dt)
     int verge = !air && br_track_surface(c->s, c->d) >= BR_SURF_VERGE;
     if (verge) { acc -= 3.0f * sgn(u); c->flags |= BR_CF_ON_VERGE; } else c->flags &= ~(uint32_t)BR_CF_ON_VERGE;
     u += acc * dt;
+    if (u > vb) u = vb;
     if (u < -14.0f) u = -14.0f;
     if (c->speed > 0 && u < 0 && in.brake <= 0.1f && thr < 0.1f) u = 0;
     au = fabsf(u);
@@ -300,10 +409,7 @@ void br_car_step(BR_Car *c, float dt)
         if (!air && (rel < -0.55f || au < 15.0f || c->sim[SM_EXIT_T] > 0.6f || c->sim[SM_LOW_THR_T] > 0.4f)) {
             c->flags &= ~(uint32_t)BR_CF_DRIFTING; drifting = 0;
             br_event(EV_DRIFT_END, c->index, -1, c->drift_time);
-            c->drift_dir = 0;
-        }
-        if (drifting && c->drift_time > 0.15f && fabsf(c->slip) > 0.10f && au > 20.0f) {
-            br_boost_add(c, BR_RW_DRIFT, DRIFT_REWARD * dt);
+            c->drift_dir = 0; c->sim[SM_DCOOL] = DRIFT_COOLDOWN_S;
         }
     }
     if (!drifting) {
@@ -338,11 +444,10 @@ void br_car_step(BR_Car *c, float dt)
     if (u < -0.5f) c->flags |= BR_CF_REVERSE; else c->flags &= ~(uint32_t)BR_CF_REVERSE;
     if (in.brake > 0.1f || (u < -0.5f)) c->flags |= BR_CF_BRAKING; else c->flags &= ~(uint32_t)BR_CF_BRAKING;
 
-    /* ---- oncoming half */
+    /* ---- oncoming half (the reward itself is measured as distance in drive_risk.c) */
     if (c->dir > 0 && c->d < -BR_ONCOMING_D && u > ONCOMING_MIN && !air && c->d > -BR_ROAD_HALF - 0.5f) {
         c->flags |= BR_CF_ONCOMING;
         c->sim[SM_ONC_T] += dt; c->sim[SM_ONC_TOT] += dt;
-        br_boost_add(c, BR_RW_ONCOMING, ONCOMING_REWARD * dt);
         if (c->sim[SM_ONC_T] >= 1.0f) { c->sim[SM_ONC_T] -= 1.0f; br_event(EV_ONCOMING, c->index, -1, c->sim[SM_ONC_TOT]); }
     } else {
         c->flags &= ~(uint32_t)BR_CF_ONCOMING; c->sim[SM_ONC_T] = 0; c->sim[SM_ONC_TOT] = 0;
@@ -369,7 +474,6 @@ void br_car_step(BR_Car *c, float dt)
         c->vy -= BR_G * dt;
         c->pos.y += c->vy * dt;
         c->air_time += dt;
-        if (c->air_time > 0.3f) br_boost_add(c, BR_RW_AIR, AIR_REWARD * dt);
         if (c->pos.y <= ys) {
             float road_vy = slope_dir * u;
             float impact = fmaxf(0.0f, -(c->vy - road_vy));
@@ -379,7 +483,7 @@ void br_car_step(BR_Car *c, float dt)
             u *= 1.0f - clampf(impact * 0.004f, 0, 0.08f);
             c->speed = u;
             br_event(EV_LAND, c->index, -1, impact);
-            if (c->air_time > 0.35f) br_event(EV_AIR, c->index, -1, c->air_time);
+            if (c->air_time > 0.25f) br_event(EV_AIR, c->index, -1, c->air_time);
             c->air_time = 0;
             air = 0;
         }
@@ -397,13 +501,15 @@ void br_car_step(BR_Car *c, float dt)
     c->flags = air ? (c->flags | BR_CF_AIRBORNE) : (c->flags & ~(uint32_t)BR_CF_AIRBORNE);
     rewards_tick(c, dt);
 
-    /* ---- laps (distance driven in the direction of play) */
+    /* ---- laps (distance driven in the direction of play); a finished car keeps driving without more events */
     if (c->role == BR_ROLE_PLAYER || c->role == BR_ROLE_RIVAL) {
         float L = br_track_length();
-        if (c->s_total >= (float)c->lap * L) {
+        int laps = br_race_lap_count();
+        if (c->lap <= laps && c->s_total >= (float)c->lap * L) {
             float lt = c->lap_time;
             c->lap_time = 0;
-            if (c->lap >= BR_LAPS) { br_event(EV_FINISH, c->index, -1, lt); c->lap++; }
+            br_drive_lap_done(c, lt, c->lap >= laps);
+            if (c->lap >= laps) { br_event(EV_FINISH, c->index, -1, lt); c->lap++; }
             else { c->lap++; br_event(EV_LAP, c->index, -1, lt); }
         }
     }
@@ -444,6 +550,7 @@ int br_car_init(void)
 {
     memset(cars, 0, sizeof cars);
     memset(rw_acc, 0, sizeof rw_acc); memset(rw_t, 0, sizeof rw_t);
+    memset(pen_cap, 0, sizeof pen_cap); memset(pen_level, 0, sizeof pen_level); memset(unlimited, 0, sizeof unlimited);
     br_events_clear();
     int i = br_car_alloc(BR_ROLE_PLAYER);
     BR_Car *p = &cars[i];
@@ -453,6 +560,7 @@ int br_car_init(void)
     float sp = br_dev_start_speed();
     if (sp >= 0) p->speed = sp / BR_KMH;
     p->boost = 0.0f;
+    br_car_set_class(p, br_dev_class());
     return 0;
 }
 
@@ -468,6 +576,7 @@ void br_car_update(void)
     BR_Input in; BR_Controls ctl;
     br_input_read(&in, &ctl);
     p->ctl = ctl;
+    br_ai_think(dt);                         /* the rivals' controls for this tick (same controls struct as the player) */
     for (int i = 0; i < BR_MAX_CARS; i++)
         if (cars[i].role == BR_ROLE_PLAYER || cars[i].role == BR_ROLE_RIVAL) br_car_step(&cars[i], dt);
 }
