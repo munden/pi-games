@@ -96,7 +96,7 @@ void menu_car_render_scene(SDL_Renderer *r)
     float t = gx_clock();
     float sway = sinf(t * 0.4f) * 0.25f;
     float tx = centered ? 0.0f : -1.6f;
-    PG_Camera cam = { pg_v3(tx + sinf(sway) * (centered ? 8.0f : 9.4f), 2.1f, cosf(sway) * (centered ? 8.0f : 9.4f)), pg_v3(tx, 0.3f, 0), pg_v3(0, 1, 0), 36.0f, 0.1f, 120.0f };
+    PG_Camera cam = { pg_v3(tx + sinf(sway) * (centered ? 9.2f : 9.4f), centered ? 2.4f : 2.1f, cosf(sway) * (centered ? 9.2f : 9.4f)), pg_v3(tx, centered ? -0.25f : 0.3f, 0), pg_v3(0, 1, 0), 36.0f, 0.1f, 120.0f };
     pg3d_begin(&cam);
     pg3d_sky(GXC(6, 8, 30), GXC(40, 52, 120));
     pg3d_light(pg_v3(-0.45f, 0.8f, 0.55f), GXC(255, 244, 226), GXC(120, 132, 190), GXC(50, 42, 80));
