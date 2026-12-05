@@ -49,7 +49,10 @@ static void load_env(void)
     env.cls = cl ? atoi(cl) : 0;
     if (env.test) { env.rivals = 0; env.traffic = 0.0f; }                  /* handling tests want an empty road */
 }
-int   br_dev_auto(void)        { load_env(); return env.autop; }
+static int pilot_override;                       /* T7: the title attract flyby drives on autopilot */
+int   br_dev_auto(void)        { load_env(); return env.autop ? env.autop : pilot_override; }
+int   br_dev_auto_env(void)    { load_env(); return env.autop; }          /* the developer's BR_AUTO only (menus auto-confirm on it) */
+void  br_auto_pilot(int on)    { pilot_override = on ? 1 : 0; }
 float br_dev_start_s(void)     { load_env(); return env.start_s; }
 float br_dev_start_speed(void) { load_env(); return env.start_kmh; }
 int   br_dev_log(void)         { load_env(); return env.log; }

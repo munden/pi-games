@@ -1,203 +1,342 @@
-/* hud.c - heads-up display (placeholder quality, T7 replaces it): speed, boost bar, lap and lap time, reward pop-ups,
- * pause overlay and the "connect a controller" screen.  Everything is drawn in BR_PH_OVERLAY with pg_text / pg_rect. */
-#include "br.h"
+/* hud.c - T7: the in-race heads-up display for every event mode.  Own italic display font and slanted panels (hud_gfx.c), drawn in the 2D
+ * overlay.  Layout keeps both top corners (96 px) free for the parent gate:
+ *   top left of centre : position plate (4/6), rival gap tags below it
+ *   top right of centre: lap plate with the running lap time (rampage: the 3:00 clock, hot lap: the big timer)
+ *   bottom left        : the flame boost bar with its unit multiplier, ongoing risk labels with stars above it
+ *   bottom right       : speed
+ *   centre             : READY / GO / FINAL LAP / award pop-ups (stars and points), eliminated notices
+ * State is gathered from the event list once per simulation tick in br_hud_update(); nothing is allocated while playing. */
+#include "flow.h"
 
+#include <math.h>
+#include <stdio.h>
 #include <string.h>
 
-#define NPOP 5
-typedef struct { char text[16]; float t, amount; int reason; } Pop;
-static Pop pops[NPOP];
-static float speed_disp, bar_disp, chain_t, finish_t;
-static float lap_flash, callout_t, callout_amt; static char callout[16];
+#define NAW 4
+typedef struct { int type, stars, pts; float t; } Award;
+typedef struct { char who[16]; float secs; float t; int ahead; } GapTag;
+
+static Award aw[NAW];
+static GapTag gap_ahead, gap_behind;
+static char cue_text[24]; static float cue_t, cue_max;
+static char note_text[40]; static float note_t;
+static float lap_split_t, lap_split_time; static int lap_split_no, lap_split_best;
+static float speed_disp, bar_disp, place_pop, final_t;
+static int last_place, medal_seen, banner_medal; static float banner_t;
+static float hint_t;
 
 static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 
-static void push_pop(int reason, float amount, const char *label)
+void hud_race_reset(void)
 {
-    if (reason >= 0)
-        for (int i = 0; i < NPOP; i++)                      /* the same reward keeps counting in its pop-up */
-            if (pops[i].t > 0 && pops[i].reason == reason && pops[i].t > 0.5f) { pops[i].amount += amount; pops[i].t = 1.6f; return; }
-    int slot = 0; float oldest = 1e9f;
-    for (int i = 0; i < NPOP; i++) { if (pops[i].t <= 0) { slot = i; break; } if (pops[i].t < oldest) { oldest = pops[i].t; slot = i; } }
-    strncpy(callout, label, sizeof callout - 1); callout[sizeof callout - 1] = 0; callout_t = 1.5f; callout_amt = amount;
-    Pop *p = &pops[slot];
-    p->t = 1.6f; p->amount = amount; p->reason = reason;
-    strncpy(p->text, label, sizeof p->text - 1); p->text[sizeof p->text - 1] = 0;
+    memset(aw, 0, sizeof aw); memset(&gap_ahead, 0, sizeof gap_ahead); memset(&gap_behind, 0, sizeof gap_behind);
+    cue_t = 0; note_t = 0; lap_split_t = 0; place_pop = 0; final_t = 0; last_place = 0; medal_seen = 0; banner_medal = 0; banner_t = 0; hint_t = 0;
+    speed_disp = br_car_kmh(br_player()); bar_disp = br_boost_frac(br_player());
 }
 
-int br_hud_init(void) { memset(pops, 0, sizeof pops); speed_disp = bar_disp = chain_t = finish_t = lap_flash = 0; return 0; }
+void hud_cue(const char *text, float seconds)
+{
+    snprintf(cue_text, sizeof cue_text, "%s", text); cue_t = cue_max = seconds;
+}
+
+void hud_notice_eliminated(int car, int left)
+{
+    snprintf(note_text, sizeof note_text, "%s OUT   %d LEFT", flow_driver_name(car), left);
+    note_t = 3.2f;
+}
+
+int br_hud_init(void) { hud_race_reset(); return 0; }
+void br_hud_shutdown(void) {}
+
+static const char *award_name(int type)
+{
+    return br_risk_name(type);
+}
 
 void br_hud_update(void)
 {
-    const BR_Car *p = br_player();
-    float dt = PG_DT;
-    speed_disp += (br_car_kmh(p) - speed_disp) * (1.0f - expf(-12.0f * dt));
-    bar_disp += (br_boost_frac(p) - bar_disp) * (1.0f - expf(-14.0f * dt));
-    for (int i = 0; i < NPOP; i++) if (pops[i].t > 0) pops[i].t -= dt;
-    if (chain_t > 0) chain_t -= dt;
-    if (callout_t > 0) callout_t -= dt;
-    if (lap_flash > 0) lap_flash -= dt;
-    for (int i = 0; i < br_event_count(); i++) {
-        const BR_Event *e = &br_events()[i];
-        if (e->a != BR_PLAYER) continue;
-        if (e->kind == EV_REWARD) push_pop(e->b, e->value, br_reward_name(e->b));
-        else if (e->kind == EV_CHAIN) { chain_t = 1.8f; }
-        else if (e->kind == EV_LAP) lap_flash = 3.0f;
-        else if (e->kind == EV_FINISH) { finish_t = 1.0f; lap_flash = 3.0f; }
-    }
-}
-
-static void text_c(SDL_Renderer *r, float cx, float y, int scale, PG_Color c, const char *s)
-{
-    pg_text(r, cx - (float)pg_text_width_px(s, scale) * 0.5f, y, scale, c, "%s", s);
-}
-static void text_shadow(SDL_Renderer *r, float x, float y, int scale, PG_Color c, const char *s)
-{
-    pg_text(r, x + (float)scale, y + (float)scale, scale, pg_rgba(0, 0, 0, 170), "%s", s);
-    pg_text(r, x, y, scale, c, "%s", s);
-}
-static void text_shadow_c(SDL_Renderer *r, float cx, float y, int scale, PG_Color c, const char *s)
-{
-    text_shadow(r, cx - (float)pg_text_width_px(s, scale) * 0.5f, y, scale, c, s);
-}
-
-static void draw_pad_picture(SDL_Renderer *r)
-{
-    float cx = PG_W * 0.5f, cy = 186.0f;
-    float pulse = 0.5f + 0.5f * sinf(pg_time() * 2.6f);                /* slow, never a strobe */
-    PG_Color body = pg_rgb(58, 62, 78), edge = pg_rgb(96, 104, 130), dark = pg_rgb(30, 33, 44);
-    /* triggers and bumpers */
-    pg_rect(r, cx - 112, cy - 78, 70, 20, 0, edge); pg_rect(r, cx + 112, cy - 78, 70, 20, 0, edge);
-    pg_rect(r, cx - 112, cy - 106, 56, 30, 0, pg_rgb(80, 88, 112)); pg_rect(r, cx + 112, cy - 106, 56, 30, 0, pg_rgb(80, 88, 112));
-    /* grips and body */
-    pg_disc(r, cx - 138, cy + 40, 66, edge); pg_disc(r, cx + 138, cy + 40, 66, edge);
-    pg_disc(r, cx - 138, cy + 40, 62, body); pg_disc(r, cx + 138, cy + 40, 62, body);
-    pg_rect(r, cx, cy - 8, 300, 150, 0, edge); pg_rect(r, cx, cy - 8, 292, 142, 0, body);
-    pg_disc(r, cx - 146, cy - 8, 71, body); pg_disc(r, cx + 146, cy - 8, 71, body);
-    /* left stick glows: this is what steers */
-    pg_glow(r, cx - 92, cy - 16, 52.0f + 10.0f * pulse, pg_rgba(255, 150, 40, (uint8_t)(70 + 90 * pulse)));
-    pg_disc(r, cx - 92, cy - 16, 31, dark); pg_disc(r, cx - 92, cy - 16, 22, pg_rgb(120, 126, 150));
-    /* right stick */
-    pg_disc(r, cx + 58, cy + 36, 28, dark); pg_disc(r, cx + 58, cy + 36, 20, pg_rgb(120, 126, 150));
-    /* d-pad */
-    pg_rect(r, cx - 50, cy + 36, 46, 14, 0, dark); pg_rect(r, cx - 50, cy + 36, 14, 46, 0, dark);
-    /* face buttons, A glows (boost) */
-    pg_glow(r, cx + 112, cy + 2, 30.0f + 6.0f * pulse, pg_rgba(80, 220, 120, (uint8_t)(60 + 90 * pulse)));
-    pg_disc(r, cx + 112, cy + 2, 14, pg_rgb(70, 190, 100));
-    pg_disc(r, cx + 136, cy - 22, 12, pg_rgb(210, 70, 70)); pg_disc(r, cx + 88, cy - 22, 12, pg_rgb(70, 120, 220));
-    pg_disc(r, cx + 112, cy - 46, 12, pg_rgb(230, 190, 60));
-    /* the right trigger glows too (throttle) */
-    pg_glow(r, cx + 112, cy - 106, 38.0f, pg_rgba(255, 230, 120, (uint8_t)(50 + 70 * pulse)));
-}
-
-static void draw_nopad(SDL_Renderer *r)
-{
-    pg_rect(r, PG_W * 0.5f, 150.0f, PG_W, 300.0f, 0, pg_rgba(8, 10, 24, 150));
-    draw_pad_picture(r);
-    text_c(r, PG_W * 0.5f, 20, 4, pg_rgb(255, 255, 255), "CONNECT A CONTROLLER");
-    text_c(r, PG_W * 0.5f, 430, 2, pg_rgb(200, 210, 235), "LEFT STICK STEER   RT GAS   LT BRAKE   A BOOST");
-    text_c(r, PG_W * 0.5f, 454, 2, pg_rgb(200, 210, 235), "TAP BRAKE IN A BEND TO DRIFT   X LOOK BACK   START PAUSE");
-}
-
-static void draw_pause(SDL_Renderer *r)
-{
-    pg_rect(r, PG_W * 0.5f, PG_H * 0.5f, PG_W, PG_H, 0, pg_rgba(6, 8, 20, 170));
-    pg_rect(r, PG_W * 0.5f - 22, 230, 18, 64, 0, pg_rgb(255, 255, 255));
-    pg_rect(r, PG_W * 0.5f + 22, 230, 18, 64, 0, pg_rgb(255, 255, 255));
-    text_c(r, PG_W * 0.5f, 290, 5, pg_rgb(255, 255, 255), "PAUSED");
-    text_c(r, PG_W * 0.5f, 340, 2, pg_rgb(200, 210, 235), "PRESS START TO DRIVE");
-}
-
-static void fmt_time(char *buf, size_t n, float t)
-{
-    int m = (int)(t / 60.0f); float s = t - (float)m * 60.0f;
-    snprintf(buf, n, "%d:%04.1f", m, s);
-}
-
-void br_hud_render(SDL_Renderer *r, int phase)
-{
-    if (phase != BR_PH_OVERLAY) return;
     const BR_Game *g = br_game();
     const BR_Car *p = br_player();
-    char buf[64];
+    float dt = g->mode == BR_MODE_DRIVE ? PG_DT : 0.0f;
+    speed_disp += (br_car_kmh(p) - speed_disp) * (1.0f - expf(-12.0f * PG_DT));
+    bar_disp += (br_boost_frac(p) - bar_disp) * (1.0f - expf(-14.0f * PG_DT));
+    for (int i = 0; i < NAW; i++) if (aw[i].t > 0) aw[i].t -= dt;
+    if (cue_t > 0) cue_t -= PG_DT;
+    if (note_t > 0) note_t -= dt;
+    if (lap_split_t > 0) lap_split_t -= dt;
+    if (gap_ahead.t > 0) gap_ahead.t -= dt;
+    if (gap_behind.t > 0) gap_behind.t -= dt;
+    if (place_pop > 0) place_pop -= dt;
+    if (banner_t > 0) banner_t -= dt;
+    if (final_t > 0) final_t -= dt;
+    if (br_flow_race_active() && g->mode == BR_MODE_DRIVE && !br_sd()->boost_hint_seen) hint_t += dt; else if (br_sd()->boost_hint_seen) hint_t = 0;
+    int pl = br_race_place(BR_PLAYER);
+    if (pl != last_place) { if (last_place && pl && pl < last_place) place_pop = 1.2f; last_place = pl; }
+    for (int i = 0; i < br_event_count(); i++) {
+        const BR_Event *e = &br_events()[i];
+        switch (e->kind) {
+        case EV_RISK_AWARD:
+            if (e->a != BR_PLAYER) break;
+            {
+                int slot = 0; float oldest = 1e9f;
+                for (int k = 0; k < NAW; k++) { if (aw[k].t <= 0) { slot = k; break; } if (aw[k].t < oldest) { oldest = aw[k].t; slot = k; } }
+                aw[slot].type = BR_RISK_B_TYPE(e->b); aw[slot].stars = BR_RISK_B_STARS(e->b); aw[slot].pts = (int)e->value; aw[slot].t = 2.1f;
+            }
+            break;
+        case EV_GAP:
+            if (e->a != BR_PLAYER) break;
+            {
+                GapTag *t = e->value > 0 ? &gap_ahead : &gap_behind;
+                snprintf(t->who, sizeof t->who, "%s", flow_driver_name(e->b)); t->secs = fabsf(e->value); t->t = 4.0f; t->ahead = e->value > 0;
+            }
+            break;
+        case EV_LAP:
+            if (e->a != BR_PLAYER) break;
+            lap_split_no = p->lap - 1; lap_split_time = e->value; lap_split_t = 3.6f;
+            lap_split_best = br_stats(BR_PLAYER)->best_lap > 0 && e->value <= br_stats(BR_PLAYER)->best_lap + 0.001f;
+            if (p->lap == br_race_lap_count() && br_race_lap_count() > 1) { final_t = 4.0f; hud_cue("FINAL LAP", 1.8f); }
+            break;
+        default: break;
+        }
+    }
+}
+void br_hud_render(SDL_Renderer *r, int phase) { (void)r; (void)phase; }
 
-    if (br_crash_hud_hidden()) {                                           /* shots and cutaways: the letterbox, banner and popup are crash.c's */
-        if (g->mode == BR_MODE_NOPAD) draw_nopad(r);
-        else if (g->mode == BR_MODE_PAUSED) draw_pause(r);
+/* ================================================================================================ pieces */
+static void plate(SDL_Renderer *r, float x, float y, float w, float h, PG_Color accent)
+{
+    gx_slab(r, x - 2, y - 2, w + 4, h + 4, 14.0f, GXA(0, 0, 0, 120), GXA(0, 0, 0, 120));
+    gx_slab(r, x, y, w, h, 14.0f, GXA(34, 44, 110, 235), GXA(8, 10, 34, 235));
+    gx_slab(r, x, y, w, 3.0f, 14.0f, accent, accent);
+    gx_slab(r, x, y + h - 3, w, 3.0f, 14.0f, GXA(0, 0, 0, 160), GXA(0, 0, 0, 160));
+}
+
+static void draw_position(SDL_Renderer *r, const BR_EventDef *e)
+{
+    int place = br_race_place(BR_PLAYER), cnt = br_race_count();
+    if (place <= 0) return;
+    float x = 116, y = 16, pop = clampf(place_pop, 0, 1);
+    PG_Color accent = place == 1 ? GX_GOLD : place_pop > 0 ? GX_GREEN : GX_CYAN;
+    plate(r, x, y, 168, 66, accent);
+    char b[16];
+    snprintf(b, sizeof b, "%d", place);
+    float hh = 46.0f + 8.0f * pop;
+    float w = gx_text(r, x + 30, y + 10 - 4 * pop, hh, GX_WHITE, place == 1 ? GX_GOLD : GXC(150, 200, 255), GXT_LEFT, b);
+    snprintf(b, sizeof b, "/%d", cnt);
+    gx_text(r, x + 30 + w + 6, y + 30, 22, GXC(190, 208, 255), GXC(110, 140, 220), GXT_LEFT, b);
+    if (e->mode == EM_ELIM) {
+        gx_textf(r, x + 30, y + 74, 14, GX_LAV, GX_LAV, GXT_NOSHADOW, "%d LEFT", cnt);
+    }
+    /* rival gap tags under the plate */
+    float ty = y + 72 + (e->mode == EM_ELIM ? 20 : 0);
+    const GapTag *tags[2] = { &gap_ahead, &gap_behind };
+    for (int i = 0; i < 2; i++) {
+        const GapTag *t = tags[i];
+        if (t->t <= 0) continue;
+        float a = clampf(t->t / 0.5f, 0, 1);
+        PG_Color c = t->ahead ? GXC(255, 130, 90) : GXC(110, 220, 255);
+        gx_slab(r, x, ty, 190, 24, 10.0f, GXA(8, 10, 34, (uint8_t)(200 * a)), GXA(8, 10, 34, (uint8_t)(200 * a)));
+        gx_slab(r, x, ty, 5, 24, 10.0f, GXA(c.r, c.g, c.b, (uint8_t)(255 * a)), GXA(c.r, c.g, c.b, (uint8_t)(255 * a)));
+        gx_textf(r, x + 16, ty + 5, 14, GXA(255, 255, 255, (uint8_t)(255 * a)), GXA(c.r, c.g, c.b, (uint8_t)(255 * a)), GXT_NOSHADOW, "%s  %s%.1f", t->who, t->ahead ? "+" : "-", t->secs);
+        ty += 28;
+    }
+}
+
+static void draw_lap_plate(SDL_Renderer *r, const BR_EventDef *e)
+{
+    const BR_Car *p = br_player();
+    float w = 236, x = 960 - 116 - w, y = 16;
+    char b[32];
+    int laps = br_race_lap_count();
+    if (e->mode == EM_RAMPAGE) {
+        float left = 180.0f - br_race_clock(); if (left < 0) left = 0;
+        plate(r, x, y, w, 66, left < 20 ? GX_RED : GX_GOLD);
+        gx_fmt_time(b, sizeof b, left, 0);
+        gx_text(r, x + w - 24, y + 11, 44, GX_WHITE, left < 20 ? GXC(255, 150, 130) : GXC(255, 226, 140), GXT_RIGHT, b);
+        gx_text(r, x + 28, y + 14, 14, GX_LAV, GX_LAV, GXT_NOSHADOW, "TIME");
         return;
     }
-
-    /* speed, bottom right */
-    snprintf(buf, sizeof buf, "%d", (int)(speed_disp + 0.5f));
-    int sc = 7;
-    int w = pg_text_width_px(buf, sc);
-    PG_Color sc_col = (p->flags & BR_CF_BOOSTING) ? pg_rgb(150, 215, 255) : pg_rgb(255, 255, 255);
-    text_shadow(r, 900.0f - (float)w, 430.0f, sc, sc_col, buf);
-    text_shadow(r, 900.0f - (float)pg_text_width_px("KM/H", 2), 486.0f, 2, pg_rgb(255, 190, 70), "KM/H");
-
-    /* boost bar, bottom left: the painted four-cell frame at 2x.  Fill = units / 4; cells above the bar's current capacity are shaded. */
-    {
-        const float sc2 = 2.0f, fw = 200.0f * sc2, fh = 28.0f * sc2, fx = 40.0f, fy = 482.0f;
-        float cap = clampf(p->boost_cap, 1.0f, (float)BR_BAR_MAX_UNITS);
-        int boosting = (p->flags & BR_CF_BOOSTING) != 0;
-        br_art_draw(r, BRA_BOOST_FRAME, fx, fy, fw, fh, pg_rgb(255, 255, 255));
-        float fill = clampf(bar_disp * cap / (float)BR_BAR_MAX_UNITS, 0, 1);
-        PG_Color fc = boosting ? pg_rgb(255, 255, 255) : (bar_disp > 0.98f ? pg_rgb(255, 236, 150) : pg_rgb(210, 230, 255));
-        if (fill > 0.002f) br_art_draw_frac(r, BRA_BOOST_FILL, fx + 4.0f * sc2, fy + 5.0f * sc2, 192.0f * sc2, 18.0f * sc2, fill, fc);
-        if (cap < (float)BR_BAR_MAX_UNITS - 0.01f) {
-            float x0 = fx + (4.0f + 192.0f * cap / (float)BR_BAR_MAX_UNITS) * sc2, x1 = fx + 196.0f * sc2;
-            pg_rect(r, 0.5f * (x0 + x1), fy + 14.0f * sc2, x1 - x0, 18.0f * sc2, 0, pg_rgba(8, 10, 20, 150));
-        }
-        if (chain_t > 0) text_shadow(r, fx + fw + 14.0f, fy + 6.0f, 2, pg_rgb(255, 214, 70), "CHAIN");
+    if (e->mode == EM_HOTLAP) {
+        plate(r, x - 20, y, w + 20, 84, GX_GOLD);
+        gx_fmt_time(b, sizeof b, p->lap_time, 1);
+        gx_text(r, x + w - 24, y + 10, 40, GX_WHITE, GXC(255, 226, 140), GXT_RIGHT, b);
+        int ev = br_flowp()->ev, next = 1;
+        for (int m = 3; m >= 1; m--) if (p->lap_time <= br_target_hotlap(ev, m)) { next = m; break; }
+        float need = br_target_hotlap(ev, next);
+        gx_fmt_time(b, sizeof b, need, 1);
+        gx_medal(r, next, x + 6, y + 64, 22, 0.0f);
+        gx_textf(r, x + 26, y + 58, 14, GX_LAV, GX_LAV, GXT_NOSHADOW, "%s", b);
+        gx_textf(r, x + w - 24, y + 58, 14, GX_LAV, GX_LAV, GXT_RIGHT | GXT_NOSHADOW, "LAP %d/%d", p->lap > laps ? laps : p->lap, laps);
+        return;
     }
-    /* race position, top left of centre (the top corners belong to the parent gate / exit) */
-    {
-        int place = br_race_place(BR_PLAYER), cnt = br_race_count();
-        if (place > 0 && cnt > 0) {
-            snprintf(buf, sizeof buf, "%d/%d", place, cnt);
-            br_art_draw(r, BRA_PLATE_POS, 112.0f, 20.0f, 144.0f, 60.0f, pg_rgb(255, 255, 255));
-            br_art_text(r, 184.0f - br_art_text_width(30.0f, buf) * 0.5f, 35.0f, 30.0f, pg_rgb(255, 255, 255), buf);
-        }
+    plate(r, x, y, w, 66, final_t > 0 ? GX_ORANGE : GX_CYAN);
+    int lap = p->lap > laps ? laps : p->lap;
+    gx_text(r, x + 26, y + 10, 14, GX_LAV, GX_LAV, GXT_NOSHADOW, "LAP");
+    gx_textf(r, x + 26, y + 26, 30, GX_WHITE, GXC(150, 200, 255), GXT_LEFT, "%d/%d", lap, laps);
+    gx_fmt_time(b, sizeof b, p->lap_time, 1);
+    gx_text(r, x + w - 22, y + 22, 24, GXC(255, 240, 200), GXC(255, 200, 100), GXT_RIGHT, b);
+    if (lap_split_t > 0) {
+        float a = clampf(lap_split_t / 0.5f, 0, 1);
+        gx_slab(r, x, y + 70, w, 24, 14.0f, GXA(8, 10, 34, (uint8_t)(210 * a)), GXA(8, 10, 34, (uint8_t)(210 * a)));
+        gx_fmt_time(b, sizeof b, lap_split_time, 1);
+        PG_Color c = lap_split_best ? GX_GREEN : GX_WHITE;
+        gx_textf(r, x + 24, y + 75, 14, GXA(c.r, c.g, c.b, (uint8_t)(255 * a)), GXA(c.r, c.g, c.b, (uint8_t)(255 * a)), GXT_NOSHADOW, "LAP %d   %s%s", lap_split_no, b, lap_split_best ? "   BEST" : "");
     }
-
-    /* lap and lap time, top right (clear of the corner, which the SDK's parent gate owns) */
-    int lap = p->lap > g->laps_total ? g->laps_total : p->lap;
-    snprintf(buf, sizeof buf, "LAP %d/%d", lap, g->laps_total);
-    text_shadow(r, 860.0f - (float)pg_text_width_px(buf, 3), 22.0f, 3, pg_rgb(255, 255, 255), buf);
-    fmt_time(buf, sizeof buf, p->lap_time);
-    text_shadow(r, 860.0f - (float)pg_text_width_px(buf, 3), 52.0f, 3, pg_rgb(255, 210, 120), buf);
-    if (lap_flash > 0 && !g->finished) text_shadow(r, 860.0f - (float)pg_text_width_px("LAP DONE", 2), 82.0f, 2, pg_rgb(150, 255, 170), "LAP DONE");
-    if (g->finished) {
-        fmt_time(buf, sizeof buf, g->race_time);
-        text_shadow_c(r, PG_W * 0.5f, 110.0f, 5, pg_rgb(255, 214, 70), "FINISH");
-        text_shadow_c(r, PG_W * 0.5f, 160.0f, 3, pg_rgb(255, 255, 255), buf);
-    }
-
-    /* active rewards: small words just above the bar; one big callout upper centre for 1.5 s */
-    int row = 0;
-    for (int i = 0; i < NPOP; i++) {
-        const Pop *q = &pops[i];
-        if (q->t <= 0) continue;
-        float a = clampf(q->t / 0.5f, 0, 1);
-        snprintf(buf, sizeof buf, "%.12s +%d%%", q->text, (int)(q->amount * 100.0f + 0.5f));
-        PG_Color c = pg_rgba(120, 235, 255, (uint8_t)(255.0f * a));
-        if (q->reason == BR_RW_DRIFT) c = pg_rgba(255, 170, 60, (uint8_t)(255.0f * a));
-        else if (q->reason == BR_RW_ONCOMING) c = pg_rgba(255, 90, 90, (uint8_t)(255.0f * a));
-        pg_text(r, 42, 466.0f - 20.0f * (float)row + 2, 2, pg_rgba(0, 0, 0, (uint8_t)(150.0f * a)), "%s", buf);
-        pg_text(r, 40, 466.0f - 20.0f * (float)row, 2, c, "%s", buf);
-        row++;
-    }
-    if (callout_t > 0) {
-        float a = clampf(callout_t / 0.4f, 0, 1), pop = 1.0f + 0.25f * clampf((callout_t - 1.3f) / 0.2f, 0, 1);
-        int sc = pop > 1.1f ? 6 : 5;
-        snprintf(buf, sizeof buf, "%s", callout);
-        float w = (float)pg_text_width_px(buf, sc);
-        pg_text(r, PG_W * 0.5f - w * 0.5f + 4, 104.0f + 4, sc, pg_rgba(0, 0, 0, (uint8_t)(160.0f * a)), "%s", buf);
-        pg_text(r, PG_W * 0.5f - w * 0.5f, 104.0f, sc, pg_rgba(255, 236, 140, (uint8_t)(255.0f * a)), "%s", buf);
-        (void)callout_amt;
-    }
-
-    if (g->mode == BR_MODE_NOPAD) draw_nopad(r);
-    else if (g->mode == BR_MODE_PAUSED) draw_pause(r);
 }
-void br_hud_shutdown(void) {}
+
+static void draw_rampage_counter(SDL_Renderer *r, const BR_EventDef *e)
+{
+    int w = br_race_wrecks(BR_PLAYER);
+    float x = 116, y = 16;
+    plate(r, x, y, 214, 66, GX_ORANGE);
+    gx_text(r, x + 28, y + 10, 14, GX_LAV, GX_LAV, GXT_NOSHADOW, "WRECKS");
+    char b[16]; snprintf(b, sizeof b, "%d", w);
+    gx_text(r, x + 28, y + 26, 34, GX_WHITE, GXC(255, 190, 120), GXT_LEFT, b);
+    /* medal targets as small pins: filled once reached */
+    for (int m = 1; m <= 3; m++) {
+        int need = br_target_rampage(e->cls, m), got = w >= need;
+        float cx = x + 112 + (float)(m - 1) * 34;
+        gx_medal(r, got ? m : 0, cx, y + 44, got ? 26 : 22, 0.0f);
+        gx_textf(r, cx - 8, y + 54, 11, got ? GX_WHITE : GX_GREY, got ? GX_WHITE : GX_GREY, GXT_NOSHADOW, "%d", need);
+    }
+    int nv = br_race_next_wreck_value(BR_PLAYER);
+    if (nv > 0) gx_textf(r, x + 24, y + 74, 14, GX_GOLD, GX_GOLD, GXT_NOSHADOW, "NEXT +%d", nv);
+    int level = 0;
+    for (int m = 3; m >= 1; m--) if (w >= br_target_rampage(e->cls, m)) { level = m; break; }
+    if (level > medal_seen) { medal_seen = level; banner_medal = level; banner_t = 2.6f; br_audio_sting(level == 3 ? BR_STING_MEDAL_GOLD : level == 2 ? BR_STING_MEDAL_SILVER : BR_STING_MEDAL_BRONZE); }
+}
+
+static void draw_speed(SDL_Renderer *r)
+{
+    const BR_Car *p = br_player();
+    char b[16]; snprintf(b, sizeof b, "%d", (int)(speed_disp + 0.5f));
+    int boosting = (p->flags & BR_CF_BOOSTING) != 0;
+    PG_Color t = boosting ? GX_WHITE : GX_WHITE, bt = boosting ? GXC(120, 220, 255) : GXC(190, 208, 255);
+    gx_text(r, 904, 428, 58, t, bt, GXT_RIGHT, b);
+    gx_text(r, 904, 492, 14, GX_ORANGE, GX_GOLD, GXT_RIGHT, "KM/H");
+}
+
+static void draw_boost(SDL_Renderer *r)
+{
+    const BR_Car *p = br_player();
+    float cap = clampf(p->boost_cap, 1.0f, BR_BAR_MAX_UNITS);
+    float units = clampf(bar_disp * cap, 0, BR_BAR_MAX_UNITS);
+    int boosting = (p->flags & BR_CF_BOOSTING) != 0;
+    const float x = 56, y = 478, w = 320, h = 22, slant = 12;
+    /* the socket */
+    gx_slab(r, x - 4, y - 4, w + 8, h + 8, slant, GXA(0, 0, 0, 150), GXA(0, 0, 0, 150));
+    gx_slab(r, x, y, w, h, slant, GXC(24, 30, 74), GXC(8, 10, 30));
+    /* capacity that is not unlocked yet (the bar grows with wrecks): hatched */
+    if (cap < BR_BAR_MAX_UNITS - 0.01f) {
+        float cx = x + w * cap / BR_BAR_MAX_UNITS;
+        gx_slab(r, cx, y, x + w - cx, h, slant, GXA(60, 60, 80, 180), GXA(30, 30, 44, 180));
+    }
+    gx_flame_bar(r, x + 3, y + 3, (w - 6) * 1.0f, h - 6, units / BR_BAR_MAX_UNITS, boosting ? 1.0f : 0.0f);
+    /* unit dividers */
+    for (int i = 1; i < 4; i++) {
+        float dx = x + w * (float)i / 4.0f + slant * 0.5f * (1.0f - 2.0f * 0.5f);
+        gx_line(r, dx + slant * 0.5f, y + 1, dx - slant * 0.5f, y + h - 1, 2.0f, GXA(0, 0, 0, 200));
+    }
+    gx_slab_edge(r, x, y, w, h, slant, 2.0f, boosting ? GXC(255, 240, 180) : GXC(150, 170, 230));
+    /* the unit multiplier (how long the bar is right now) and a gleam when full */
+    char b[8]; snprintf(b, sizeof b, "x%d", (int)(cap + 0.5f));
+    gx_slab(r, x - 40, y - 8, 46, 38, slant, GX_ORANGE, GXC(190, 60, 20));
+    gx_text(r, x - 30, y - 1, 22, GX_WHITE, GXC(255, 230, 160), GXT_LEFT, b);
+    if (units > cap - 0.02f && !boosting) gx_glow(r, x + w * cap / BR_BAR_MAX_UNITS - 4, y + h * 0.5f, 26.0f, GXA(255, 220, 120, 90));
+    /* first-time hint: the A button pulses beside the bar once the bar has something in it */
+    if (!br_sd()->boost_hint_seen && hint_t > 4.0f && units > 0.5f) {
+        float pu = 0.5f + 0.5f * sinf(gx_clock() * 4.0f);
+        gx_glow(r, x + w + 40, y + h * 0.5f, 30.0f + 6.0f * pu, GXA(80, 230, 130, (uint8_t)(70 + 80 * pu)));
+        gx_button(r, GXB_A, x + w + 40, y + h * 0.5f, 34.0f);
+        gx_text(r, x + w + 64, y + 3, 16, GX_WHITE, GX_GOLD, GXT_LEFT, "BOOST");
+    }
+}
+
+static void draw_risks(SDL_Renderer *r)
+{
+    float y = 440;
+    for (int k = 0; k < BR_RISK_COUNT; k++) {
+        int st = br_risk_stars(BR_PLAYER, k);
+        if (st <= 0) continue;
+        float m = br_risk_metric(BR_PLAYER, k);
+        PG_Color c = k == BR_RISK_DRIFT ? GX_ORANGE : k == BR_RISK_ONCOMING ? GX_RED : k == BR_RISK_AIR ? GX_CYAN : k == BR_RISK_NEAR_MISS ? GX_GREEN : GX_GOLD;
+        gx_slab(r, 56, y, 250, 26, 10.0f, GXA(8, 10, 34, 205), GXA(8, 10, 34, 205));
+        gx_slab(r, 56, y, 6, 26, 10.0f, c, c);
+        gx_text(r, 76, y + 6, 15, GX_WHITE, c, GXT_NOSHADOW, br_risk_name(k));
+        for (int s = 0; s < 3; s++) gx_star(r, 218 + (float)s * 20, y + 13, s < st ? 9.0f : 6.0f, s < st ? GX_GOLD : GXC(70, 76, 120));
+        if (k == BR_RISK_DRIFT || k == BR_RISK_ONCOMING) gx_textf(r, 290, y + 6, 14, GX_LAV, GX_LAV, GXT_RIGHT | GXT_NOSHADOW, "%dM", (int)m);
+        y -= 30;
+        if (y < 340) break;
+    }
+}
+
+static void draw_awards(SDL_Renderer *r)
+{
+    float y = 112;
+    for (int i = 0; i < NAW; i++) {
+        const Award *a = &aw[i];
+        if (a->t <= 0) continue;
+        float al = clampf(a->t / 0.4f, 0, 1), pop = 1.0f + 0.3f * clampf((a->t - 1.85f) / 0.25f, 0, 1);
+        PG_Color c = a->type == BR_RISK_DRIFT ? GX_ORANGE : a->type == BR_RISK_ONCOMING ? GX_RED : a->type == BR_RISK_AIR ? GX_CYAN : GX_GOLD;
+        float h = 24.0f * pop;
+        const char *nm = award_name(a->type);
+        char pts[16]; snprintf(pts, sizeof pts, "+%d", a->pts);
+        float w1 = gx_text_w(h, nm), w2 = gx_text_w(h, pts), tot = w1 + 18 + w2 + (float)a->stars * 22;
+        float x = PG_W * 0.5f - tot * 0.5f;
+        gx_slab(r, x - 20, y - 6, tot + 40, h + 14, 12.0f, GXA(8, 10, 34, (uint8_t)(190 * al)), GXA(8, 10, 34, (uint8_t)(190 * al)));
+        gx_text(r, x, y, h, GXA(255, 255, 255, (uint8_t)(255 * al)), GXA(c.r, c.g, c.b, (uint8_t)(255 * al)), GXT_LEFT, nm);
+        float sx = x + w1 + 14;
+        for (int s = 0; s < a->stars; s++) gx_star(r, sx + 9 + (float)s * 22, y + h * 0.5f, 10.0f * pop, GXA(255, 214, 60, (uint8_t)(255 * al)));
+        gx_text(r, x + tot - w2, y, h, GXA(255, 240, 160, (uint8_t)(255 * al)), GXA(255, 190, 60, (uint8_t)(255 * al)), GXT_LEFT, pts);
+        y += h + 16;
+    }
+}
+
+static void draw_cue(SDL_Renderer *r)
+{
+    if (cue_t > 0 && cue_text[0]) {
+        float k = 1.0f - cue_t / (cue_max > 0 ? cue_max : 1);
+        float a = clampf(cue_t / 0.3f, 0, 1) * clampf(k / 0.08f, 0, 1);
+        float h = 74.0f * (1.0f + 0.35f * (1.0f - gx_ease_out(clampf(k / 0.18f, 0, 1))));
+        PG_Color top = !strcmp(cue_text, "GO") ? GX_GREEN : !strcmp(cue_text, "ELIMINATED") ? GXC(255, 120, 110) : GX_WHITE;
+        PG_Color bot = !strcmp(cue_text, "GO") ? GXC(30, 160, 80) : !strcmp(cue_text, "FINAL LAP") ? GX_ORANGE : GX_GOLD;
+        gx_text(r, PG_W * 0.5f, 180, h, GXA(top.r, top.g, top.b, (uint8_t)(255 * a)), GXA(bot.r, bot.g, bot.b, (uint8_t)(255 * a)), GXT_CENTER, cue_text);
+    }
+    if (note_t > 0) {
+        float a = clampf(note_t / 0.4f, 0, 1);
+        float w = gx_text_w(24, note_text) + 60;
+        gx_slab(r, PG_W * 0.5f - w * 0.5f, 270, w, 44, 14.0f, GXA(120, 20, 30, (uint8_t)(220 * a)), GXA(50, 8, 16, (uint8_t)(220 * a)));
+        gx_text(r, PG_W * 0.5f, 280, 24, GXA(255, 255, 255, (uint8_t)(255 * a)), GXA(255, 190, 180, (uint8_t)(255 * a)), GXT_CENTER, note_text);
+    }
+    if (banner_t > 0) {
+        float a = clampf(banner_t / 0.4f, 0, 1);
+        static const char *nm[4] = { "", "BRONZE", "SILVER", "GOLD" };
+        gx_medal(r, banner_medal, PG_W * 0.5f - 90, 250, 54, 0.5f);
+        gx_text(r, PG_W * 0.5f - 50, 232, 40, GXA(255, 255, 255, (uint8_t)(255 * a)), GXA(255, 210, 90, (uint8_t)(255 * a)), GXT_LEFT, nm[banner_medal & 3]);
+    }
+}
+
+static void draw_hot_targets(SDL_Renderer *r) { (void)r; }
+
+void hud_draw_race(SDL_Renderer *r)
+{
+    if (br_crash_hud_hidden() || br_flow_lost_pad()) return;
+    if (br_flow_screen() != SC_RACE) return;
+    const BR_EventDef *e = br_ev(br_flowp()->ev);
+    if (e->mode == EM_RAMPAGE) draw_rampage_counter(r, e); else draw_position(r, e);
+    draw_lap_plate(r, e);
+    if (e->mode == EM_DUEL) {
+        int rival = br_race_car_at(br_race_place(BR_PLAYER) == 1 ? 2 : 1);
+        if (rival >= 0) gx_textf(r, 132, 92, 14, GX_LAV, GX_LAV, GXT_NOSHADOW, "VS %s", flow_driver_name(rival));
+    }
+    draw_speed(r);
+    draw_boost(r);
+    draw_risks(r);
+    if (!br_crash_popup()->active) draw_awards(r);
+    draw_cue(r);
+    draw_hot_targets(r);
+    if (br_car_kmh(br_player()) > 8.0f && (br_player()->flags & BR_CF_REVERSE)) {
+        gx_slab(r, PG_W * 0.5f - 130, 330, 260, 44, 14.0f, GXA(150, 20, 30, 220), GXA(70, 8, 16, 220));
+        gx_text(r, PG_W * 0.5f, 340, 24, GX_WHITE, GXC(255, 190, 180), GXT_CENTER, "WRONG WAY");
+    }
+}

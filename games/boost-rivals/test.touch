@@ -1,22 +1,31 @@
-# boost-rivals test: a controller in slot 0 (no real pad needed), the smoke test runs 300 ticks, `make shot` stops at 240.
-# 1. full throttle from the start line, a little steering, look back, pause and resume, a brake tap in a gentle bend, boost
-pad 1 0 axis rt 1
-pad 40 0 axis lx 0.35
-pad 70 0 axis lx 0
-pad 100 0 press a
-pad 110 0 down x
-pad 140 0 up x
-pad 150 0 press start
-pad 175 0 press start
-pad 190 0 axis lx -0.5
-pad 195 0 axis lt 1
-pad 203 0 axis lt 0
-pad 225 0 axis lx 0
-pad 226 0 press a
-# 2. d-pad steering and everything at once with the sticks hard over
-pad 250 0 down left
-pad 262 0 up left
-pad 266 0 axis lx 1
-pad 266 0 axis lt 0.6
-# 3. ten fingers on the glass (touch is ignored by this game, nothing may break)
-fuzz 270 30 10
+# boost-rivals test: a controller in slot 0 (no real pad needed).  The smoke test runs 300 ticks, `make shot` stops at 240.
+# The script walks the whole front end: title -> map -> car select -> pre-race card -> rolling start, then drives a little.
+# 1. a controller appears: the "connect a controller" picture gives way to the title (live attract flyby)
+pad 2 0 axis lt 0
+# 2. title: press A -> the tour map
+pad 20 0 press a
+# 3. map: move to a place and back, then pick the selected event -> car select
+pad 30 0 press right
+pad 36 0 press left
+pad 42 0 press a
+# 4. car select: change paint and back, then confirm -> pre-race card (the track loads behind it)
+pad 52 0 press down
+pad 58 0 press up
+pad 64 0 press a
+# 5. the card starts the race on A (it needs a second on screen), the rolling start follows with no countdown
+pad 140 0 press a
+# 6. driving: full throttle, steer, boost, look back, pause (Start) and resume, a brake tap
+pad 150 0 axis rt 1
+pad 175 0 axis lx 0.3
+pad 190 0 axis lx 0
+pad 215 0 press a
+pad 225 0 down x
+pad 236 0 up x
+pad 244 0 press start
+pad 252 0 press down
+pad 258 0 press up
+pad 264 0 press start
+pad 270 0 axis lt 1
+pad 276 0 axis lt 0
+# 7. ten fingers on the glass (touch is ignored by this game, nothing may break)
+fuzz 278 20 10
