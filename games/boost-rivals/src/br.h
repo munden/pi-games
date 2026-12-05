@@ -869,6 +869,7 @@ int   br_traffic_pileups(void);                  /* traffic cars wrecked by a wr
 void  br_auto_set_skill(int level);
 int   br_auto_skill(void);
 void  br_ai_stats_run(void);                     /* BR_AISTATS=1: the headless measurement batch (auto.c init calls it) */
+float br_contact_side_push_t(int car);           /* seconds since the car was shoved sideways by another racer (9 = long ago) */
 /* end of AI additions */
 
 #endif /* BR_H */

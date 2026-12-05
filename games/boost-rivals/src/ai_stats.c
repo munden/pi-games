@@ -26,11 +26,11 @@
 
 enum {
     F_PLACE, F_WIN, F_PODIUM, F_SPREAD, F_GAPMAX, F_GAP5, F_LEAD12, F_RV_TRAF, F_RV_WALL, F_RV_OTH, F_RR, F_TD, F_RTP, F_PCR, F_PCR_TRAF, F_PCR_WALL,
-    F_STUCK, F_WRONG, F_OVERCAP, F_UNFAIR, F_VIS, F_DUELGAP, F_WRECKS, F_ELIMLAP, F_TIME, F_NEAR, F_PILEUP, F_HITS_PR, F_HITS_RR, F_TRAF_PASSED, F_COUNT
+    F_STUCK, F_WRONG, F_OVERCAP, F_UNFAIR, F_VIS, F_DUELGAP, F_WRECKS, F_ELIMLAP, F_TIME, F_NEAR, F_PILEUP, F_HITS_PR, F_HITS_RR, F_TRAF_PASSED, F_TDW, F_TDT, F_TDO, F_TDM, F_COUNT
 };
 static const char *FN[F_COUNT] = {
     "place", "win%", "pod%", "spread", "gapmax", "gap>5%", "lead>12", "rv/trf", "rv/wall", "rv/oth", "rr", "tdwn", "r>pl", "pl_cr", "pl/trf", "pl/wall",
-    "stuck", "wrong", "overcap", "unfair", "inview", "duelgap", "wrecks", "elimlap", "time", "near", "pileup", "hit_pr", "hit_rr", "tpass"
+    "stuck", "wrong", "overcap", "unfair", "inview", "duelgap", "wrecks", "elimlap", "time", "near", "pileup", "hit_pr", "hit_rr", "tpass", "td_wall", "td_trf", "td_oth", "td_mut"
 };
 
 typedef struct { int mode, track, cls, skill, n; double v[F_COUNT]; } Group;
@@ -117,6 +117,7 @@ static void run_race(int mode, int track, int cls, int skill, int seed, double *
     float gap_max = 0, fin_player = 0, fin_first_rival = 0;
     int n_alive_rivals = rivals;
     int player_out = 0;
+    double tdw = 0, tdt = 0, tdo = 0, tdm = 0;
     double rv_traf = 0, rv_wall = 0, rv_oth = 0, rr = 0, td = 0, rtp = 0, pcr = 0, pcr_traf = 0, pcr_wall = 0, hits_pr = 0, hits_rr = 0;
     long t;
     for (t = 0; t < maxticks; t++) {
@@ -131,7 +132,11 @@ static void run_race(int mode, int track, int cls, int skill, int seed, double *
                     br_ai_intent(v), cul >= 0 && cul < BR_MAX_RACERS ? br_ai_intent(cul) : -1, cs[v].s, cs[v].d, cul >= 0 && cul < BR_MAX_RACERS ? cs[cul].s : 0.0f, cul >= 0 && cul < BR_MAX_RACERS ? cs[cul].d : 0.0f);
                 if (v >= 1 && v < BR_MAX_RACERS && cul < 0 && reason == BR_WRECK_TRAFFIC) ring_dump(v);
                 if (v >= 1 && v < BR_MAX_RACERS) {
-                    if (cul == BR_PLAYER) td++;
+                    if (cul == BR_PLAYER) {
+                        td++;
+                        if (reason == BR_WRECK_WALL) tdw++; else if (reason == BR_WRECK_TRAFFIC) tdt++; else tdo++;
+                        for (int k = 0; k < br_event_count(); k++) { const BR_Event *e2 = &br_events()[k]; if (e2->kind == EV_WRECK && e2->a == BR_PLAYER && e2->b == v) { tdm++; break; } }
+                    }
                     else if (cul >= 1 && cul < BR_MAX_RACERS) rr++;
                     else if (reason == BR_WRECK_TRAFFIC) rv_traf++;
                     else if (reason == BR_WRECK_WALL) rv_wall++;
@@ -158,7 +163,7 @@ static void run_race(int mode, int track, int cls, int skill, int seed, double *
             BR_Car *c = &cs[i];
             if (c->role != BR_ROLE_RIVAL || br_race_eliminated(i)) continue;
             const BR_Handling *hd = c->hd;
-            if (!W.over[i] && fabsf(c->speed) > hd->top_speed * hd->boost_speed * 1.012f) { W.over[i] = 1; F[F_OVERCAP]++; if (getenv("BR_AIS_ROWS")) pg_log("AISFAULT overcap car %d %.1f > %.1f", i, c->speed, hd->top_speed * hd->boost_speed); }
+            if (!W.over[i] && fabsf(c->speed) > hd->top_speed * hd->boost_speed * 1.012f && !(c->flags & BR_CF_WRECKED)) { W.over[i] = 1; F[F_OVERCAP]++; if (getenv("BR_AIS_ROWS")) pg_log("AISFAULT overcap car %d %.1f > %.1f flags=%x s=%.0f vy=%.1f air=%d boosting=%d t=%.0f", i, c->speed, hd->top_speed * hd->boost_speed, (unsigned)c->flags, c->s, c->vy, (c->flags & BR_CF_AIRBORNE) != 0, (c->flags & BR_CF_BOOSTING) != 0, br_race_clock()); }
             int quiet = (c->flags & (BR_CF_WRECKED | BR_CF_GHOST)) || br_drive_standin(i) || br_race_finished(i) || clock < 6.0f;
             if (quiet) { W.prog_ref[i] = c->s_total; W.prog_t[i] = clock; }
             else if (c->s_total - W.prog_ref[i] > 8.0f) { W.prog_ref[i] = c->s_total; W.prog_t[i] = clock; }
@@ -204,7 +209,7 @@ static void run_race(int mode, int track, int cls, int skill, int seed, double *
     F[F_RV_TRAF] = rv_traf / (double)(rivals > 0 ? rivals : 1);
     F[F_RV_WALL] = rv_wall / (double)(rivals > 0 ? rivals : 1);
     F[F_RV_OTH] = rv_oth / (double)(rivals > 0 ? rivals : 1);
-    F[F_RR] = rr; F[F_TD] = td; F[F_RTP] = rtp; F[F_PCR] = pcr; F[F_PCR_TRAF] = pcr_traf; F[F_PCR_WALL] = pcr_wall; F[F_HITS_PR] = hits_pr; F[F_HITS_RR] = hits_rr;
+    F[F_RR] = rr; F[F_TD] = td; F[F_TDW] = tdw; F[F_TDT] = tdt; F[F_TDO] = tdo; F[F_TDM] = tdm; F[F_TDW] = tdw; F[F_TDT] = tdt; F[F_TDO] = tdo; F[F_TDM] = tdm; F[F_RTP] = rtp; F[F_PCR] = pcr; F[F_PCR_TRAF] = pcr_traf; F[F_PCR_WALL] = pcr_wall; F[F_HITS_PR] = hits_pr; F[F_HITS_RR] = hits_rr;
     F[F_WRECKS] = br_race_wrecks(BR_PLAYER);
     F[F_NEAR] = br_stats(BR_PLAYER)->near_misses;
     F[F_PILEUP] = br_traffic_pileups() - ev_before_pile;
@@ -295,6 +300,8 @@ void br_ai_stats_run(void)
     static const int C2[] = { F_PCR_TRAF, F_PCR_WALL, F_STUCK, F_WRONG, F_OVERCAP, F_UNFAIR, F_VIS, F_DUELGAP, F_WRECKS, F_ELIMLAP, F_TIME, F_NEAR, F_PILEUP, F_HITS_PR, F_HITS_RR, F_TRAF_PASSED };
     print_table(C1, (int)(sizeof C1 / sizeof C1[0]));
     print_table(C2, (int)(sizeof C2 / sizeof C2[0]));
+    static const int C3[] = { F_TD, F_TDW, F_TDT, F_TDO, F_TDM, F_RTP, F_PCR, F_RV_TRAF, F_RR, F_WRECKS };
+    print_table(C3, (int)(sizeof C3 / sizeof C3[0]));
     pg_log("AIS cost: rivals think %.1f us/tick, traffic %.1f us/tick (dev machine, whole batch mean)", ai_prof_us(), traffic_prof_us());
     pg_log("AIS batch done");
 }

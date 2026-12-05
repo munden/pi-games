@@ -165,9 +165,13 @@ void ai_drive(BR_Car *c, AiDriver *d, BR_Controls *o, float dt)
         d->d_cmd = ai_clampf(d->d_cmd, c->d - 3.0f, c->d + 3.0f);
     }
     o->steer = br_line_steer(c, d->d_cmd, NULL);
+    {   /* shoved sideways: the car slides on, the driver has lost the steering for a moment */
+        float st = br_contact_side_push_t(c->index);
+        if (st < 1.0f && fabsf(c->speed) > 15.0f) o->steer *= st * st;
+    }
 
     /* ---- speed */
-    if (d->v_want > 0 && vt < d->v_want) vt = fminf(d->v_want, vprof * 1.05f);
+    if (d->v_want > 0 && vt < d->v_want) vt = fminf(fminf(d->v_want, vprof * 1.25f), vcap);
     int limited = 0;
     if (d->v_allow < vt) { vt = d->v_allow < 3.0f ? 3.0f : d->v_allow; limited = 1; }
     if (c->flags & (BR_CF_SCRAPING | BR_CF_ON_VERGE)) vt *= 0.85f;

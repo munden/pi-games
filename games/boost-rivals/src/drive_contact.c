@@ -19,20 +19,34 @@
 #define SPIN_GAIN          0.045f    /* rad of body yaw per m/s of lateral velocity change at the full lever arm */
 #define TRAFFIC_WRECK_V    9.0f      /* m/s relative speed (32 km/h): any traffic hit above this wrecks the car */
 #define RACER_WRECK_V      16.0f     /* m/s closing speed along the contact normal for car-against-car to wreck both (head-on only) */
+#define SHOVED_TRAFFIC_V   4.5f      /* a car that was shoved within the credit window wrecks on traffic at this relative speed */
+#define STOPPED_V          5.0f      /* a car slower than this counts as (nearly) stopped for the rear-end rule */
+#define STOPPED_HIT_V      14.0f     /* closing speed into a nearly stopped car that wrecks the car that hits it */
+#define AGG_SHARE          0.30f     /* the aggressor takes this share of the impulse a symmetric contact would give it; the victim takes (2 - this) */
+#define PUSH_ACC           16.0f      /* m/s^2: a car that keeps steering into another one keeps pushing it along the contact normal */
+#define PUSH_CAP           9.0f      /* m/s: the most the push adds to the victim's speed along the normal */
+#define VICTIM_SPIN        2.2f      /* the victim's yaw kick relative to the plain contact spin */
+#define PIN_TIME           0.45f     /* s a shoved car is pinned to a wall while the push continues before it wrecks */
+#define VERGE_SHOVED_V     14.0f     /* a shoved car that is pushed onto the verge above this speed wrecks (off the road) */
 #define WRECK_OBSTACLE_V   8.0f      /* m/s into a wrecked car */
 #define CREDIT_WINDOW      2.5f      /* s: a car shoved this recently is wrecked "by" the shover */
-#define SHOVE_WALL_WINDOW  1.5f      /* s: a shoved car touching a wall at speed wrecks with small thresholds ... */
-#define SHOVE_WALL_V       3.0f      /* ... into-wall speed (m/s) */
-#define SHOVE_WALL_ANG     0.06f     /* ... and angle (rad) */
+#define SHOVE_WALL_WINDOW  2.5f      /* s: a shoved car touching a wall at speed wrecks with small thresholds ... */
+#define SIDE_KICK 3.5f             /* m/s: the lateral throw of a fresh sideways shove */
+#define SHOVE_WALL_V 1.0f      /* ... into-wall speed (m/s) */
+#define SHOVE_WALL_ANG 0.02f     /* ... and angle (rad) */
 #define WALL_WRECK_ANGLE   0.50f     /* blunt wall hit: rad between travel and the wall (29 degrees) */
 #define WALL_WRECK_SPEED   10.0f     /* ... and m/s into the wall (36 km/h) */
 
 static BR_Contact last_c[BR_MAX_CARS];
-static uint8_t    pair_n[BR_MAX_CARS][BR_MAX_CARS];       /* consecutive ticks in contact (saturating) */
+static uint8_t    pair_n[BR_MAX_CARS][BR_MAX_CARS];
+static float      pin_t[BR_MAX_CARS];                      /* seconds pinned to a wall while being pushed */
+static float      side_t[BR_MAX_CARS];                      /* seconds since the car was shoved sideways by a racer */
+static float      pushed_t[BR_MAX_CARS];                    /* seconds since the last push by a racer (the push contact itself) */       /* consecutive ticks in contact (saturating) */
 
 typedef struct { float x, z, fx, fz, rx, rz, hl, hw, hx, hz; } Box;
 
-void br_contact_reset(void) { memset(last_c, 0, sizeof last_c); memset(pair_n, 0, sizeof pair_n); }
+void br_contact_reset(void) { memset(last_c, 0, sizeof last_c); memset(pair_n, 0, sizeof pair_n); memset(pin_t, 0, sizeof pin_t); for (int i = 0; i < BR_MAX_CARS; i++) { pushed_t[i] = 9.0f; side_t[i] = 9.0f; } }
+float br_contact_side_push_t(int i) { return i >= 0 && i < BR_MAX_CARS ? side_t[i] : 9.0f; }
 BR_Contact *br_contact_rw(int car) { return &last_c[car]; }
 int br_contact_last(int car, BR_Contact *out)
 {
@@ -95,6 +109,14 @@ static void note(int car, int other, int against, float nx, float nz, const BR_C
 
 static int is_racer(const BR_Car *c) { return c->role == BR_ROLE_PLAYER || c->role == BR_ROLE_RIVAL; }
 
+/* no racer may leave a contact (or a push from behind) faster than its class can go boosted */
+static void clamp_cap(BR_Car *c)
+{
+    if (!c->hd || !is_racer(c)) return;
+    float cap = c->hd->top_speed * c->hd->boost_speed * 0.998f;
+    if (c->speed > cap) c->speed = cap; else if (c->speed < -cap) c->speed = -cap;
+}
+
 /* velocity <-> (heading, speed, slip) */
 static void set_velocity(BR_Car *c, float vx, float vz, float spin)
 {
@@ -110,6 +132,7 @@ static void set_velocity(BR_Car *c, float vx, float vz, float spin)
         c->yaw = c->heading + c->slip;
     }
     c->speed = sp * sign;
+    clamp_cap(c);
 }
 
 static void move_car(BR_Car *c, float dx, float dz)
@@ -123,7 +146,7 @@ static void move_car(BR_Car *c, float dx, float dz)
 void br_drive_wall_hit(BR_Car *c, float v_into, float ang, PG_V3 at)
 {
     if (!is_racer(c)) return;
-    int shoved = c->last_hit_by >= 0 && c->last_hit_t < SHOVE_WALL_WINDOW && fabsf(c->speed) > 20.0f;
+    int shoved = c->last_hit_by >= 0 && c->last_hit_t < SHOVE_WALL_WINDOW && fabsf(c->speed) > 12.0f;
     int blunt = v_into >= WALL_WRECK_SPEED && ang >= WALL_WRECK_ANGLE;
     int pushed = shoved && v_into >= SHOVE_WALL_V && ang >= SHOVE_WALL_ANG;
     int wreck = (blunt || pushed) && !(c->flags & BR_CF_GHOST) && !br_drive_ghost(c->index);
@@ -184,12 +207,19 @@ void br_contact_update(float dt)
                 if (b_shover || even) { A->last_hit_by = j; A->last_hit_t = 0; }
                 if (a_shover || even) { B->last_hit_by = i; B->last_hit_t = 0; }
             }
+            /* the aggressor: the car pushing harder toward the other (a boosting car counts for more); it keeps its line, the other is displaced */
+            int agg = 0;                                                /* 0 none, 1 = A, 2 = B */
+            if (is_racer(A) && is_racer(B)) {
+                float sa = pa + ((A->flags & BR_CF_BOOSTING) ? 3.0f : 0.0f), sb = pb + ((B->flags & BR_CF_BOOSTING) ? 3.0f : 0.0f);
+                if (sa > sb + 0.8f) agg = 1; else if (sb > sa + 0.8f) agg = 2;
+            }
 
             /* ---- wreck judgement */
             int wreck_a = 0, wreck_b = 0, reason = BR_WRECK_SHUNT, culprit_a = -1, culprit_b = -1, against_a = BR_AGAINST_RIVAL, against_b = BR_AGAINST_RIVAL;
             if (ta || tb) {
                 BR_Car *R = ta ? B : A; int ri = ta ? j : i;
-                if (is_racer(R) && !(R->flags & BR_CF_WRECKED) && rel_total >= TRAFFIC_WRECK_V) {
+                int was_shoved = R->last_hit_by >= 0 && R->last_hit_t < CREDIT_WINDOW;
+                if (is_racer(R) && !(R->flags & BR_CF_WRECKED) && rel_total >= (was_shoved ? SHOVED_TRAFFIC_V : TRAFFIC_WRECK_V)) {
                     int cul = R->last_hit_by >= 0 && R->last_hit_t < CREDIT_WINDOW ? R->last_hit_by : (R->role == BR_ROLE_RIVAL ? br_drive_pressure_by(ri) : -1);
                     if (ta) { wreck_b = 1; culprit_b = cul; } else { wreck_a = 1; culprit_a = cul; }
                     reason = BR_WRECK_TRAFFIC;
@@ -205,38 +235,63 @@ void br_contact_update(float dt)
                     reason = BR_WRECK_SHUNT;
                 }
                 if (wa) { against_b = BR_AGAINST_WRECK; } else { against_a = BR_AGAINST_WRECK; }
-            } else if (closing >= RACER_WRECK_V) {
-                wreck_a = wreck_b = 1; culprit_a = j; culprit_b = i; reason = BR_WRECK_SHUNT;
+            } else if (is_racer(A) && is_racer(B)) {
+                /* mutual wrecks are rare: only head-on, or the car that hits a nearly stopped one at speed */
+                float hh = box[i].hx * box[j].hx + box[i].hz * box[j].hz;
+                if (hh < -0.3f && fabsf(A->speed) > 3.0f && fabsf(B->speed) > 3.0f && closing >= RACER_WRECK_V) {
+                    wreck_a = wreck_b = 1; culprit_a = j; culprit_b = i; reason = BR_WRECK_SHUNT;
+                } else if (closing >= STOPPED_HIT_V) {
+                    if (fabsf(B->speed) < STOPPED_V && fabsf(A->speed) >= STOPPED_V) { wreck_a = 1; culprit_a = -1; reason = BR_WRECK_SHUNT; }
+                    else if (fabsf(A->speed) < STOPPED_V && fabsf(B->speed) >= STOPPED_V) { wreck_b = 1; culprit_b = -1; reason = BR_WRECK_SHUNT; }
+                }
             }
 
             /* ---- response: impulse along the normal, sliding scrub, spin */
             if (isum > 0) {
                 float jn = vn < 0 ? -(1.0f + RESTITUTION) * vn / isum : 0.0f;
                 float wA = ima / isum, wB = imb / isum;
+                float fa = agg == 1 ? AGG_SHARE : agg == 2 ? 2.0f - AGG_SHARE : 1.0f, fb = agg == 2 ? AGG_SHARE : agg == 1 ? 2.0f - AGG_SHARE : 1.0f;
                 float tx = -nz, tz = nx;
                 float vt = rvx * tx + rvz * tz;
                 float dvt = clampf(vt, -SCRUB_REL * dt, SCRUB_REL * dt);
-                float ax_ = -jn * ima * nx + tx * wA * dvt, az_ = -jn * ima * nz + tz * wA * dvt;
-                float bx_ = jn * imb * nx - tx * wB * dvt, bz_ = jn * imb * nz - tz * wB * dvt;
+                float ax_ = (-jn * ima * nx + tx * wA * dvt) * fa, az_ = (-jn * ima * nz + tz * wA * dvt) * fa;
+                float bx_ = (jn * imb * nx - tx * wB * dvt) * fb, bz_ = (jn * imb * nz - tz * wB * dvt) * fb;
+                if (agg) {                                                /* the aggressor keeps pushing: the victim is driven along the normal */
+                    float push = PUSH_ACC * dt;
+                    if (agg == 1) { if (vbx * nx + vbz * nz < PUSH_CAP) { bx_ += nx * push; bz_ += nz * push; } }
+                    else if (-(vax * nx + vaz * nz) < PUSH_CAP) { ax_ -= nx * push; az_ -= nz * push; }
+                    /* a fresh sideways shove throws the victim: a one-off lateral kick, so a shove is felt and a wall is a few tenths away */
+                    int vi = agg == 1 ? j : i;
+                    float vf = fabsf(nx * box[vi].fx + nz * box[vi].fz);
+                    if (vf < 0.8f && side_t[vi] > 0.6f && closing > 0.3f) {
+                        if (agg == 1) { bx_ += nx * SIDE_KICK; bz_ += nz * SIDE_KICK; } else { ax_ -= nx * SIDE_KICK; az_ -= nz * SIDE_KICK; }
+                    }
+                }
                 if (ima > 0 && !wreck_a) {                                  /* a car that wrecks now keeps its speed: the tumble starts from it */
                     float ux = vax + ax_, uz = vaz + az_;
                     float spd = sqrtf(ux * ux + uz * uz);
-                    float k = spd > 1.0f ? clampf(1.0f - SCRUB_BOTH * dt / spd, 0.0f, 1.0f) : 1.0f;
-                    /* spin: a lateral push at the front or the rear swings the nose */
+                    float k = spd > 1.0f ? clampf(1.0f - SCRUB_BOTH * (agg == 1 ? 0.3f : 1.0f) * dt / spd, 0.0f, 1.0f) : 1.0f;
+                    /* spin: a lateral push at the front or the rear swings the nose; the victim gets a bigger kick */
                     float lat = ax_ * box[i].rx + az_ * box[i].rz, lever = (px - A->pos.x) * box[i].fx + (pz - A->pos.z) * box[i].fz;
-                    set_velocity(A, ux * k, uz * k, SPIN_GAIN * lat * clampf(lever / A->half_len, -1, 1));
-                    move_car(A, -nx * pen * (imb > 0 ? wA : 1.0f), -nz * pen * (imb > 0 ? wA : 1.0f));
+                    set_velocity(A, ux * k, uz * k, SPIN_GAIN * lat * clampf(lever / A->half_len, -1, 1) * (agg == 2 ? VICTIM_SPIN : 1.0f));
+                    move_car(A, -nx * pen * (imb > 0 ? wA : 1.0f) * fa, -nz * pen * (imb > 0 ? wA : 1.0f) * fa);
                 }
                 if (imb > 0 && !wreck_b) {
                     float ux = vbx + bx_, uz = vbz + bz_;
                     float spd = sqrtf(ux * ux + uz * uz);
-                    float k = spd > 1.0f ? clampf(1.0f - SCRUB_BOTH * dt / spd, 0.0f, 1.0f) : 1.0f;
+                    float k = spd > 1.0f ? clampf(1.0f - SCRUB_BOTH * (agg == 2 ? 0.3f : 1.0f) * dt / spd, 0.0f, 1.0f) : 1.0f;
                     float lat = bx_ * box[j].rx + bz_ * box[j].rz, lever = (px - B->pos.x) * box[j].fx + (pz - B->pos.z) * box[j].fz;
-                    set_velocity(B, ux * k, uz * k, SPIN_GAIN * lat * clampf(lever / B->half_len, -1, 1));
-                    move_car(B, nx * pen * (ima > 0 ? wB : 1.0f), nz * pen * (ima > 0 ? wB : 1.0f));
+                    set_velocity(B, ux * k, uz * k, SPIN_GAIN * lat * clampf(lever / B->half_len, -1, 1) * (agg == 1 ? VICTIM_SPIN : 1.0f));
+                    move_car(B, nx * pen * (ima > 0 ? wB : 1.0f) * fb, nz * pen * (ima > 0 ? wB : 1.0f) * fb);
                 }
             }
 
+            if (agg == 1) pushed_t[j] = 0; else if (agg == 2) pushed_t[i] = 0;
+            if (agg) {                                                    /* a sideways shove: the victim loses its steering for a moment */
+                int vi = agg == 1 ? j : i;
+                float vf = fabsf(nx * box[vi].fx + nz * box[vi].fz);
+                if (vf < 0.8f && closing > 0.3f) side_t[vi] = 0;
+            }
             /* ---- records, events, risk, grudges */
             note(i, j, against_a, nx, nz, A, closing, rel_total, at, wreck_a, culprit_a, reason);
             note(j, i, against_b, -nx, -nz, B, closing, rel_total, at, wreck_b, culprit_b, reason);
@@ -259,5 +314,19 @@ void br_contact_update(float dt)
             if (wreck_a) br_drive_wreck(i, culprit_a, reason, closing > 0 ? closing : rel_total);
             if (wreck_b) br_drive_wreck(j, culprit_b, reason, closing > 0 ? closing : rel_total);
         }
+    }
+
+    for (int i = 0; i < BR_MAX_CARS; i++) if (!(cs[i].flags & BR_CF_AIRBORNE)) clamp_cap(&cs[i]);
+
+    /* a shoved car that stays pinned to a wall while the push continues, or is pushed onto the verge, wrecks: credited to the pusher */
+    for (int i = 0; i < BR_MAX_CARS; i++) {
+        BR_Car *c = &cs[i];
+        if (pushed_t[i] < 9.0f) pushed_t[i] += dt;
+        if (side_t[i] < 9.0f) side_t[i] += dt;
+        if (!is_racer(c) || (c->flags & (BR_CF_WRECKED | BR_CF_GHOST)) || br_drive_ghost(i)) { pin_t[i] = 0; continue; }
+        int shoved = c->last_hit_by >= 0 && c->last_hit_t < SHOVE_WALL_WINDOW && is_racer(&cs[c->last_hit_by]);
+        if (shoved && (c->flags & BR_CF_SCRAPING) && pushed_t[i] < 0.5f) pin_t[i] += dt; else pin_t[i] = fmaxf(0.0f, pin_t[i] - dt);
+        if (shoved && pin_t[i] > PIN_TIME) { pin_t[i] = 0; br_drive_wreck(i, c->last_hit_by, BR_WRECK_WALL, 8.0f); continue; }
+        if (shoved && (c->flags & BR_CF_ON_VERGE) && fabsf(c->speed) > VERGE_SHOVED_V) br_drive_wreck(i, c->last_hit_by, BR_WRECK_OFFROAD, fabsf(c->speed));
     }
 }

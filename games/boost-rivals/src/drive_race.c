@@ -82,6 +82,7 @@ void br_drive_wreck(int v, int culprit, int reason, float rel_speed)
     if (!is_racer_idx(v) || R.reg[v] || R.ghost_t[v] > 0 || (cs[v].flags & BR_CF_GHOST)) return;
     if (culprit == v || (culprit >= 0 && !is_racer_idx(culprit))) culprit = -1;
     BR_Car *V = &cs[v];
+    if (getenv("BR_WRECKLOG")) pg_log("WRECKLOG tick=%llu victim=%d culprit=%d reason=%d", (unsigned long long)pg_ticks(), v, culprit, reason);
     R.reg[v] = 1; R.reg_t[v] = 0; R.standin[v] = 0;
     BR_Stats *vs = br_stats_rw(v);
     vs->crashes++;
@@ -136,7 +137,7 @@ static int spot_free(const BR_Car *self, float s, float d)
     const BR_Car *cs = br_cars();
     for (int j = 0; j < BR_MAX_CARS; j++) {
         const BR_Car *o = &cs[j];
-        if (o == self || o->role == BR_ROLE_NONE || (o->flags & BR_CF_GHOST)) continue;
+        if (o == self || o->role == BR_ROLE_NONE) continue;      /* ghosts count: cars respawned in the same tick must not stack */
         if (fabsf(br_track_delta(s, o->s)) < o->half_len + self->half_len + 6.0f && fabsf(o->d - d) < o->half_wid + self->half_wid + 0.8f) return 0;
     }
     return 1;

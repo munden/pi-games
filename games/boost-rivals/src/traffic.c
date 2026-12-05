@@ -34,6 +34,8 @@
 #define LC_SIGNAL      1.0f
 #define LC_MOVE        2.2f
 #define LC_COOL        10.0f
+#define PARK_JAM_T     30.0f      /* s a parked wreck may block a standing player before it is cleared (deadlock breaker) */
+#define PARK_MAX       6          /* parked wrecks kept: beyond this the oldest one far ahead goes first */
 #define WRECK_HOLD     40.0f      /* a wreck nobody retired */
 
 /* ai[] slots of a traffic car */
@@ -49,6 +51,7 @@ static float pass_t[64]; static int pass_head;
 static float tclock;
 static int unfair_n, inview_n, prepop_active, pileups;
 static void (*retire_orig)(int);
+static uint8_t parked[BR_MAX_CARS];                    /* a wrecked car crash.c has finished with but the player can still see: it stays as an obstacle */
 static int   hook_set;
 
 static inline float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -124,6 +127,7 @@ void br_traffic_clear(void)
 {
     BR_Car *cs = br_cars();
     for (int i = 8; i < BR_MAX_CARS; i++) if (cs[i].role == BR_ROLE_TRAFFIC) br_car_free(i);
+    memset(parked, 0, sizeof parked);
     live_n = 0; spawn_acc = 0; prepop_done = 0; passed_n = 0; memset(pass_t, 0, sizeof pass_t); pass_head = 0; tclock = 0;
 }
 
@@ -148,7 +152,22 @@ static int in_view(const BR_Car *c)
 }
 static void retire_hook(int car)
 {
-    if (car >= 0 && car < BR_MAX_CARS && in_view(&br_cars()[car])) inview_n++;
+    if (car >= 0 && car < BR_MAX_CARS) {
+        BR_Car *c = &br_cars()[car];
+        if (c->role == BR_ROLE_TRAFFIC && in_view(c)) {            /* never vanish in front of the player: park the wreck until it is out of view */
+            c->flags |= BR_CF_WRECKED; c->speed = 0.0f; parked[car] = 1;
+            int n = 0, old = -1; float oldest = -1.0f;
+            for (int i = 8; i < BR_MAX_CARS; i++) if (parked[i]) {
+                n++;
+                BR_Car *o = &br_cars()[i];
+                float rel = br_track_delta(br_player()->s, o->s);
+                if (i != car && rel > 120.0f && o->wreck_t > oldest) { oldest = o->wreck_t; old = i; }   /* the oldest, and a long way off */
+            }
+            if (n > PARK_MAX && old >= 0) { parked[old] = 0; br_cars()[old].flags &= ~(uint32_t)BR_CF_WRECKED; br_car_free(old); }
+            return;
+        }
+        parked[car] = 0;
+    }
     if (retire_orig) retire_orig(car); else br_car_free(car);
 }
 
@@ -240,6 +259,7 @@ static int spawn_one(float s_ref, float s_ahead)
         }
     }
     int idx = br_car_alloc(BR_ROLE_TRAFFIC);
+    if (idx >= 0 && idx < BR_MAX_CARS) parked[idx] = 0;
     if (idx < 0) return -1;
     BR_Car *c = &br_cars()[idx];
     c->half_len = vi->half_len; c->half_wid = vi->half_wid; c->mass = vi->mass;
@@ -382,7 +402,14 @@ void br_traffic_update(void)
             live_n++;
             c->wreck_t += dt;
             if (c->ai_i[7] == BR_DEV_DUMMY) continue;
-            if (c->wreck_t > WRECK_HOLD) { if (in_view(c)) inview_n++; br_car_free(i); }
+            if (parked[i]) {
+                c->speed = 0.0f;
+                /* leaves when out of view; a dead-end breaker: a jam the player has been stuck in front of for a long time is cleared */
+                int stuck_jam = c->wreck_t > PARK_JAM_T && fabsf(P->speed) < 5.0f;
+                if (!in_view(c) || stuck_jam) { parked[i] = 0; br_car_free(i); }
+                continue;
+            }
+            if (c->wreck_t > WRECK_HOLD && !in_view(c)) br_car_free(i);
             continue;
         }
         if (rel < rb - RETIRE_BEHIND && rel < -RETIRE_BEHIND) { br_car_free(i); continue; }
