@@ -406,6 +406,17 @@ void lf_paint_rainforest(WLTex *lt, const WPal *p)
 void lf_paint_cinder(WLTex *lt, const WPal *p)
 {
     (void)p;
+    static const LFGround gd = {
+        .grass = { 0x2A2624, 0x4A4440 }, .forest = { 0x1C1A1C, 0x383236 }, .hill = { 0x34302E, 0x5A4C46 }, .sand = { 0x5A5652, 0x8A847E },
+        .pave = { 0x2C2C32, 0x4A4A52 }, .valley = { 0x241E20, 0x4A3430 }, .water = { 0x182A44, 0x3C5C80 },
+        .rock = { 0x24242C, 0x383840, 0x181820, 0x4A4A54 }, .cut = { 0x2A2830, 0x3C3A44, 0x1C1A22, 0x504C58 },
+        .cliff = { 0x1E1C24, 0x34323C, 0x14121A, 0x44404C }, .speck = 0.08f,
+    };
+    LFGround g = gd;
+    for (int i = 0; i < 2; i++) { g.grass[i] = C(gd.grass[i]); g.forest[i] = C(gd.forest[i]); g.hill[i] = C(gd.hill[i]); g.sand[i] = C(gd.sand[i]);
+        g.pave[i] = C(gd.pave[i]); g.valley[i] = C(gd.valley[i]); g.water[i] = C(gd.water[i]); }
+    for (int i = 0; i < 4; i++) { g.rock[i] = C(gd.rock[i]); g.cut[i] = C(gd.cut[i]); g.cliff[i] = C(gd.cliff[i]); }
+    lf_ground(8001u, &g);
     to_role(lt, KRF_NEEDLE, t_needle(901u, C(0x14100E), C(0x26201C), C(0x3C3228), C(0x585058), 0.0f));
     uint32_t bs[4] = { C(0x24242C), C(0x383840), C(0x181820), C(0x4A4A54) };
     to_role(lt, KRF_STRATA, t_strata(64, 32, 911u, bs, 4, 6, 0.30f, 1.0f, C(0xFF6A20), 0.07f));

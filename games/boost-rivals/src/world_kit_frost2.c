@@ -187,10 +187,10 @@ static void kf_jtree(KCtx *c)              /* buttress trunk, three crown lobes,
         rod(c, KR_BARK, kp(c, cosf(a) * r * 2.4f, -0.4f, sinf(a) * r * 2.4f), kp(c, cosf(a) * r * 0.7f, h * 0.25f, sinf(a) * r * 0.7f), r * 0.55f, 3);
     }
     float cr = h * 0.34f;
-    kprism_a(c, KRF_LEAF, kp(c, 0, h * 0.5f, 0), kp(c, 0, h * 0.82f, 0), cr, cr * 0.7f, 7, 0.95f, 1);
+    kprism_a(c, KRF_LEAF, kp(c, 0, h * 0.5f, 0), kp(c, 0, h * 0.82f, 0), cr, cr * 0.7f, c->lod == 0 ? 7 : c->lod == 1 ? 6 : 5, 0.95f, 1);
     if (c->lod == 2) return;
     kprism_a(c, KRF_LEAF, kp(c, cr * 0.6f, h * 0.62f, cr * 0.3f), kp(c, cr * 0.6f, h * 0.95f, cr * 0.3f), cr * 0.7f, cr * 0.4f, 6, 1.0f, 1);
-    kprism_a(c, KRF_LEAF, kp(c, -cr * 0.5f, h * 0.55f, -cr * 0.4f), kp(c, -cr * 0.5f, h * 0.86f, -cr * 0.4f), cr * 0.65f, cr * 0.4f, 6, 0.9f, 1);
+    if (c->lod == 0) kprism_a(c, KRF_LEAF, kp(c, -cr * 0.5f, h * 0.55f, -cr * 0.4f), kp(c, -cr * 0.5f, h * 0.86f, -cr * 0.4f), cr * 0.65f, cr * 0.4f, 6, 0.9f, 1);
     if (c->lod == 0) for (int i = 0; i < 3; i++) {
         float a = 2.0f * (float)i + 1.0f;
         rod(c, KRF_LEAF, kp(c, cosf(a) * cr * 0.8f, h * 0.55f, sinf(a) * cr * 0.8f), kp(c, cosf(a) * cr * 0.8f, h * 0.2f, sinf(a) * cr * 0.8f), 0.07f, 3);
@@ -199,8 +199,8 @@ static void kf_jtree(KCtx *c)              /* buttress trunk, three crown lobes,
 static void kf_fern(KCtx *c)               /* a tree fern: a scaly trunk and a ring of drooping leaf cones */
 {
     float h = SZ(c, 1.0f) * (3.0f + 2.0f * kr(c, 1));
-    kprismv(c, KR_BARK, 0, 0, -0.3f, h, 0.28f, 0.2f, 5, 0.8f, 0);
-    int n = c->lod == 0 ? 7 : 4;
+    if (c->lod == 0) kprismv(c, KR_BARK, 0, 0, -0.3f, h, 0.28f, 0.2f, 5, 0.8f, 0);
+    int n = c->lod == 0 ? 7 : c->lod == 1 ? 3 : 2;
     for (int i = 0; i < n; i++) {
         float a = PG_TAU * (float)i / (float)n;
         kprism_a(c, KRF_LEAF, kp(c, 0, h, 0), kp(c, cosf(a) * h * 0.9f, h * 0.55f, sinf(a) * h * 0.9f), 0.4f, 0.04f, 3, 1.0f, 0);
@@ -221,11 +221,11 @@ static void kf_cabin(KCtx *c)              /* log cabin with a porch and a stone
 }
 static void kf_logs(KCtx *c)               /* a stacked log pile: three rows of cylinders and the cut ends facing the road */
 {
-    int rows = c->lod == 0 ? 3 : 2;
+    int rows = c->lod == 0 ? 3 : c->lod == 1 ? 2 : 1, ns = c->lod == 0 ? 6 : 5;
     for (int r = 0; r < rows; r++)
         for (int i = 0; i < 4 - r; i++) {
             float x = 3.0f + (float)i * 1.15f + (float)r * 0.57f, y = 0.55f + (float)r * 1.0f;
-            kprism_a(c, KR_BARK, kp(c, x, y, -3.4f), kp(c, x, y, 3.4f), 0.56f, 0.52f, 6, 0.9f, 1);
+            kprism_a(c, KR_BARK, kp(c, x, y, -3.4f), kp(c, x, y, 3.4f), 0.56f, 0.52f, ns, 0.9f, 1);
         }
 }
 static void kf_station(KCtx *c)            /* research station: a long two-storey block with lit windows, a lean-to and a radio mast */

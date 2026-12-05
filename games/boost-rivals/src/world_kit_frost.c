@@ -5,10 +5,6 @@
 
 static float SZ(const KCtx *c, float def) { return (c->p0 > 0.05f ? c->p0 : def) * (c->scale > 0.01f ? c->scale : 1.0f); }
 static void rod(KCtx *c, int role, PG_V3 a, PG_V3 b, float r, int n) { kprism_a(c, role, a, b, r, r, n, 1.0f, 0); }
-static void box(KCtx *c, int role, float cx, float cz, float hx, float hz, float y0, float y1, float mul)
-{
-    kbox(c, role, role, cx, cz, hx, hz, y0, y1, 0, 0, mul, 1 | 2 | 4 | 8 | 16);
-}
 /* bright prism (does not take the baked light): glowing things */
 static void glow_prism(KCtx *c, int role, PG_V3 a, PG_V3 b, float ra, float rb, int n, int cap)
 {
