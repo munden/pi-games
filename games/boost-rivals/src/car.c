@@ -77,7 +77,7 @@ static const BR_VehicleInfo VEHICLES[BR_VEH_COUNT] = {
 #define ONCOMING_MIN      27.8f       /* m/s (100 km/h) */
 
 /* sim[] slots (private to this file) */
-enum { SM_STEER, SM_BRAKE_PREV, SM_TAP_T, SM_EXIT_T, SM_WALL_PREV, SM_ONC_T, SM_PRIME, SM_HB_PREV, SM_DCOOL, SM_ONC_TOT, SM_LOW_THR_T, SM_N };
+enum { SM_STEER, SM_BRAKE_PREV, SM_TAP_T, SM_EXIT_T, SM_WALL_PREV, SM_ONC_T, SM_PRIME, SM_HB_PREV, SM_DCOOL, SM_ONC_TOT, SM_LOW_THR_T, SM_KERB_T, SM_N };
 
 const BR_Handling *br_handling(int car_class)
 {
@@ -246,7 +246,7 @@ void br_car_place(BR_Car *c, float s, float d, float speed, int dir)
 {
     BR_TrackPoint tp;
     br_track_at(s, &tp);
-    c->s = br_track_wrap(s); c->d = d; c->dir = dir;
+    c->s = br_track_norm(s); c->d = d; c->dir = dir;
     c->pos = br_track_world(s, d);
     c->heading = tp.yaw + (dir < 0 ? PG_PI : 0.0f);
     c->yaw = c->heading; c->slip = 0; c->yaw_rate = 0;
@@ -269,15 +269,14 @@ void br_car_matrix(const BR_Car *c, PG_M4 *out)
 }
 
 /* ---------------------------------------------------------------- the model */
-static void wall_collide(BR_Car *c, const BR_TrackPoint *tp, float dt, float *u, float *heading_io)
+static inline int air_flag(const BR_Car *c) { return (c->flags & BR_CF_AIRBORNE) != 0; }
+
+/* One wall response.  `wside` = +1 when the wall is to the right of the car's centre, -1 to the left (the outer wall on the car's side, or the
+ * median barrier toward the centre of the road); `pen` = metres of the body inside it, `e` = the body's lateral half extent. */
+static void wall_response(BR_Car *c, const BR_TrackPoint *tp, float dt, float *u, float *heading_io, int wside, float pen, float e)
 {
-    float wall = tp->wall;
-    float rel = wrap_pi(c->yaw - tp->yaw);
-    float e = c->half_wid * fabsf(cosf(rel)) + c->half_len * fabsf(sinf(rel));
-    float side = c->d >= 0 ? 1.0f : -1.0f;
-    float pen = fabsf(c->d) + e - wall;
+    float side = (float)wside;
     int prev = c->sim[SM_WALL_PREV] > 0.5f;
-    if (pen < -0.02f) { c->sim[SM_WALL_PREV] = 0; c->flags &= ~(uint32_t)BR_CF_SCRAPING; return; }
 
     /* geometry */
     PG_V3 hr = pg_v3_norm(pg_v3(tp->right.x, 0, tp->right.z));              /* horizontal right */
@@ -321,6 +320,43 @@ static void wall_collide(BR_Car *c, const BR_TrackPoint *tp, float dt, float *u,
     br_event(EV_SCRAPE, c->index, -1, vt_abs);
 }
 
+/* The walls of the cross-section at the car: the outer barrier on its side (distance per side, absent where the edge is open), the median
+ * barrier between the carriageways (a solid wall: never crossed), a kerb median (a bump), and an open edge over a drop or water (a wreck). */
+static void wall_collide(BR_Car *c, const BR_TrackPoint *tp, float dt, float *u, float *heading_io)
+{
+    BR_RoadXS x; br_track_xs(c->s, &x);
+    float rel = wrap_pi(c->yaw - tp->yaw);
+    float e = c->half_wid * fabsf(cosf(rel)) + c->half_len * fabsf(sinf(rel));
+    int side = c->d >= 0 ? 1 : -1;
+    float wd = side > 0 ? x.wr : x.wl;
+    int open_x = side > 0 ? x.open_r : x.open_l;                             /* a fork / merge / junction opening: no barrier here */
+    int edge = side > 0 ? x.edge_r : x.edge_l;
+    int terr = side > 0 ? tp->side_r : tp->side_l;
+    float ad = fabsf(c->d);
+    float pen_o = open_x ? -9.0f : ad + e - wd;
+    float pen_m = -9.0f;
+    int both = x.lanes_left > 0 && x.lanes_right > 0;
+    int solid_med = (x.med == BR_MED_BARRIER || x.med == BR_MED_TREES) && x.med_half > 0.3f && both;
+    if (solid_med) pen_m = x.med_half - (ad - e);
+    if (x.med == BR_MED_KERB && x.med_half > 0.3f && both) {                  /* a raised kerb strip: crossing it is a bump */
+        int on = ad - e < x.med_half - 0.02f;
+        if (on) {
+            if (c->sim[SM_KERB_T] <= 0.0f && fabsf(*u) > 5.0f) { c->susp = clampf(0.25f + 0.02f * fabsf(*u), 0.3f, 0.8f); br_camera_shake(0.12f + 0.004f * fabsf(*u)); br_event(EV_SCRAPE, c->index, -1, fabsf(*u) * 0.5f); }
+            c->sim[SM_KERB_T] = 0.5f;
+            *u -= sgn(*u) * 4.0f * dt;
+        } else if (c->sim[SM_KERB_T] > 0) c->sim[SM_KERB_T] -= dt;
+    } else c->sim[SM_KERB_T] = 0;
+    /* an open edge over a drop or water: past the edge the car is gone (a wreck, the crash module takes the body over) */
+    if (!open_x && edge == BR_EDGE_OPEN && (terr == BR_SIDE_CLIFF || terr == BR_SIDE_DROP || terr == BR_SIDE_WATER) && pen_o > 0.25f && !air_flag(c)) {
+        if (fabsf(*u) > 4.0f) br_drive_wreck(c->index, -1, BR_WRECK_OFFROAD, fabsf(*u));
+        c->sim[SM_WALL_PREV] = 0; c->flags &= ~(uint32_t)BR_CF_SCRAPING;
+        return;
+    }
+    if (pen_o < -0.02f && pen_m < -0.02f) { c->sim[SM_WALL_PREV] = 0; c->flags &= ~(uint32_t)BR_CF_SCRAPING; return; }
+    if (pen_m > pen_o) wall_response(c, tp, dt, u, heading_io, -side, pen_m, e);
+    else wall_response(c, tp, dt, u, heading_io, side, pen_o, e);
+}
+
 /* ---------------------------------------------------------------- finite-state guard
  * No car may ever carry a NaN or an infinity into the track queries.  The controls are sanitised on the way in, the state is
  * checked before the position is integrated, and a car that is found broken is put back on the road at the last good s with a
@@ -336,7 +372,9 @@ void br_car_recover(BR_Car *c)
 {
     static int logged;
     if (!logged) { logged = 1; pg_log("car %d: non-finite state repaired (flags %x)", c->index, (unsigned)c->flags); }
-    float s = finf(c->s, 0.0f), d = clampf(finf(c->d, 3.6f), -BR_ROAD_HALF, BR_ROAD_HALF);
+    float s = finf(c->s, 0.0f);
+    BR_RoadXS rx; br_track_xs(s, &rx);
+    float d = clampf(finf(c->d, 3.6f), rx.el, rx.er);
     float sp = clampf(finf(c->speed, 20.0f), -14.0f, 90.0f);
     float total = finf(c->s_total, s);
     uint32_t keep = c->flags & (BR_CF_GHOST | BR_CF_WRECKED);
@@ -467,14 +505,14 @@ void br_car_step(BR_Car *c, float dt)
     c->speed = u;
     c->yaw_rate = omega_path + (c->slip - slip_prev) / dt;
     c->lat_g = omega_path * u / BR_G;
-    float ds = br_track_delta(s_prev, c->s);
+    float ds = br_track_pdelta(s_prev, c->s);
     c->s_total += ds * (float)c->dir;
     if (c->role != BR_ROLE_PLAYER || !br_crash_clock_paused()) c->lap_time += dt;
     if (u < -0.5f) c->flags |= BR_CF_REVERSE; else c->flags &= ~(uint32_t)BR_CF_REVERSE;
     if (in.brake > 0.1f || (u < -0.5f)) c->flags |= BR_CF_BRAKING; else c->flags &= ~(uint32_t)BR_CF_BRAKING;
 
     /* ---- oncoming half (the reward itself is measured as distance in drive_risk.c) */
-    if (c->dir > 0 && c->d < -BR_ONCOMING_D && u > ONCOMING_MIN && !air && c->d > -BR_ROAD_HALF - 0.5f) {
+    if (c->dir > 0 && u > ONCOMING_MIN && !air && br_track_oncoming(c->s, c->d)) {   /* none on divided or one-way roads: the engine's lane list decides */
         c->flags |= BR_CF_ONCOMING;
         c->sim[SM_ONC_T] += dt; c->sim[SM_ONC_TOT] += dt;
         if (c->sim[SM_ONC_T] >= 1.0f) { c->sim[SM_ONC_T] -= 1.0f; br_event(EV_ONCOMING, c->index, -1, c->sim[SM_ONC_TOT]); }
@@ -532,9 +570,16 @@ void br_car_step(BR_Car *c, float dt)
 
     /* ---- laps (distance driven in the direction of play); a finished car keeps driving without more events */
     if (c->role == BR_ROLE_PLAYER || c->role == BR_ROLE_RIVAL) {
-        float L = br_track_length();
+        float L = geo_lap_len();
         int laps = br_race_lap_count();
-        if (c->lap <= laps && c->s_total >= (float)c->lap * L) {
+        int crossed = 0;
+        if (br_track_is_open()) {                                   /* a link route: one run.  The finish line is crossed by position, not by the odometer (a respawn must not cost a car its finish) */
+            laps = 1;
+            float fin = br_track_finish_s();
+            if (br_track_strand(c->s) == 0 && br_track_strand(s_prev) == 0 && s_prev < fin && c->s >= fin && c->speed > 0) { crossed = 1; if (c->s_total < L) c->s_total = L; }
+            else if (c->s_total >= L && br_track_progress(c->s) >= fin - 1.0f) crossed = 1;
+        } else if (c->s_total >= (float)c->lap * L) crossed = 1;
+        if (c->lap <= laps && crossed) {
             float lt = c->lap_time;
             c->lap_time = 0;
             br_drive_lap_done(c, lt, c->lap >= laps);
@@ -587,7 +632,8 @@ int br_car_init(void)
     if (getenv("BR_PMODEL")) { int m = atoi(getenv("BR_PMODEL")); p->model = m < 0 ? 0 : m >= BR_NUM_RACE_MODELS ? BR_NUM_RACE_MODELS - 1 : m; }   /* dev: choose the player's car model (0..7) */
     if (getenv("BR_PPAINT")) p->paint = atoi(getenv("BR_PPAINT"));
     float s0 = br_dev_start_s();
-    br_car_place(p, s0 >= 0 ? s0 : 0.0f, br_lane_centre(0), 0.0f, 1);
+    float ss0 = s0 >= 0 ? s0 : (br_track_is_open() ? br_track_start_s() : 0.0f);
+    br_car_place(p, ss0, br_track_snap_lane(ss0, br_lane_centre(0), 1), 0.0f, 1);
     float sp = br_dev_start_speed();
     if (sp >= 0) p->speed = sp / BR_KMH;
     p->boost = 0.0f;

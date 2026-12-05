@@ -33,6 +33,7 @@ void ai_driver_reset(AiDriver *d, const BR_Car *c)
     d->stuck_t = 0; d->mistake_t = 0; d->tap_ticks = 0; d->target = -1; d->intent = AI_I_DRIVE; d->intent_t = 0; d->has_d_want = 0; d->v_want = 0;
     d->v_allow = 1e9f; d->gap_ahead = 1e9f; d->v_obs = 0; d->danger = 0; d->obs_car = -1; d->wrong = 0; d->changing = 0; d->nob = 0;
     d->defend_cool = d->shove_cool = d->follow_cool = 0; d->boost_hold = 0; d->catching = 0; d->recover_t = 0;
+    ai_fork_reset(d); d->last_strand = br_track_strand(c->s);
 }
 
 void ai_driver_setup(AiDriver *d, int ch, float dd, int is_rival)
@@ -54,6 +55,7 @@ void ai_driver_setup(AiDriver *d, int ch, float dd, int is_rival)
     d->pace_mul = 1.0f; d->aggr_now = d->aggr; d->push_dir = 0;
     d->target = -1; d->boosting_plan = 0;
     d->v_allow = 1e9f; d->gap_ahead = 1e9f; d->obs_car = -1;
+    ai_fork_reset(d); d->last_strand = -1;
 }
 
 static int notice(const AiDriver *d, const AiObj *o)
@@ -69,11 +71,15 @@ void ai_drive(BR_Car *c, AiDriver *d, BR_Controls *o, float dt)
     br_line_sync();
     memset(o, 0, sizeof *o);
     d->ticks++;
+    ai_fork_update(c, d);
+    {   int ks = br_track_strand(c->s);                                 /* the road under the car changed strand: its lateral frame changed with it */
+        if (ks != d->last_strand) { d->d_cmd = d->d_goal = d->d_prev = c->d; d->d_vel = 0; d->last_strand = ks; }
+    }
     const float s = c->s, v = c->speed;
     const int cls = br_car_class(c);
     const float clock = br_race_clock();
     AiExtent ext;
-    ai_extent(s + 15.0f, c->half_wid, &ext);
+    ai_extent(geo_advance(s, 15.0f), c->half_wid, &ext);
 
     /* ---- mistakes and lapses */
     if (d->mistake_t > 0) d->mistake_t -= dt;
@@ -89,7 +95,8 @@ void ai_drive(BR_Car *c, AiDriver *d, BR_Controls *o, float dt)
     int blind = d->lapse_t > 0;
 
     /* ---- the speed I would like to hold */
-    float vprof = br_line_speed(cls, s + 4.0f + 0.12f * fabsf(v));
+    float vprof = br_line_speed(cls, ai_look(c, d, 4.0f + 0.12f * fabsf(v)));
+    { float fc = ai_fork_speed_cap(c, d, cls); if (fc < vprof) vprof = fc; }                  /* brake early for the next strand's first bend */
     d->v_prof = vprof;
     float vt = vprof * d->pace_f * d->pace_mul;
     if (mist && d->mistake_kind == 0) vt *= 1.20f;                                   /* late on the brakes into a bend */
@@ -113,7 +120,8 @@ void ai_drive(BR_Car *c, AiDriver *d, BR_Controls *o, float dt)
         in.gap_min = 3.5f; in.racer_gap_min = d->intent == AI_I_FOLLOW ? 5.0f : 4.5f;
         in.horizon = 4.6f; in.brake = c->hd->brake * 0.55f;
         in.lat_rate = (d->intent == AI_I_SHOVE || d->intent == AI_I_REVENGE || d->intent == AI_I_DEFEND) ? LAT_RATE_FIRM : LAT_RATE_NORMAL;
-        float line = br_line_d_in(s + 14.0f, ext.w_lo, ext.w_hi) + d->wander;
+        float line = br_line_d_in(geo_advance(s, 14.0f), ext.w_lo, ext.w_hi) + d->wander;
+        if (d->fork_on && br_track_delta(s, d->fk.s_from) < 260.0f) line = ext.w_hi;          /* committed to a branch (always on the right): get into the outside lane early */
         in.d_line = ai_clampf(d->has_d_want ? d->d_want : line, ext.w_lo, ext.w_hi);
         if (d->has_d_want && ext.can_cross && d->d_want < ext.w_lo) in.d_line = ai_clampf(d->d_want, ext.a_lo, ext.a_hi);
         in.d_prev = d->d_goal; in.v_ref = vt0;
@@ -123,7 +131,7 @@ void ai_drive(BR_Car *c, AiDriver *d, BR_Controls *o, float dt)
         in.ignore = (d->intent == AI_I_SHOVE || d->intent == AI_I_REVENGE) ? d->target : -1; in.ignore2 = -1;
         in.ext = &ext;
         {   /* candidates: every lane centre the driver may use */
-            AiRoad rd; ai_road_at(s + 15.0f, &rd);
+            AiRoad rd; ai_road_at(geo_advance(s, 15.0f), &rd);
             for (int i = 0; i < rd.n && in.ncand < AI_MAX_CAND; i++)
                 if (rd.dir[i] > 0 || (d->allow_oncoming && ext.can_cross)) in.cand[in.ncand++] = ai_clampf(rd.d[i], ext.a_lo, ext.a_hi);
             if (mist && d->mistake_kind == 1) in.d_line = ai_clampf(c->d + d->mistake_dir * 3.5f, ext.w_lo, ext.w_hi);
@@ -164,7 +172,11 @@ void ai_drive(BR_Car *c, AiDriver *d, BR_Controls *o, float dt)
         d->d_cmd = ai_clampf(d->d_cmd, ext.a_lo - 0.4f, ext.a_hi + 0.4f);
         d->d_cmd = ai_clampf(d->d_cmd, c->d - 3.0f, c->d + 3.0f);
     }
-    o->steer = br_line_steer(c, d->d_cmd, NULL);
+    {
+        float s_look = ai_look(c, d, br_line_la(c));
+        if (ai_look_on_branch(c, d, s_look)) o->steer = br_line_steer_s(c, s_look, d->fk_d, NULL);      /* the branch's own lane */
+        else o->steer = br_line_steer_s(c, s_look, d->d_cmd, NULL);
+    }
     {   /* shoved sideways: the car slides on, the driver has lost the steering for a moment */
         float st = br_contact_side_push_t(c->index);
         if (st < 0.5f && fabsf(c->speed) > 15.0f) o->steer *= (st / 0.5f) * (st / 0.5f);
@@ -177,6 +189,11 @@ void ai_drive(BR_Car *c, AiDriver *d, BR_Controls *o, float dt)
     int limited = 0;
     if (d->v_allow < vt) { vt = d->v_allow < 3.0f ? 3.0f : d->v_allow; limited = 1; }
     if (c->flags & (BR_CF_SCRAPING | BR_CF_ON_VERGE)) vt *= 0.85f;
+    if (br_track_is_open() && br_race_finished(c->index) && br_track_strand(c->s) == 0) {       /* past the finish line of a link route: run out and stop before the end of the road */
+        float rem = br_track_length() - c->s - 14.0f;
+        float vs = sqrtf(2.0f * 0.5f * c->hd->brake * (rem > 0 ? rem : 0.0f));
+        if (vs < vt) vt = vs < 2.0f ? 0.0f : vs;
+    }
     d->v_target = vt;
     o->throttle = 1.0f;
     br_line_speed_ctl(c, o, vt);

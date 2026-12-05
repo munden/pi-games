@@ -1010,4 +1010,17 @@ void  br_ai_funnel_attempt(int alongside);       /* ai_race.c: a shove intent be
 float br_contact_side_push_t(int car);          /* seconds since the car was shoved sideways by another racer (9 = long ago) */
 /* end of AI additions */
 
+/* ===== Adoption additions (the race code on the track engine: strands, open routes, forks, junctions) ================================ */
+/* Forks.  A driver on the spine decides once per fork whether to take the branch (by character and the speed profile of both ways).  Branches closed to
+ * racing (a reversed route) are never taken.  The policy forces it for tests and events: -1 by character (default), 0 never, 1 always. */
+void  br_ai_set_fork_policy(int p);
+int   br_ai_fork_policy(void);
+int   br_ai_forks_taken(void);                   /* branches entered by racers since the stats were reset (dev stats) */
+/* Cross traffic at junctions (traffic_cross.c): cars on the cross street released in bursts when the signal gives the cross street green and no racer is
+ * too close to the junction to see them.  `unfair` counts cross cars that were in the conflict zone while a racer was closer than it could avoid. */
+typedef struct { int spawned, unfair, racer_hits, passed; } BR_CrossStats;
+void  br_traffic_cross_stats(BR_CrossStats *out);
+void  br_traffic_cross_stats_reset(void);
+/* end of Adoption additions */
+
 #endif /* BR_H */

@@ -135,10 +135,16 @@ void br_drive_wreck_steered(int wreck_car, int rival)
 static int spot_free(const BR_Car *self, float s, float d)
 {
     const BR_Car *cs = br_cars();
+    PG_V3 w = br_track_world(s, d);                                           /* the candidate in world space: right on every strand */
+    BR_TrackPoint tp; br_track_at(s, &tp);
+    PG_V3 t = pg_v3_norm(pg_v3(tp.tan.x, 0, tp.tan.z)), rr = pg_v3_norm(pg_v3(tp.right.x, 0, tp.right.z));
     for (int j = 0; j < BR_MAX_CARS; j++) {
         const BR_Car *o = &cs[j];
         if (o == self || o->role == BR_ROLE_NONE) continue;      /* ghosts count: cars respawned in the same tick must not stack */
-        if (fabsf(br_track_delta(s, o->s)) < o->half_len + self->half_len + 6.0f && fabsf(o->d - d) < o->half_wid + self->half_wid + 0.8f) return 0;
+        float dx = o->pos.x - w.x, dz = o->pos.z - w.z;
+        if (fabsf(o->pos.y - w.y) > 3.2f) continue;               /* another level */
+        float a = dx * t.x + dz * t.z, l = dx * rr.x + dz * rr.z;
+        if (fabsf(a) < o->half_len + self->half_len + 6.0f && fabsf(l) < o->half_wid + self->half_wid + 0.8f) return 0;
     }
     return 1;
 }
@@ -151,8 +157,16 @@ void br_drive_respawn(BR_Car *c, float speed)
     int i = c->index;
     float d;
     float s = br_track_nearest(c->pos.x, c->pos.z, -1.0f, &d);
-    if (fabsf(d) > br_track_wall(s) + 0.5f) s += 40.0f;                         /* left the road: come back a little further on */
-    s += respawn_advance;
+    {
+        BR_RoadXS x; br_track_xs(s, &x);
+        if (d < x.el - 0.5f || d > x.er + 0.5f) s = geo_advance(s, 40.0f);      /* left the road: come back a little further on */
+    }
+    s = geo_advance(s, respawn_advance);
+    {   /* never inside a jump or a crossing; the spot is then checked lane by lane below */
+        BR_Respawn rsp; br_track_respawn(s, &rsp);
+        s = rsp.s;
+        if (br_track_is_open()) { float fin = br_track_finish_s(); if (fin > 0 && br_track_strand(s) == 0 && s > fin - 30.0f) s = fin - 30.0f; }   /* not past the finish line */
+    }
     float old_total = c->s_total, old_s = c->s;
     float use_d = 0, use_s = s;
     int found = 0;
@@ -162,7 +176,7 @@ void br_drive_respawn(BR_Car *c, float speed)
             for (int k = 0; k < 6 && !found; k++) if (spot_free(c, rs + 16.0f * (float)k, rd)) { use_s = rs + 16.0f * (float)k; use_d = rd; speed = rsp; found = 1; }
     }
     for (int k = 0; k < 6 && !found; k++) {        /* the nearest free place in a lane that runs with the play direction, a little further back each time */
-        float ss = s - 12.0f * (float)k;
+        float ss = geo_advance(s, -12.0f * (float)k);
         AiRoad rd; ai_road_at(ss, &rd);
         int used[AI_MAX_LANES] = { 0 };
         for (int pass = 0; pass < rd.n && !found; pass++) {
@@ -175,7 +189,12 @@ void br_drive_respawn(BR_Car *c, float speed)
     }
     if (!found) { AiRoad rd; ai_road_at(s, &rd); int l = ai_lane_nearest(&rd, d, 1); use_s = s; use_d = l >= 0 ? rd.d[l] : 3.6f; }
     br_car_place(c, use_s, use_d, speed, 1);
-    c->s_total = old_total + br_track_delta(old_s, use_s);
+    {   /* the odometer is re-derived from the position: a wreck's own travel is not in it, so adding a delta would make the car lose metres at every respawn */
+        float pos = br_track_progress(use_s) - br_track_start_s();
+        if (br_track_is_open()) c->s_total = pos;
+        else { float L = br_track_length(); c->s_total = pos + L * roundf((old_total - pos) / L); }
+        (void)old_s;
+    }
     c->flags &= ~(uint32_t)(BR_CF_WRECKED | BR_CF_DRIFTING | BR_CF_BOOSTING | BR_CF_AIRBORNE | BR_CF_SCRAPING | BR_CF_REVERSE | BR_CF_BRAKING);
     c->flags |= BR_CF_GHOST;
     memset(&c->ctl, 0, sizeof c->ctl);
@@ -216,7 +235,7 @@ int   br_race_car_at(int place) { return place >= 1 && place <= R.nord ? R.order
 int   br_race_finished(int car) { return car >= 0 && car < BR_MAX_RACERS ? R.finish_place[car] : 0; }
 float br_race_finish_time(int car) { return car >= 0 && car < BR_MAX_RACERS ? R.finish_time[car] : 0.0f; }
 float br_race_clock(void) { return R.clock; }
-int   br_race_lap_count(void) { return R.laps > 0 ? R.laps : BR_LAPS; }
+int   br_race_lap_count(void) { if (br_track_is_open()) return 1; return R.laps > 0 ? R.laps : BR_LAPS; }   /* a link route has no laps: one run from the start to the finish line */
 int   br_race_eliminated(int car) { return car >= 0 && car < BR_MAX_RACERS ? R.eliminated[car] : 0; }
 
 static float gap_between(int ahead, int behind)
@@ -342,7 +361,10 @@ void br_race_setup(int rivals, int laps, int player_place, float start_kmh)
     BR_Car *P = br_player();
     float ps = br_dev_start_s();
     int prow = (player_place - 1) / 2;
-    float line_s = ps >= 0 ? ps + GRID_LINE_GAP + GRID_ROW_GAP * (float)prow : 0.0f;       /* BR_START: the grid is built around the player */
+    float start_s = br_track_start_s();                                    /* 0 on a loop; after the lead-in on a link route */
+    float line_s = ps >= 0 ? ps + GRID_LINE_GAP + GRID_ROW_GAP * (float)prow : start_s;       /* BR_START: the grid is built around the player */
+    if (br_track_is_open()) laps = 1;
+    R.laps = laps; ((BR_Game *)br_game())->laps_total = laps;
     P->boost = 0; P->boost_cap = BR_BOOST_CAP0; P->flags &= ~(uint32_t)(BR_CF_WRECKED | BR_CF_GHOST); P->lap = 1; P->lap_time = 0;
     float sp = br_dev_start_speed();
     int ri = 0;
@@ -350,9 +372,10 @@ void br_race_setup(int rivals, int laps, int player_place, float start_kmh)
     int nslot = br_track_grid(n, slot);                                    /* T2's rolling-start grid: slot 3 (the 4th) is where the player starts */
     for (int place = 1; place <= n; place++) {
         float off, d; int col = (place - 1) % 2;
-        if (place <= nslot) { off = -br_track_delta(0.0f, slot[place - 1].s); d = slot[place - 1].d; }
-        else { off = GRID_LINE_GAP + GRID_ROW_GAP * (float)((place - 1) / 2); d = br_lane_centre(col == 0 ? 1 : 0); }   /* a 7th/8th car (dev only) */
-        float s = br_track_wrap(line_s - off);
+        if (place <= nslot) { off = -br_track_delta(start_s, slot[place - 1].s); d = slot[place - 1].d; }
+        else { off = GRID_LINE_GAP + GRID_ROW_GAP * (float)((place - 1) / 2); d = br_track_snap_lane(geo_advance(line_s, -off), br_lane_centre(col == 0 ? 1 : 0), 1); }   /* a 7th/8th car (dev only) */
+        float s = geo_advance(line_s, -off);
+        if (s < 1.0f && br_track_is_open()) s = 1.0f;
         BR_Car *c;
         if (place == player_place) c = P;
         else {

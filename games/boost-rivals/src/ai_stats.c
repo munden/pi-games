@@ -26,15 +26,15 @@
 
 enum {
     F_PLACE, F_WIN, F_PODIUM, F_SPREAD, F_GAPMAX, F_GAP5, F_LEAD12, F_RV_TRAF, F_RV_WALL, F_RV_OTH, F_RR, F_TD, F_RTP, F_PCR, F_PCR_TRAF, F_PCR_WALL,
-    F_STUCK, F_WRONG, F_OVERCAP, F_UNFAIR, F_VIS, F_DUELGAP, F_WRECKS, F_ELIMLAP, F_TIME, F_NEAR, F_PILEUP, F_HITS_PR, F_HITS_RR, F_TRAF_PASSED, F_TDW, F_TDT, F_TDO, F_TDM, F_N30, F_N40, F_FATT, F_FALONG, F_FHARD, F_FREAR, F_FOOC, F_FOOCW, F_FPIN, F_FPINW, F_FSPUN, F_COUNT
+    F_STUCK, F_WRONG, F_OVERCAP, F_UNFAIR, F_VIS, F_DUELGAP, F_WRECKS, F_ELIMLAP, F_TIME, F_NEAR, F_PILEUP, F_HITS_PR, F_HITS_RR, F_TRAF_PASSED, F_TDW, F_TDT, F_TDO, F_TDM, F_N30, F_N40, F_FATT, F_FALONG, F_FHARD, F_FREAR, F_FOOC, F_FOOCW, F_FPIN, F_FPINW, F_FSPUN, F_FIN, F_FELL, F_WLVL, F_MEDX, F_PCR_OFF, F_PCR_SHUNT, F_JFAIR, F_XSPAWN, F_XHIT, F_FORKT, F_COUNT
 };
 static const char *FN[F_COUNT] = {
     "place", "win%", "pod%", "spread", "gapmax", "gap>5%", "lead>12", "rv/trf", "rv/wall", "rv/oth", "rr", "tdwn", "r>pl", "pl_cr", "pl/trf", "pl/wall",
-    "stuck", "wrong", "overcap", "unfair", "inview", "duelgap", "wrecks", "elimlap", "time", "near", "pileup", "hit_pr", "hit_rr", "tpass", "td_wall", "td_trf", "td_oth", "td_mut", "n30", "n40", "f_att", "f_alng", "f_hard", "f_rear", "f_ooc", "f_oocw", "f_pin", "f_pinw", "f_spun"
+    "stuck", "wrong", "overcap", "unfair", "inview", "duelgap", "wrecks", "elimlap", "time", "near", "pileup", "hit_pr", "hit_rr", "tpass", "td_wall", "td_trf", "td_oth", "td_mut", "n30", "n40", "f_att", "f_alng", "f_hard", "f_rear", "f_ooc", "f_oocw", "f_pin", "f_pinw", "f_spun", "finish%", "fell", "wronglvl", "medx", "pl/off", "pl/shnt", "jfair", "xspawn", "xhit", "forktkn"
 };
 
-typedef struct { int mode, track, cls, skill, n; double v[F_COUNT]; } Group;
-static Group groups[96];
+typedef struct { int mode, track, route, rev, fork, cls, skill, n; double v[F_COUNT]; } Group;
+static Group groups[192];
 static int ngroups;
 
 static const char *MODE_NAME[4] = { "race", "rampage", "duel", "elim" };
@@ -80,11 +80,12 @@ typedef struct {
     uint8_t over[BR_MAX_RACERS], stuck_flag[BR_MAX_RACERS];
 } Watch;
 
-static void run_race(int mode, int track, int cls, int skill, int seed, double *F, int full)
+static void run_race(int mode, int track, int route, int rev, int fork, int cls, int skill, int seed, double *F, int full)
 {
     memset(F, 0, sizeof(double) * F_COUNT);
     pg_srand((uint32_t)seed * 2654435761u + 17u);
-    if (br_track_index() != track) br_track_load(track);
+    if (br_track_index() != track || br_track_route_index() != route || br_track_reversed() != rev) br_track_load_route(track, route, rev);
+    br_ai_set_fork_policy(fork);
     const BR_TrackRules *tr = br_track_rules();
     int rivals = mode == 2 ? 1 : 5;
     int laps = mode == 2 ? 1 : mode == 3 ? 3 : mode == 1 ? 12 : env_int("BR_AIS_LAPS", 2);
@@ -122,6 +123,11 @@ static void run_race(int mode, int track, int cls, int skill, int seed, double *
     double tdw = 0, tdt = 0, tdo = 0, tdm = 0;
     double rv_traf = 0, rv_wall = 0, rv_oth = 0, rr = 0, td = 0, rtp = 0, pcr = 0, pcr_traf = 0, pcr_wall = 0, hits_pr = 0, hits_rr = 0;
     long t;
+    uint8_t fell[BR_MAX_CARS] = { 0 };
+    float prev_d[BR_MAX_CARS]; int prev_k[BR_MAX_CARS];
+    double wlvl = 0, medx = 0, fellc = 0, pcr_off = 0, pcr_sh = 0;
+    for (int i = 0; i < BR_MAX_CARS; i++) { prev_d[i] = cs[i].d; prev_k[i] = br_track_strand(cs[i].s); }
+    br_traffic_cross_stats_reset();
     for (t = 0; t < maxticks; t++) {
         br_events_clear();
         if (full) br_sim_tick(); else tick_lean();
@@ -148,10 +154,13 @@ static void run_race(int mode, int track, int cls, int skill, int seed, double *
                     if (cul >= 1 && cul < BR_MAX_RACERS) rtp++;
                     else if (reason == BR_WRECK_TRAFFIC) pcr_traf++;
                     else if (reason == BR_WRECK_WALL) pcr_wall++;
+                    else if (reason == BR_WRECK_OFFROAD) pcr_off++;
+                    else if (reason == BR_WRECK_SHUNT) pcr_sh++;
                 }
             } else if (e->kind == EV_HIT_CAR) {
                 const BR_Car *A = &cs[e->a], *B = &cs[e->b];
                 if (A->role != BR_ROLE_TRAFFIC && B->role != BR_ROLE_TRAFFIC) { if (e->a == BR_PLAYER || e->b == BR_PLAYER) hits_pr++; else hits_rr++; }
+                if (fabsf(A->pos.y - B->pos.y) > 2.8f) wlvl++;                      /* a contact between two cars that are on different levels */
             } else if (e->kind == EV_LAP && e->a == BR_PLAYER && mode == 3 && p->lap >= 2 && p->lap <= laps) {
                 int out = br_race_eliminate_last();
                 lap_elim_done++;
@@ -176,6 +185,28 @@ static void run_race(int mode, int track, int cls, int skill, int seed, double *
             n_t++; if (c30 >= 2) n30_t++; if (c40 >= 3) n40_t++;
         }
         float clock = br_race_clock();
+        for (int i = 0; i < BR_MAX_CARS; i++) {
+            const BR_Car *c = &cs[i];
+            if (c->role == BR_ROLE_NONE || c->role == BR_ROLE_TRAFFIC || (c->flags & (BR_CF_WRECKED | BR_CF_GHOST))) { prev_d[i] = c->d; prev_k[i] = br_track_strand(c->s); continue; }
+            int k = br_track_strand(c->s);
+            if (!fell[i] && !(c->flags & BR_CF_AIRBORNE) && c->pos.y < br_track_height(c->s, c->d) - 5.0f) { fell[i] = 1; fellc++; if (getenv("BR_AIS_ROWS")) pg_log("AISFAULT fell through car %d at s=%.0f d=%.1f y=%.1f", i, c->s, c->d, c->pos.y); }
+            if (k == prev_k[i] && br_track_barrier_between(c->s)) {          /* a solid median between the directions: the sign of d must not change */
+                BR_RoadXS x; br_track_xs(c->s, &x);
+                if (x.divided && x.med_half > 0.3f && x.med != BR_MED_KERB && prev_d[i] * c->d < 0 && fabsf(c->d) < 8.0f && fabsf(prev_d[i]) < 8.0f) { medx++; if (getenv("BR_AIS_ROWS")) pg_log("AISFAULT median crossed car %d at s=%.0f d=%.1f->%.1f", i, c->s, prev_d[i], c->d); }
+            }
+            prev_d[i] = c->d; prev_k[i] = k;
+        }
+        if (getenv("BR_AIS_DBG") && t == 0) {
+            char b2[1200]; int o = 0;
+            for (float ss = 0; ss < br_track_length() && o < 1100; ss += 120.0f) { BR_TrackPoint tq; br_track_at(ss, &tq); o += snprintf(b2 + o, sizeof b2 - (size_t)o, " %.0f:%.0f/%.4f/%.3f", ss, br_line_speed(0, ss), br_line_k_at(ss), tq.slope); }
+            pg_log("AISPROF%s", b2);
+        }
+        if (getenv("BR_AIS_DBG") && t % 300 == 0 && t < 3600) {
+            for (int i = 0; i < 2; i++) {
+                char dl[256]; ai_debug_line(i, dl, sizeof dl);
+                pg_log("AISDBG t=%.0f car%d s=%.1f (strand %d) d=%.1f spd=%.1f yaw=%.2f flags=%x total=%.0f | %s", clock, i, cs[i].s, br_track_strand(cs[i].s), cs[i].d, cs[i].speed, cs[i].heading, (unsigned)cs[i].flags, cs[i].s_total, dl);
+            }
+        }
         /* faults */
         for (int i = 1; i < BR_MAX_RACERS; i++) {
             BR_Car *c = &cs[i];
@@ -256,28 +287,43 @@ static void run_race(int mode, int track, int cls, int skill, int seed, double *
         else { float v = fmaxf(fabsf(p->speed), 25.0f); F[F_DUELGAP] = fabsf(p->s_total - cs[1].s_total) / v; }
     }
     F[F_VIS] = br_traffic_in_view_events() - ev_before_vis;
+    {
+        int nr = 0, nf = 0;
+        for (int i = 0; i < BR_MAX_RACERS; i++) if (cs[i].role == BR_ROLE_PLAYER || cs[i].role == BR_ROLE_RIVAL) { nr++; if (br_race_finished(i)) nf++; }
+        F[F_FIN] = mode == 1 ? 100.0 : nr ? 100.0 * nf / nr : 0;
+        F[F_FELL] = fellc; F[F_WLVL] = wlvl; F[F_MEDX] = medx; F[F_PCR_OFF] = pcr_off; F[F_PCR_SHUNT] = pcr_sh;
+        BR_CrossStats xs; br_traffic_cross_stats(&xs);
+        F[F_JFAIR] = xs.unfair; F[F_XSPAWN] = xs.spawned; F[F_XHIT] = xs.racer_hits;
+        F[F_FORKT] = br_ai_forks_taken();
+    }
     (void)fin_first_rival; (void)lap_elim_done; (void)n_alive_rivals;
 }
 
-static void add_group(int mode, int track, int cls, int skill, const double *F)
+static void add_group(int mode, int track, int route, int rev, int fork, int cls, int skill, const double *F)
 {
     Group *g = NULL;
-    for (int i = 0; i < ngroups; i++) if (groups[i].mode == mode && groups[i].track == track && groups[i].cls == cls && groups[i].skill == skill) g = &groups[i];
-    if (!g && ngroups < 96) { g = &groups[ngroups++]; memset(g, 0, sizeof *g); g->mode = mode; g->track = track; g->cls = cls; g->skill = skill; }
+    for (int i = 0; i < ngroups; i++) if (groups[i].mode == mode && groups[i].track == track && groups[i].route == route && groups[i].rev == rev && groups[i].fork == fork && groups[i].cls == cls && groups[i].skill == skill) g = &groups[i];
+    if (!g && ngroups < 192) { g = &groups[ngroups++]; memset(g, 0, sizeof *g); g->mode = mode; g->track = track; g->route = route; g->rev = rev; g->fork = fork; g->cls = cls; g->skill = skill; }
     if (!g) return;
     g->n++;
     for (int k = 0; k < F_COUNT; k++) g->v[k] += F[k];
 }
 
+static void label(char *b, size_t n, int track, int route, int rev, int fork)
+{
+    snprintf(b, n, "%s%s%s%s", br_track_id(track), route ? (route == 1 ? "/r1" : route == 2 ? "/r2" : "/r3") : "", rev ? "/rev" : "", fork < 0 ? "" : fork ? "/fork" : "/nofork");
+}
+
 static void print_table(const int *cols, int ncols)
 {
     char line[512]; int n = 0;
-    n += snprintf(line + n, sizeof line - (size_t)n, "AIT %-7s %-10s %-3s %-2s %2s", "mode", "track", "cls", "sk", "n");
+    n += snprintf(line + n, sizeof line - (size_t)n, "AIT %-7s %-22s %-3s %-2s %2s", "mode", "track", "cls", "sk", "n");
     for (int c = 0; c < ncols; c++) n += snprintf(line + n, sizeof line - (size_t)n, " %7s", FN[cols[c]]);
     pg_log("%s", line);
     for (int i = 0; i < ngroups; i++) {
         const Group *g = &groups[i];
-        n = snprintf(line, sizeof line, "AIT %-7s %-10s %-3d %-2d %2d", MODE_NAME[g->mode], br_track_id(g->track), g->cls, g->skill, g->n);
+        char lab[64]; label(lab, sizeof lab, g->track, g->route, g->rev, g->fork);
+        n = snprintf(line, sizeof line, "AIT %-7s %-22s %-3d %-2d %2d", MODE_NAME[g->mode], lab, g->cls, g->skill, g->n);
         for (int c = 0; c < ncols; c++) n += snprintf(line + n, sizeof line - (size_t)n, " %7.2f", g->v[cols[c]] / (double)(g->n ? g->n : 1));
         pg_log("%s", line);
     }
@@ -300,26 +346,45 @@ void br_ai_stats_run(void)
         for (char *tok = strtok(buf, ","); tok && nm < 4; tok = strtok(NULL, ",")) for (int m = 0; m < 4; m++) if (!strcmp(tok, MODE_NAME[m])) modes[nm++] = m;
     }
     int seeds = env_int("BR_AIS_SEEDS", 5), rows = env_int("BR_AIS_ROWS", 0), full = env_int("BR_AIS_FULL", 0);
-    /* the classes the tour drives on each track (flow_data.c) */
+    int routes[8], nroutes = getenv("BR_AIS_ROUTES") ? parse_list(getenv("BR_AIS_ROUTES"), routes, 8) : 0;      /* route indexes (default 0 = the lap) */
+    int revs[2], nrevs = getenv("BR_AIS_REVERSE") ? parse_list(getenv("BR_AIS_REVERSE"), revs, 2) : 0;          /* 0,1 (default 0) */
+    int forks[3], nforks = getenv("BR_AIS_FORK") ? parse_list(getenv("BR_AIS_FORK"), forks, 3) : 0;             /* -1 by character, 0 never, 1 always (default -1) */
+    if (!nroutes) { routes[0] = 0; nroutes = 1; }
+    if (!nrevs) { revs[0] = 0; nrevs = 1; }
+    if (!nforks) { forks[0] = -1; nforks = 1; }
+    /* the classes the tour drives on each track (flow_data.c); the engine test layouts use all three */
     static const int TOUR[6][3] = { { 0, -1, -1 }, { 0, 1, -1 }, { 0, 1, -1 }, { 1, -1, -1 }, { 1, 2, -1 }, { 2, -1, -1 } };
     pg_log("AIS batch: %d tracks, skills %d, modes %d, %d seeds, %s tick", nt, ns, nm, seeds, full ? "full" : "lean");
     for (int ti = 0; ti < nt; ti++) {
         int track = tracks[ti];
         int cl[8], ncl = 0;
-        if (tour) for (int k = 0; k < 3; k++) { if (TOUR[track % 6][k] >= 0) cl[ncl++] = TOUR[track % 6][k]; }
+        if (tour && track < 6) { for (int k = 0; k < 3; k++) { if (TOUR[track][k] >= 0) cl[ncl++] = TOUR[track][k]; } }
+        else if (tour) { cl[ncl++] = 1; }
         else for (int k = 0; k < nc; k++) cl[ncl++] = classes[k];
-        for (int mi = 0; mi < nm; mi++)
-            for (int ci = 0; ci < ncl; ci++)
-                for (int si = 0; si < ns; si++)
-                    for (int seed = 1; seed <= seeds; seed++) {
-                        double F[F_COUNT];
-                        run_race(modes[mi], track, cl[ci], skills[si], seed, F, full);
-                        add_group(modes[mi], track, cl[ci], skills[si], F);
-                        if (rows)
-                            pg_log("AISROW %s %s cls%d sk%d seed%d: place %.0f spread %.1f gapmax %.1f rv traf %.2f wall %.2f oth %.2f rr %.0f takedowns %.0f rtp %.0f pl-crash %.0f stuck %.0f wrong %.0f overcap %.0f unfair %.0f inview %.0f time %.0f",
-                                   MODE_NAME[modes[mi]], br_track_id(track), cl[ci], skills[si], seed, F[F_PLACE], F[F_SPREAD], F[F_GAPMAX], F[F_RV_TRAF], F[F_RV_WALL], F[F_RV_OTH], F[F_RR], F[F_TD], F[F_RTP], F[F_PCR],
-                                   F[F_STUCK], F[F_WRONG], F[F_OVERCAP], F[F_UNFAIR], F[F_VIS], F[F_TIME]);
+        for (int ri = 0; ri < nroutes; ri++) {
+            if (routes[ri] >= br_track_route_count(track)) continue;
+            for (int vi = 0; vi < nrevs; vi++)
+                for (int fi = 0; fi < nforks; fi++)
+                    for (int mi = 0; mi < nm; mi++) {
+                        int open_route = 0;
+                        if (br_track_index() != track || br_track_route_index() != routes[ri] || br_track_reversed() != revs[vi]) br_track_load_route(track, routes[ri], revs[vi]);
+                        open_route = br_track_is_open();
+                        if (open_route && (modes[mi] == 1 || modes[mi] == 3)) continue;           /* open routes: race and duel only */
+                        for (int ci = 0; ci < ncl; ci++)
+                            for (int si = 0; si < ns; si++)
+                                for (int seed = 1; seed <= seeds; seed++) {
+                                    double F[F_COUNT];
+                                    run_race(modes[mi], track, routes[ri], revs[vi], forks[fi], cl[ci], skills[si], seed, F, full);
+                                    add_group(modes[mi], track, routes[ri], revs[vi], forks[fi], cl[ci], skills[si], F);
+                                    if (rows) {
+                                        char lab[64]; label(lab, sizeof lab, track, routes[ri], revs[vi], forks[fi]);
+                                        pg_log("AISROW %s %s cls%d sk%d seed%d: place %.0f spread %.1f gapmax %.1f rv traf %.2f wall %.2f oth %.2f rr %.0f takedowns %.0f rtp %.0f pl-crash %.0f stuck %.0f wrong %.0f overcap %.0f unfair %.0f inview %.0f fin %.0f fell %.0f wlvl %.0f medx %.0f jfair %.0f time %.0f",
+                                               MODE_NAME[modes[mi]], lab, cl[ci], skills[si], seed, F[F_PLACE], F[F_SPREAD], F[F_GAPMAX], F[F_RV_TRAF], F[F_RV_WALL], F[F_RV_OTH], F[F_RR], F[F_TD], F[F_RTP], F[F_PCR],
+                                               F[F_STUCK], F[F_WRONG], F[F_OVERCAP], F[F_UNFAIR], F[F_VIS], F[F_FIN], F[F_FELL], F[F_WLVL], F[F_MEDX], F[F_JFAIR], F[F_TIME]);
+                                    }
+                                }
                     }
+        }
     }
     static const int C1[] = { F_PLACE, F_WIN, F_PODIUM, F_SPREAD, F_GAPMAX, F_GAP5, F_LEAD12, F_RV_TRAF, F_RV_WALL, F_RV_OTH, F_RR, F_TD, F_RTP, F_PCR };
     static const int C2[] = { F_PCR_TRAF, F_PCR_WALL, F_STUCK, F_WRONG, F_OVERCAP, F_UNFAIR, F_VIS, F_DUELGAP, F_WRECKS, F_ELIMLAP, F_TIME, F_NEAR, F_PILEUP, F_HITS_PR, F_HITS_RR, F_TRAF_PASSED };
@@ -329,6 +394,8 @@ void br_ai_stats_run(void)
     print_table(C3, (int)(sizeof C3 / sizeof C3[0]));
     static const int C4[] = { F_N30, F_N40, F_FATT, F_FALONG, F_FHARD, F_FREAR, F_FOOC, F_FOOCW, F_FPIN, F_FPINW, F_FSPUN };
     print_table(C4, (int)(sizeof C4 / sizeof C4[0]));
+    static const int C5[] = { F_FIN, F_STUCK, F_WRONG, F_FELL, F_WLVL, F_MEDX, F_PCR, F_PCR_TRAF, F_PCR_WALL, F_PCR_OFF, F_PCR_SHUNT, F_TD, F_UNFAIR, F_JFAIR, F_XSPAWN, F_XHIT, F_FORKT, F_OVERCAP };
+    print_table(C5, (int)(sizeof C5 / sizeof C5[0]));
     pg_log("AIS cost: rivals think %.1f us/tick, traffic %.1f us/tick (dev machine, whole batch mean)", ai_prof_us(), traffic_prof_us());
     pg_log("AIS batch done");
 }

@@ -179,6 +179,8 @@ static void normal_drive(BR_Car *c, BR_Controls *o, int allow_drift, int allow_b
     ap.no_boost = !allow_boost; if (!allow_drift) ap.no_drift = 1;
     ap.pace_mul = 1.0f;
     ai_drive(c, &ap, o, dt);
+    if (getenv("BR_AIS_DBG") && ((int)(clk * 60.0f) % 300) == 0 && clk < 40.0f)
+        pg_log("AUTODBG t=%.1f s=%.1f d=%.1f v=%.1f vt=%.1f allow=%.0f gap=%.0f danger=%.2f goal=%.1f cmd=%.1f steer=%.2f thr=%.2f brk=%.2f nob=%d lapse=%.1f", clk, c->s, c->d, c->speed, ap.v_target, ap.v_allow > 1e8f ? 999.0f : ap.v_allow, ap.gap_ahead > 1e8f ? 999.0f : ap.gap_ahead, ap.danger, ap.d_goal, ap.d_cmd, o->steer, o->throttle, o->brake, ap.nob, ap.lapse_t);
 }
 
 /* ---- handling tests */

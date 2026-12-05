@@ -33,23 +33,36 @@ int ai_gather(const BR_Car *me, AiObj *out, int max, float behind, float ahead, 
         const BR_Car *o = &cs[j];
         if (o == me || o->role == BR_ROLE_NONE || o->ai_i[7] == BR_DEV_DUMMY) continue;
         int wreck = (o->flags & BR_CF_WRECKED) != 0 || br_drive_standin(j);
-        float rel = br_track_delta(me->s, o->s) * md;
+        float rel_s, rel_d;
+        if (!geo_rel(me, o, &rel_s, &rel_d)) continue;               /* another level (a deck over this road): not on my road */
+        float rel = rel_s * md;
         int onc = !wreck && o->dir != me->dir;
         float lim = onc ? onc_ahead : ahead;
         if (rel > lim || rel < -behind) continue;
         AiObj *b = &out[n++];
         b->idx = j;
         b->kind = wreck ? AI_K_WRECK : o->role == BR_ROLE_TRAFFIC ? AI_K_TRAFFIC : o->role == BR_ROLE_PLAYER ? AI_K_PLAYER : AI_K_RACER;
-        b->s = rel; b->d = o->d;
+        b->s = rel; b->d = me->d + rel_d;
         b->vs = wreck ? 0.0f : o->speed * (float)o->dir * md;
         b->hl = o->half_len; b->hw = o->half_wid;
         b->age = wreck ? (o->wreck_t > 0 ? o->wreck_t : br_drive_wreck_t(j) > 0 ? br_drive_wreck_t(j) : 0.0f) : 0.0f;
         b->mass = o->mass;
         b->ghost = (uint8_t)(((o->flags & BR_CF_GHOST) != 0) || br_drive_ghost(j));
-        b->d_target = o->d; b->t_lc = 0;
+        b->d_target = b->d; b->t_lc = 0;
+        if (!wreck && br_track_strand(me->s) != br_track_strand(o->s) && fabsf(o->speed) > 1.0f) {
+            /* on another strand (a cross street, a branch alongside): its velocity in MY frame.  A car crossing my road moves sideways, which the
+             * planner models as a lateral move that arrives in t_lc seconds. */
+            BR_TrackPoint tp; br_track_at(me->s, &tp);
+            PG_V3 t = pg_v3_norm(pg_v3(tp.tan.x, 0, tp.tan.z)), r = pg_v3_norm(pg_v3(tp.right.x, 0, tp.right.z));
+            float vx = o->speed * sinf(o->heading), vz = -o->speed * cosf(o->heading);
+            float va = vx * t.x + vz * t.z, vl = vx * r.x + vz * r.z;
+            b->vs = va * md;
+            onc = va * md < -3.0f && !(br_track_strand_kind(br_track_strand(o->s)) == BR_STRAND_CROSS);
+            if (fabsf(vl) > 2.0f) { b->d_target = b->d + vl * 4.0f; b->t_lc = 4.0f; }
+        }
         if (o->role == BR_ROLE_TRAFFIC && !wreck) {
             float dt_, tl;
-            if (br_traffic_intent(o, &dt_, &tl) && tl > 0.05f) { b->d_target = dt_; b->t_lc = tl; }
+            if (br_traffic_intent(o, &dt_, &tl) && tl > 0.05f) { b->d_target = dt_ + (b->d - o->d); b->t_lc = tl; }
         }
     }
     return n;
