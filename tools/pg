@@ -1,0 +1,397 @@
+#!/bin/sh
+# pg - subscribe to games from this repository, build them, and install them for a launcher.
+#
+#   pg list [@channel]            games in this checkout, with channel and whether you are subscribed
+#   pg channels                   channel names
+#   pg subscribe TOKEN...         TOKEN is a game id or @channel (e.g. @stable)
+#   pg unsubscribe TOKEN...
+#   pg subscriptions              show what you are subscribed to
+#   pg sync [--no-pull] [--no-prune]   git pull, build subscribed games, install them, prune the rest
+#   pg installed                  what is installed
+#   pg setup                      fit the picture to the screen and calibrate touch (for the grown-up)
+#   pg autostart on|off           start the menu automatically at boot (systemd)
+#   pg update                     pull the latest games from the repository and rebuild (also in the menu: hold UPDATE)
+#   pg gamepad                    pair a Bluetooth PS5 / Xbox controller (also in the menu's hidden buttons)
+#   pg remote on|off|status       web remote: see and touch the screen from a browser at http://<pi address>:8080
+#   pg wifi                       on-screen Wi-Fi setup (network list + keyboard); also in the menu: hold WI-FI
+#   pg menu                       on-screen touch menu: tap a game to play, parent exit returns to the menu
+#   pg run ID [game options]      run an installed game (cwd = its install directory)
+#   pg catalog                    JSON catalog of every valid game in this checkout
+#   pg validate [ID...]           check manifests (CI uses this)
+#   pg env                        show paths
+#
+# The contract other programs (launchers) rely on is documented in docs/subscribing.md.
+# Needs: sh, git, make, gcc, pkg-config, libsdl2-dev. Safe to run as a normal user.
+set -eu
+
+self=$(readlink -f "$0" 2>/dev/null || echo "$0")
+ROOT=${PG_REPO:-$(cd "$(dirname "$self")/.." && pwd)}
+PG_HOME=${PG_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/pi-games}
+SUBS=$PG_HOME/subscriptions
+INSTALLED=$PG_HOME/installed
+BUILD=${PG_BUILD:-$ROOT/build/pg}
+PGCAT=$BUILD/tools/pgcat
+
+# on a Raspberry Pi, tune the build for the Cortex-A53 unless the caller said otherwise
+if [ -z "${PG_MAKE_ARGS+x}" ] && grep -qi 'raspberry pi' /proc/device-tree/model 2>/dev/null; then PG_MAKE_ARGS="PI=1"; fi
+
+die()  { echo "pg: $*" >&2; exit 1; }
+warn() { echo "pg: warning: $*" >&2; }
+
+ensure_pgcat() {
+    if [ ! -x "$PGCAT" ] || [ "$ROOT/tools/pgcat.c" -nt "$PGCAT" ]; then
+        make -C "$ROOT" --no-print-directory BUILD="$BUILD" tools >/dev/null || die "could not build pgcat (is gcc installed?)"
+    fi
+}
+cat_() { ensure_pgcat; "$PGCAT" --root "$ROOT" "$@"; }
+
+subs_tokens() {
+    [ -f "$SUBS" ] || return 0
+    sed 's/#.*//' "$SUBS" | awk 'NF { print $1 }'
+}
+
+# ids the current subscriptions resolve to (unknown tokens are reported on stderr)
+subscribed_ids() {
+    tokens=$(subs_tokens)
+    [ -n "$tokens" ] || return 0
+    # shellcheck disable=SC2086
+    cat_ ids $tokens || true
+}
+
+ini_get() { sed -n "s/^$2[[:space:]]*=[[:space:]]*//p" "$1" | head -n 1; }
+
+cmd_list() {
+    sel=$(subscribed_ids 2>/dev/null || true)
+    printf '%-3s %-18s %-8s %-10s %-8s %s\n' "" ID VERSION CHANNEL TESTED NAME
+    cat_ list "$@" | while IFS='	' read -r id ver ch tested name; do
+        mark="[ ]"; echo "$sel" | grep -qx "$id" && mark="[x]"
+        printf '%-3s %-18s %-8s %-10s %-8s %s\n' "$mark" "$id" "$ver" "$ch" "$tested" "$name"
+    done
+}
+
+cmd_subscribe() {
+    [ $# -gt 0 ] || die "usage: pg subscribe <id|@channel>..."
+    mkdir -p "$PG_HOME"; touch "$SUBS"
+    for t in "$@"; do
+        cat_ ids "$t" >/dev/null || die "unknown game or channel: $t"
+        if grep -qxF "$t" "$SUBS"; then echo "already subscribed: $t"; else echo "$t" >> "$SUBS"; echo "subscribed: $t"; fi
+    done
+}
+
+cmd_unsubscribe() {
+    [ $# -gt 0 ] || die "usage: pg unsubscribe <id|@channel>..."
+    [ -f "$SUBS" ] || return 0
+    for t in "$@"; do
+        if grep -qxF "$t" "$SUBS"; then grep -vxF "$t" "$SUBS" > "$SUBS.new" || true; mv "$SUBS.new" "$SUBS"; echo "unsubscribed: $t"
+        else echo "not subscribed: $t"; fi
+    done
+}
+
+install_game() {
+    id=$1
+    src=$ROOT/games/$id; exe=$BUILD/games/$id/$id; dst=$INSTALLED/$id; tmp=$INSTALLED/.tmp.$id.$$
+    rm -rf "$tmp"; mkdir -p "$tmp"
+    cp "$exe" "$tmp/$id"; chmod 755 "$tmp/$id"
+    cp "$src/game.ini" "$src/icon.bmp" "$tmp/"
+    [ -f "$src/README.md" ] && cp "$src/README.md" "$tmp/"
+    commit=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
+    {
+        echo "version=$(ini_get "$src/game.ini" version)"
+        echo "commit=$commit"
+        echo "built=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        echo "sdk_api=$(ini_get "$src/game.ini" sdk_api)"
+    } > "$tmp/.pg-installed"
+    if [ -d "$dst" ]; then mv "$dst" "$dst.old.$$"; fi
+    mv "$tmp" "$dst"
+    rm -rf "$dst.old.$$"
+}
+
+write_index() {
+    out=$INSTALLED/index.tsv.new
+    : > "$out"
+    for d in "$INSTALLED"/*/; do
+        [ -f "$d/.pg-installed" ] || continue
+        id=$(basename "$d")
+        printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$(ini_get "$d/game.ini" version)" "$(ini_get "$d/game.ini" name)" "$(ini_get "$d/game.ini" players)" "$d" >> "$out"
+    done
+    mv "$out" "$INSTALLED/index.tsv"
+}
+
+cmd_sync() {
+    pull=1; prune=1
+    for a in "$@"; do
+        case $a in --no-pull) pull=0;; --no-prune) prune=0;; *) die "unknown option $a";; esac
+    done
+    [ -f "$SUBS" ] || die "no subscriptions yet: run 'pg subscribe <id|@channel>'"
+    if [ "$pull" = 1 ] && [ -d "$ROOT/.git" ]; then
+        git -C "$ROOT" pull --ff-only || warn "git pull failed; using what is checked out"
+    fi
+    ids=$(subscribed_ids) || true
+    mkdir -p "$INSTALLED"
+    rc=0; good=""
+    for id in $ids; do
+        if cat_ validate "$id" >/dev/null 2>"$PG_HOME/.validate.err"; then good="$good $id"
+        else warn "skipping $id: $(head -n 1 "$PG_HOME/.validate.err")"; rc=1; fi
+    done
+    rm -f "$PG_HOME/.validate.err"
+    installed_now=""
+    for id in $good; do
+        echo "== $id"
+        # shellcheck disable=SC2086
+        if make -C "$ROOT" --no-print-directory BUILD="$BUILD" GAME="$id" ${PG_MAKE_ARGS:-} games >/dev/null; then
+            install_game "$id"; installed_now="$installed_now $id"; echo "installed $id"
+        else warn "build of $id failed; keeping any previously installed copy"; rc=1; installed_now="$installed_now $id"; fi
+    done
+    if [ "$prune" = 1 ]; then
+        for d in "$INSTALLED"/*/; do
+            [ -f "$d/.pg-installed" ] || continue
+            id=$(basename "$d")
+            case " $installed_now $ids " in *" $id "*) ;; *) echo "removing $id (no longer subscribed)"; rm -rf "$d";; esac
+        done
+    fi
+    write_index
+    echo "sync done: $(ls -d "$INSTALLED"/*/ 2>/dev/null | wc -l | tr -d ' ') game(s) installed in $INSTALLED"
+    return $rc
+}
+
+cmd_installed() {
+    [ -f "$INSTALLED/index.tsv" ] || { echo "nothing installed (pg subscribe ..., pg sync)"; return 0; }
+    awk -F'\t' '{ printf "%-18s %-8s %s\n", $1, $2, $3 }' "$INSTALLED/index.tsv"
+}
+
+cmd_run() {
+    [ $# -ge 1 ] || die "usage: pg run <id> [game options]"
+    id=$1; shift
+    [ -x "$INSTALLED/$id/$id" ] || die "$id is not installed (pg subscribe $id; pg sync)"
+    cd "$INSTALLED/$id"
+    exec "./$id" "$@"
+}
+
+# Wi-Fi: the menu program shows the network list and an on-screen keyboard; the connecting happens here with nmcli.
+have_saved_wifi() { nmcli -t -f TYPE connection show 2>/dev/null | grep -q wireless; }
+nm() { sudo -n nmcli "$@" 2>/dev/null || nmcli "$@"; }
+cmd_wifi() {
+    command -v nmcli >/dev/null 2>&1 || { warn "nmcli not found: cannot set up Wi-Fi here"; return 0; }
+    make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} apps >/dev/null || die "could not build the menu"
+    wlist=$(mktemp); wmsg=""
+    while :; do
+        nm -t -f SSID device wifi list --rescan yes 2>/dev/null | awk 'length($0) && !seen[$0]++' | head -n 7 > "$wlist"
+        out=$(PG_MENU_MODE=wifi PG_WIFI_LIST="$wlist" PG_WIFI_MSG="$wmsg" "$BUILD/apps/menu/menu") || break
+        ssid=$(printf '%s\n' "$out" | sed -n 1p); pw=$(printf '%s\n' "$out" | sed -n 2p)
+        [ "$ssid" = "@rescan" ] && { wmsg=""; continue; }
+        [ -n "$ssid" ] || break
+        if [ -n "$pw" ]; then
+            nm device wifi connect "$ssid" password "$pw" >/dev/null 2>&1 || {
+                nm connection delete "$ssid" >/dev/null 2>&1
+                nm connection add type wifi con-name "$ssid" ssid "$ssid" wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$pw" >/dev/null 2>&1 && nm connection up "$ssid" >/dev/null 2>&1
+            } && break
+        else
+            nm device wifi connect "$ssid" >/dev/null 2>&1 && break
+        fi
+        wmsg="COULD NOT CONNECT. CHECK THE PASSWORD AND TRY AGAIN."
+    done
+    rm -f "$wlist"
+}
+
+# Start the menu at boot (systemd, on the first console). "pg autostart off" removes it again.
+cmd_autostart() {
+    unit=/etc/systemd/system/pi-games.service
+    case ${1:-} in
+    on)
+        u=$(id -un)
+        sudo tee "$unit" >/dev/null <<UNIT
+[Unit]
+Description=Pi Games touch menu
+After=systemd-user-sessions.service getty@tty1.service
+Conflicts=getty@tty1.service
+
+[Service]
+User=$u
+SupplementaryGroups=video render input audio
+PAMName=login
+TTYPath=/dev/tty1
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+WorkingDirectory=$ROOT
+Environment=HOME=$HOME
+ExecStart=$ROOT/tools/pg menu
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+        sudo systemctl daemon-reload && sudo systemctl enable pi-games.service
+        echo "autostart on: the menu starts at boot. Start it now with: sudo systemctl start pi-games   (stop: sudo systemctl stop pi-games)";;
+    off)
+        sudo systemctl disable --now pi-games.service 2>/dev/null || true
+        sudo rm -f "$unit"; sudo systemctl daemon-reload
+        echo "autostart off";;
+    *) die "usage: pg autostart on|off";;
+    esac
+}
+
+# Update from the repository: fast-forward pull, rebuild, and show a message screen while the Pi works.
+cmd_update() {
+    log=$PG_HOME/update.log; mkdir -p "$PG_HOME"; : > "$log"
+    PG_GATE=0 PG_MENU_MODE=msg PG_MENU_LOG="$log" PG_MENU_MSG="UPDATING THE GAMES" "$BUILD/apps/menu/menu" >/dev/null 2>&1 &
+    mpid=$!
+    ok=1
+    {
+        echo "== DOWNLOADING THE LATEST VERSION"
+        git -C "$ROOT" pull --ff-only || exit 1
+        echo "== TOTAL $(make -C "$ROOT" -n --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} sdk tools games apps 2>/dev/null | grep -c '^cc ')"
+        echo "== BUILDING"
+        make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} sdk tools games apps || exit 1
+        echo "== FINISHING"
+    } >>"$log" 2>&1 || ok=0
+    kill "$mpid" 2>/dev/null || true; wait "$mpid" 2>/dev/null || true
+    if [ "$ok" = 1 ]; then m="UPDATED"; else m="UPDATE FAILED|THE OLD GAMES ARE STILL HERE|$(tail -n 1 "$log" | cut -c1-60)"; fi
+    PG_MENU_MODE=msg PG_MENU_MSG="$m" "$BUILD/apps/menu/menu" --frames 300 >/dev/null 2>&1 || true
+    return 0
+}
+
+# Controllers: choose PS5 / XBOX (Bluetooth pairing with a picture of which buttons to hold) or OTHER (teach the buttons).
+pad_pair() {
+    kind=$1
+    command -v bluetoothctl >/dev/null 2>&1 || { PG_MENU_MODE=msg PG_MENU_MSG="BLUETOOTH TOOLS ARE NOT INSTALLED|RUN: SUDO APT INSTALL BLUEZ" "$BUILD/apps/menu/menu" --frames 360 >/dev/null 2>&1; return 0; }
+    if [ "$kind" = ps5 ]; then how="PS5: HOLD CREATE + PS UNTIL THE LIGHT FLASHES"; else how="XBOX: HOLD THE PAIR BUTTON UNTIL THE LOGO FLASHES FAST"; fi
+    log=$PG_HOME/bluetooth.log; mkdir -p "$PG_HOME"; : > "$log"
+    PG_GATE=0 PG_MENU_MODE=msg PG_MENU_ART="$kind" PG_MENU_LOG="$log" PG_MENU_MSG="$how" "$BUILD/apps/menu/menu" >/dev/null 2>&1 &
+    mpid=$!
+    {
+        echo "== SEARCHING"
+        # Raspberry Pi OS keeps the radio blocked until told otherwise; the service may also be stopped
+        sudo -n rfkill unblock bluetooth 2>/dev/null || rfkill unblock bluetooth 2>/dev/null || true
+        sudo -n systemctl start bluetooth 2>/dev/null || true
+        sleep 2
+        bluetoothctl power on || { sleep 2; sudo -n rfkill unblock all 2>/dev/null || true; sudo -n systemctl restart bluetooth 2>/dev/null || true; sleep 3; bluetoothctl power on; } || echo "BLUETOOTH WOULD NOT SWITCH ON"
+        bluetoothctl --timeout 20 scan on >/dev/null 2>&1
+        echo "== PAIRING"
+        bluetoothctl devices | grep -iE 'controller|dualsense|xbox|gamepad' | while read -r _ mac name; do
+            echo "found $name"
+            bluetoothctl pair "$mac"; bluetoothctl trust "$mac"; bluetoothctl connect "$mac"
+        done
+        echo "== DONE"
+    } >>"$log" 2>&1
+    n=$(grep -c 'Connection successful' "$log" || true)
+    kill "$mpid" 2>/dev/null || true; wait "$mpid" 2>/dev/null || true
+    if [ "${n:-0}" -gt 0 ]; then m="CONTROLLER CONNECTED|GAMES THAT USE A CONTROLLER WILL SEE IT|START + SHARE FOR 2 SECONDS LEAVES A GAME"
+    elif grep -q "BLUETOOTH WOULD NOT SWITCH ON" "$log"; then m="BLUETOOTH WOULD NOT SWITCH ON|OVER SSH TRY: SUDO RFKILL UNBLOCK ALL|THEN: SUDO SYSTEMCTL RESTART BLUETOOTH"
+    else m="NO CONTROLLER CONNECTED|PUT IT IN PAIRING MODE AND TRY AGAIN|DETAILS: $log"; fi
+    PG_MENU_MODE=msg PG_MENU_MSG="$m" "$BUILD/apps/menu/menu" --frames 420 >/dev/null 2>&1 || true
+}
+cmd_pad() {
+    while :; do
+        kind=$(PG_MENU_MODE=padmenu "$BUILD/apps/menu/menu") || break
+        case $kind in
+            ps5|xbox) pad_pair "$kind";;
+            custom)   cfg=${XDG_CONFIG_HOME:-$HOME/.config}/pi-games; mkdir -p "$cfg"
+                      PG_MENU_MODE=padmap PG_PADMAP_FILE="$cfg/gamecontrollerdb.txt" "$BUILD/apps/menu/menu" >/dev/null || true;;
+            *) break;;
+        esac
+    done
+}
+
+# On-screen touch menu: pick a game, play it, come back to the menu. A parent leaving a game lands in the menu again;
+# leaving the menu itself the same way ends the loop. Shows installed games, else the games built in the repo (plain "make").
+# Where a game built from the repo lives: "make" builds into build/, "pg update" into $BUILD. Take the newer one.
+game_exe() {
+    a=$ROOT/build/games/$1/$1; b=$BUILD/games/$1/$1
+    if [ -x "$a" ] && [ -x "$b" ]; then if [ "$b" -nt "$a" ]; then echo "$b"; else echo "$a"; fi
+    elif [ -x "$b" ]; then echo "$b"
+    elif [ -x "$a" ]; then echo "$a"; fi
+}
+
+# Web remote (tools/pgweb.c): a small web server so a browser on the same network can see and touch the screen.
+# It runs while the menu runs. On by default; "pg remote off" keeps it off. There is no login, so only use it on a
+# network you trust.
+REMOTE_PORT=${PG_REMOTE_PORT:-8080}
+remote_ip() { hostname -I 2>/dev/null | awk '{ print $1 }'; }
+remote_stop() {
+    if [ -f "$PG_HOME/pgweb.pid" ]; then kill "$(cat "$PG_HOME/pgweb.pid")" 2>/dev/null || true; rm -f "$PG_HOME/pgweb.pid"; fi
+}
+remote_start() {
+    remote_stop
+    [ -f "$PG_HOME/remote-off" ] && return 0
+    make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} tools >/dev/null 2>&1 || return 0
+    [ -x "$BUILD/tools/pgweb" ] || return 0
+    mkdir -p "$PG_HOME"
+    "$BUILD/tools/pgweb" --port "$REMOTE_PORT" >/dev/null 2>&1 &
+    echo $! > "$PG_HOME/pgweb.pid"
+    PG_REMOTE=1; export PG_REMOTE
+    ip=$(remote_ip)
+    if [ -n "$ip" ]; then PG_REMOTE_URL="http://$ip:$REMOTE_PORT"; export PG_REMOTE_URL; fi
+}
+cmd_remote() {
+    mkdir -p "$PG_HOME"
+    case ${1:-status} in
+    on)  rm -f "$PG_HOME/remote-off"; echo "web remote on: it starts with the menu (restart the menu, or reboot). Address: http://$(remote_ip):$REMOTE_PORT";;
+    off) : > "$PG_HOME/remote-off"; remote_stop; echo "web remote off";;
+    status)
+        if [ -f "$PG_HOME/remote-off" ]; then echo "web remote: off"
+        elif [ -f "$PG_HOME/pgweb.pid" ] && kill -0 "$(cat "$PG_HOME/pgweb.pid")" 2>/dev/null; then echo "web remote: running at http://$(remote_ip):$REMOTE_PORT"
+        else echo "web remote: on, not running (it runs while the menu runs). Address: http://$(remote_ip):$REMOTE_PORT"; fi;;
+    *) die "usage: pg remote on|off|status";;
+    esac
+}
+
+cmd_menu() {
+    make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} apps >/dev/null || die "could not build the menu"
+    menu=$BUILD/apps/menu/menu
+    remote_start
+    { printf '\033[?25l' > /dev/tty; } 2>/dev/null || true      # no blinking text cursor behind or between games
+    if command -v nmcli >/dev/null 2>&1 && ! have_saved_wifi; then cmd_wifi; fi      # first boot: no Wi-Fi saved yet
+    list=$(mktemp)
+    trap 'rm -f "$list"; remote_stop' EXIT INT TERM
+    while :; do
+        mode=installed
+        if [ -s "$INSTALLED/index.tsv" ]; then
+            awk -F'\t' '{ d = $5; sub(/\/$/, "", d); print $1 "\t" d "/icon.bmp" }' "$INSTALLED/index.tsv" > "$list"
+        else
+            mode=repo; : > "$list"
+            for d in "$ROOT"/games/*/; do
+                id=$(basename "$d")
+                case $id in _*) continue;; esac
+                if [ -n "$(game_exe "$id")" ] && [ -f "$d/icon.bmp" ]; then printf '%s\t%s\n' "$id" "$d/icon.bmp" >> "$list"; fi
+            done
+        fi
+        [ -s "$list" ] || die "no games to show: run 'make' in the repo, or 'pg subscribe ... && pg sync'"
+        id=$(PG_MENU_LIST="$list" "$menu") || break
+        [ -n "$id" ] || break
+        case $id in
+            @wifi)  cmd_wifi; continue;;
+            @setup) "$menu" --setup || true; continue;;
+            @pad)   cmd_pad; continue;;
+            @update) cmd_update; rm -f "$list"; remote_stop; exec "$self" menu;;       # restart with the new script and menu
+        esac
+        if [ "$mode" = installed ]; then ( cd "$INSTALLED/$id" && "./$id" ) || true
+        else exe=$(game_exe "$id"); [ -n "$exe" ] && { "$exe" || true; }; fi
+    done
+}
+
+cmd=${1:-help}
+[ $# -gt 0 ] && shift
+case $cmd in
+    list)          cmd_list "$@";;
+    channels)      cat_ channels;;
+    subscribe)     cmd_subscribe "$@";;
+    unsubscribe)   cmd_unsubscribe "$@";;
+    subscriptions) [ -f "$SUBS" ] && cat "$SUBS" || echo "(none)";;
+    sync)          cmd_sync "$@";;
+    installed)     cmd_installed;;
+    run)           cmd_run "$@";;
+    menu)          cmd_menu;;
+    wifi)          cmd_wifi;;
+    remote)        cmd_remote "$@";;
+    gamepad)       make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} apps >/dev/null; cmd_pad;;
+    update)        make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} apps >/dev/null; cmd_update;;
+    autostart)     cmd_autostart "$@";;
+    setup)         make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} apps >/dev/null && exec "$BUILD/apps/menu/menu" --setup;;
+    catalog)       cat_ catalog;;
+    validate)      cat_ validate "$@";;
+    env)           echo "repo:      $ROOT"; echo "home:      $PG_HOME"; echo "installed: $INSTALLED"; echo "build:     $BUILD";;
+    help|-h|--help) sed -n '2,24p' "$self" | sed 's/^# \{0,1\}//';;
+    *)             die "unknown command '$cmd' (try: pg help)";;
+esac

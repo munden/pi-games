@@ -1,0 +1,44 @@
+# roll-up test: the ball starts at about (480,380) on screen and rolls toward a held finger.
+# 1. ten fingers at once early on (also what a 300-tick smoke run sees)
+fuzz 20 90 10
+# 2. a second finger and a flat palm while one finger steers: the oldest finger must win, nothing may break
+hold 112 70 0 310 380
+hold 150 25 1 700 300
+hold 160 25 2 200 450
+# 3. mow the table in short lanes (up, a step right, down, a step right ...): one held finger per leg, ~170 px from the ball = nearly full speed
+hold 190 85 0 480 210
+hold 277 24 0 650 380
+hold 303 150 0 480 535
+hold 455 24 0 650 380
+hold 481 150 0 480 210
+hold 633 24 0 650 380
+hold 659 150 0 480 535
+hold 811 24 0 650 380
+hold 837 150 0 480 210
+hold 989 24 0 650 380
+hold 1015 150 0 480 535
+hold 1167 24 0 650 380
+hold 1193 150 0 480 210
+hold 1345 24 0 650 380
+hold 1371 150 0 480 535
+hold 1523 24 0 650 380
+hold 1549 150 0 480 210
+hold 1701 24 0 650 380
+hold 1727 150 0 480 535
+hold 1879 24 0 650 380
+hold 1905 150 0 480 210
+hold 2057 24 0 650 380
+hold 2083 150 0 480 535
+hold 2235 24 0 650 380
+hold 2261 150 0 480 210
+hold 2413 24 0 650 380
+hold 2439 150 0 480 535
+hold 2591 24 0 650 380
+hold 2617 150 0 480 210
+hold 2769 24 0 650 380
+hold 2795 150 0 480 535
+hold 2947 24 0 650 380
+hold 2973 150 0 480 210
+hold 3125 24 0 650 380
+# 4. end of the test: all ten fingers going wild
+fuzz 3161 240 10

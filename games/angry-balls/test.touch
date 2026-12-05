@@ -1,0 +1,8 @@
+# Angry Balls: swipe shot, tap special in flight, second shot, forward swipe, then ten fingers.
+drag 8 10 0 300 330 520 240
+tap  45 1 500 200
+drag 125 10 0 280 360 500 230
+drag 215 8 0 300 300 520 230
+tap  232 0 795 487
+tap  244 1 144 200
+fuzz 250 50 10

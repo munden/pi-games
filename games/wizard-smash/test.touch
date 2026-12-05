@@ -1,0 +1,39 @@
+# wizard-smash test script. The game starts in area 1 with the ice staff.
+# --- accident rules: none of these may change the staff or the area, or cast from a button
+down 2 6 300 470            # starts in the scene, slides onto the staff button and lets go there: nothing
+move 12 6 200 470
+move 22 6 120 470
+move 28 6 74 470
+up 36 6 74 470
+# ice on the cottage: freeze, shatter, drag
+tap 40 2 430 330
+tap 50 2 430 330
+drag 56 14 2 300 360 560 360
+down 74 5 70 470            # starts on the staff button, slides off: no switch, no spell
+move 80 5 150 420
+up 92 5 220 380
+# the staff button: a tap inside the drawn disc switches (ice -> fire); a tap just outside it casts instead
+tap 96 4 112 470
+tap 106 3 124 470
+tap 114 3 430 330
+tap 126 3 520 300
+tap 138 3 330 330
+# fire -> cut, two slashes through the building
+tap 150 0 70 470
+drag 160 14 2 300 330 640 300
+drag 178 12 2 440 130 500 330
+# cut -> black hole: hold, grow, release
+tap 196 0 70 470
+hold 206 70 2 470 300
+# the place button needs a deliberate hold: resting on it after sliding in does nothing, a quick tap does nothing
+down 284 7 600 470
+move 292 7 800 470
+move 300 7 890 470
+up 352 7 890 470
+tap 312 4 890 470
+# hold it for real: next place after the fade
+hold 358 60 1 890 470
+fuzz 410 50 10
+tap 480 0 70 470
+tap 510 3 430 330
+fuzz 530 140 10
