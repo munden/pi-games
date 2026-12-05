@@ -1307,3 +1307,141 @@ texture; the short-route connector now carries parked cars, a gantry, a footbrid
 Known limits: the prop kit has no extension hook, so there are no new prop shapes; the Marina connector cannot take roadside props (rules do not map
 onto connectors); forks were left out because the gore between the roads showed water with these ground types (junctions are used instead);
 `FLAT` ground ends 28 m from the road, so far fields show the sea plane.  Nothing here was run on the Pi or the touch frame.
+
+## Tour expansion
+
+The six-track, 36-event career is replaced by a **tour of the world's 15 locations** in three regions (Sunward Coast, Iron Basin, Frost and Wild)
+with their link routes.  Files: `flow.h` (internal header), `flow_data.c` (event table, unlock rules, medal targets), `flow_tour.c` (availability,
+route info, measuring and self-test tools), `flow_targets.c` (generated pace table), `flow_route.c` (road loading, best times), `save.c` (record v2),
+`menu_map.c` + `menu_map_art.c` (world map, location screen, event card, pictograms), and edits to `menu_card.c`, `menu_car.c`, `menu_results.c`,
+`menu_title.c`, `menu_nav.c`, `hud.c`, `flow.c`.  Nothing here ran on the Pi, a real controller or the touch frame.
+
+### The tour: 120 events
+
+The table has **120 events**, 42 on the Sunward Coast, 42 in Iron Basin and 36 in Frost and Wild.  Frost and Wild (Glacier Pass, Fjord Shelf, Redrock
+Canyon, Rainforest Spur, Cinder Rim) is not built yet, so its 36 events, and every event or series leg that touches an unbuilt location or link, are
+**hidden** (`br_ev_available`: location built, route exists, mode allowed on the road).  They appear by themselves when `br_loc_built()` turns true;
+`BR_TOURTEST=1 BR_TOURTEST_ALL=1` pretends everything is built and checks the whole table.  **84 events are playable in this build.**
+
+| Region | Race | Rampage | Duel | Hot lap | Elimination | Series | Total |
+|---|---|---|---|---|---|---|---|
+| Sunward Coast | 20 | 5 | 6 | 5 | 4 | 2 | 42 |
+| Iron Basin | 19 | 5 | 5 | 6 | 3 | 4 | 42 |
+| Frost and Wild (hidden) | 14 | 5 | 5 | 6 | 3 | 3 | 36 |
+
+* **Roads**: every location lists its own events (opener, grand, wreckers, duel, knockout, loan) over its full lap, reverse lap, short and long loops
+  (a location's named routes are used where it has them: Gull Head village short and headland loop, Terracotta hill and valley loops, Marina cliff
+  loop, Skyline park cut, Stack short cut, Refinery tank farm, Airfield apron cut, Silo dog-leg cut) and one or two **link routes** per location.
+  A link is a one-way road between two locations; events on it are Race or Duel only, and a Series leg may be one.  `br_flow_mode_allowed(mode,
+  open_route)` is the rule (Rampage, Elimination and Hot Lap need a lap line and are never put on a link; a dev switch that does falls back to the
+  layout's closed route).
+* **Series** chain two or three locations through link routes: Coast Cup (Gull Head, link, Terracotta Hills), Sunward Cup (Quarry Run, link, Old Canal
+  Town), Skyline Cup, Iron Cup, Runway Cup and the grand series legs.  Points 6 4 3 2 1 0 as before.  Rampage always has 7 rivals.
+* **Rivals**: difficulty is a function of the event only (position in the tour, 0.10 at the first event, 0.95 at the last), so a retry is the same race.
+* **Classes and cars**: the coast is Compact, Iron Basin Sport (opens with gold in COAST CUP) and Super (gold in IRON CUP), hot laps loan a Super car.
+  Duels name a car as their reward (win to unlock); WASP needs 15 career wrecks, TALON 25,000 career points.
+* **Legacy tracks**: the six old tracks are no longer in the tour; `BR_TRACKFORCE=0..5` still loads them for development.
+
+### Unlock flow
+
+Everything is derived from the save record (nothing is stored twice):
+
+1. An event opens when its **location** is open and its **gate** is met.  Gates are a medal in a named event (bronze or better, or gold), a medal count or
+   a points count.  The first event of every location has no gate.
+2. A **location** opens with medals earned in its own region: `0 3 8 14 20` (Sunward Coast), `0 4 9 15 21` (Iron Basin), `0 4 9 15 21` (Frost and Wild).  The first
+   place of each region is open once the region is.
+3. A **region** opens with medals in the one before: 22 (Iron Basin), 24 (Frost and Wild).
+4. **Invitations** (flag `EF_INVITE`): NEON INVITATION (Skyline Loop) and GLACIER INVITATION are playable while their place is still closed, after gold in
+   a duel of an earlier region.
+5. Gold in **COAST CUP** opens the Sport class, gold in **IRON CUP** the Super class; **WORLD GRAND SERIES** (Gull Head, Silo Plains reverse, Cinder Rim) opens
+   after gold in IRON GRAND SERIES, which opens after gold in the RUNWAY CUP, and so on up the cup chain.
+6. A locked event says what opens it, on the map and in the event card.  The results screens announce new places, regions, events, cars, classes and
+   milestones once (`locs_seen`, `regions_seen`, `events_seen` in the record).
+
+`BR_TOURTEST=1` plays the table with perfect medals and checks that every available event becomes reachable (84 of 84 in this build, 120 of 120 with `BR_TOURTEST_ALL`;
+6 of 8 cars open this way, WASP and TALON need the counters).
+
+### Menus
+
+* **World map**: three region panels with five location pins each: a landmark pictogram (lighthouse, hills, sailboat, quarry crane, arch bridge, towers,
+  ramps, tank and flame, plane, silos, ice peak, fjord, mesas, tree, volcano), the name, medals earned, a lock (closed), a tick (all medals), NEW (just opened),
+  INVITED, or SOON (not built).  A strip below describes the selected place and, if it is closed, what opens it.  Stick up/down: place in a region,
+  left/right or LB/RB: region, A: open the place, Y/X: garage.
+* **Location**: the outline of the road, the **route list** (name, direction arrow, length, best time), the **event list** (medal, mode, class, NEW, invitation
+  star; locked events greyed) and the **event card** (mode, class, road, laps, rivals and distance, the medal targets, best time or medal, rival strength,
+  par time, what gold leads to, or what is needed to open it).  Up/down: event, left/right or LB/RB: neighbouring place, A: race (hot lap starts directly,
+  other modes go through the garage), B: back to the world, Y/X: garage.
+* **Garage**: the stat bars are the real class numbers (`br_handling`: top speed, boost speed, acceleration, grip, steering), scaled to the best class;
+  every car of a class drives the same, so the bars say so.
+* **Card, results, title**: the pre-race card names the place and road and fits long names; results show the road in the title band, no lap time on a link
+  route, and a page for new places.  The title shows medals earned of the playable events.
+* Everything is reachable with the stick, A, B, LB, RB and Y/X.  Text is 9 to 13 px on a 960x540 canvas in small print rows (about 6 to 8 mm on the 27" panel), 14 to 34 px for names.
+  Dev: `BR_SCREEN=map|events|car|card|race|results|title`, `BR_EVENT=n` (1-based), `BR_MAPSEL=loc,row`.
+
+### Save
+
+`progress.sav` is **record version 2** (magic `BRS2`, 1.8 KB, checksummed): a medal and a best time per event (128 slots), a best time per road (layout, route,
+direction), seen-masks for events, locations and regions, career counters, settings and the chosen car.  It is written only on events (after results, when
+a setting changes).  A **version 1** record (`BRS1`, 316 bytes, the six-track tour) is migrated: career points and wrecks, best drift and oncoming, settings,
+the chosen car and paint are kept; medals and times restart because the event numbers mean something else now (status 3, logged).  A missing,
+truncated, corrupt or foreign file starts fresh (status 0 or 2) and never crashes.  Link routes are keyed as route 0 in `route_ms`.
+
+### Medal targets (measured)
+
+Race, elimination, duel and series medals are places (1st, 2nd, 3rd; duel: win), rampage medals are wrecks per class (`{1,3,5}`, `{3,7,10}`, `{5,10,15}`).
+**Hot lap** targets and the **par time** of a race come from measured autopilot runs: `BR_AUTO=1 BR_TOURMEASURE=1 BR_TM_SEEDS=7` (restrict with `BR_TM_LAYOUTS=10,11`,
+`BR_TM_ALL=1` for every road) runs the autopilot headless on every road the tour uses, forward and reverse, in the lean tick:
+
+* **Hot lap**: a loaned Super car with unlimited boost, 7 seeds at each of the autopilot skills 0 (novice), 1 (average) and 2 (expert); the median of each,
+  less 4 s for every wreck the run had (the respawn cost).  **Gold** = 0.98 x the faster of skills 1 and 2, **silver** = the slower of the two, **bronze** = skill 0.
+  The ladder is held to at least 7 % / 8 % and at most 30 % / 25 % between steps, because the autopilots are erratic (a stall can add a minute).
+* **Par time** (race, duel, elimination): the median finish of the skill-1 autopilot in each class on that road, times the laps.  It is only a yardstick shown on the card.
+* The result is `flow_targets.c` (49 roads: 33 loops, 16 link directions; a road without a row falls back to `br_pace_estimate`, a speed-from-length
+  guess, which is what the unbuilt Frost roads would use).  Full-lap hot laps, seconds gold / silver / bronze:
+
+| Location | Length | Gold | Silver | Bronze |
+|---|---|---|---|---|
+| Gull Head | 7,824 m | 2:01.6 | 2:10.1 | 2:33.7 |
+| Terracotta Hills | 8,520 m | 2:51.4 | 3:03.4 | 3:18.4 |
+| Marina Mile | 8,472 m | 2:03.6 | 2:12.2 | 2:35.9 |
+| Quarry Run | 6,912 m | 1:38.0 | 1:45.6 | 2:00.0 |
+| Old Canal Town | 6,552 m | 2:53.2 | 3:32.9 | 3:49.9 |
+| Skyline Loop | 7,056 m | 1:45.4 | 1:52.8 | 2:01.8 |
+| Stack Interchange | 7,344 m | 1:42.0 | 1:51.5 | 2:00.4 |
+| Refinery Mile | 7,008 m | 1:53.5 | 2:06.8 | 2:16.9 |
+| Airfield Run | 7,512 m | 2:29.5 | 2:46.8 | 3:00.1 |
+| Silo Plains | 8,688 m | 2:40.4 | 2:59.3 | 3:35.5 |
+
+These are what an autopilot does, not what a person finds fair: Old Canal Town in particular is wide because the autopilot wrecks a lot there.  Expect to
+retune them once someone has played the tour with a controller.
+
+### Flow and HUD fixes
+
+* **Rumble** (T4): the pause-menu setting now governs every pulse the crash module starts (wreck start and end, wall hit, boost start, landing): with it off the flow
+  cancels the pulse on the pad the game uses in the same tick (before the mode checks, so a wreck in the crash camera is covered).  Whether a 1 ms zero pulse stops a
+  motor on real hardware is not verified.
+* **Minimap**: drawn after the pop-ups so nothing in the HUD can sit on top of it; checked in race, rampage, link and hot lap shots (top right, clear of the corners).
+* **Progress plate of a link route**: distance left, percent and the finish bar are right (35 % at 0.8 of 2.28 km in a shot).
+
+### Dev tools
+
+`BR_TOURDUMP=1` (roads and lengths), `BR_TOURMEASURE=1` (above), `BR_TOURTEST=1` / `BR_TOURTEST_ALL=1` (table and unlock checks), `BR_SAVE_PRESET=fresh|mid|iron|all`,
+`BR_AUTO=1` with `BR_AUTO_SKILL=0..2` and `BR_SIMX=n` walks the open events of the tour in table order (each once per run).
+
+### Verification and known weak points
+
+Verified headless on a dev machine (desktop only; **nothing ran on the Pi, a controller or the touch frame**; `tested = desktop`):
+
+* `make check` and `make check SAN=1` pass.  Every one of the 120 events was started with `BR_EVENT=n` in the plain and the ASan/UBSan build (90 frames each): no crash or
+  sanitizer report; the log shows the right place, route, mode and rivals (Rampage 7, Duel 1, Hot lap 0; no Rampage, Elimination or Hot lap on a link).  Peak `tris_max` 8,831.
+* The autopilot (`BR_AUTO_SKILL=2`) played events through results, medals and unlocks (new events, cars, class, milestones, new places) and a whole COAST CUP
+  with a link leg (gold, Sport class opened).  `BR_TOURTEST` reaches 84 of 84 events (120 of 120 with `BR_TOURTEST_ALL`).
+* Save: a v1 record migrates (logged), a corrupt or truncated file starts fresh, a v2 record written by play reloads (world map shot).
+* Screenshots of the world map (fresh, mid, migrated, reloaded), location screen (fresh, mid, iron, scrolled), garage, card, results, new-place page, title and race HUDs
+  were looked at and reworked over two rounds.
+
+Weak points and unverified:
+
+* Frost and Wild is not built: its 36 events are hidden and untested against real roads (only the dev stand-ins and `BR_TOURTEST_ALL`).
+* Medal targets are autopilot-derived (Old Canal Town is loose); they need playtesting with a controller.  Rival difficulty per tour position is a guess.
+* `cpu3d` was only measured on a loaded dev machine (worst 1.67 ms in the loop); the Pi frame time is unverified.  Rumble cancel and text size at arm's length are unverified on hardware.

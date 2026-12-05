@@ -141,8 +141,8 @@ void menu_title_render(SDL_Renderer *r)
     float ty = 428.0f, tw = gx_text_w(30.0f, "PRESS START");
     gx_text(r, PG_W * 0.5f + 20.0f, ty, 30.0f, GXA(255, 255, 255, (uint8_t)(120 + 135 * br)), GXA(255, 214, 80, (uint8_t)(120 + 135 * br)), GXT_CENTER, "PRESS START");
     gx_button(r, GXB_START, PG_W * 0.5f + 20.0f - tw * 0.5f - 34.0f, ty + 15.0f, 34.0f);
-    char b[64]; int have, total, med = 0;
-    for (int g = 0; g < 3; g++) { br_prog_region_medals(g, &have, &total); med += have; }
-    snprintf(b, sizeof b, "RANK %s    MEDALS %d / %d", br_prog_rank_name(br_prog_rank()), med, br_ev_count() * 1);
+    char b[64]; int med = br_tour_total_medals(NULL), total = 0;
+    for (int i = 0; i < br_ev_count(); i++) if (br_ev_available(i)) total++;
+    snprintf(b, sizeof b, "RANK %s    MEDALS %d / %d", br_prog_rank_name(br_prog_rank()), med, total);
     gx_text(r, PG_W * 0.5f, 500.0f, 15.0f, GXC(190, 208, 255), GXC(120, 150, 230), GXT_CENTER, b);
 }

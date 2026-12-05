@@ -17,7 +17,7 @@ static const char *GENERAL[] = {
 const char *menu_tip(int i) { return GENERAL[((i % 6) + 6) % 6]; }
 int menu_tip_count(void) { return 6; }
 
-static const char *mode_goal(int mode)
+const char *menu_mode_goal(int mode)
 {
     switch (mode) {
     case EM_RACE:    return "FINISH IN THE TOP THREE";
@@ -30,7 +30,7 @@ static const char *mode_goal(int mode)
     return "";
 }
 
-static PG_Color mode_color(int mode)
+PG_Color menu_mode_color(int mode)
 {
     switch (mode) {
     case EM_RAMPAGE: return GX_ORANGE;
@@ -39,6 +39,18 @@ static PG_Color mode_color(int mode)
     case EM_ELIM: return GXC(190, 90, 255);
     case EM_SERIES: return GX_GREEN;
     default: return GX_CYAN;
+    }
+}
+
+/* the target of a medal (1 bronze .. 3 gold) of an event as a short word: a place, a wreck count or a lap time */
+void menu_target_text(int ev, int m, char *buf, int n)
+{
+    const BR_EventDef *e = br_ev(ev);
+    switch (e->mode) {
+    case EM_RAMPAGE: snprintf(buf, (size_t)n, "%d WRECKS", br_target_rampage(e->cls, m)); break;
+    case EM_HOTLAP: gx_fmt_time(buf, n, br_target_hotlap(ev, m), 1); break;
+    case EM_DUEL: snprintf(buf, (size_t)n, "WIN"); break;
+    default: snprintf(buf, (size_t)n, "%s", m == 3 ? "1ST" : m == 2 ? "2ND" : "3RD"); break;
     }
 }
 
@@ -55,9 +67,8 @@ void menu_card_render(SDL_Renderer *r, float t, int loaded)
 {
     const BR_Flow *f = br_flowp();
     const BR_EventDef *e = br_ev(f->ev);
-    int track = e->mode == EM_SERIES ? e->leg_track[f->leg] : e->track;
-    int laps = e->mode == EM_SERIES ? e->leg_laps[f->leg] : e->laps;
-    PG_Color mc = mode_color(e->mode);
+    int laps = br_ev_laps(e, f->leg);
+    PG_Color mc = menu_mode_color(e->mode);
     char b[96];
     if (!loaded) {
         gx_rect_grad(r, 0, 0, PG_W, PG_H, GXC(14, 20, 60), GXC(3, 4, 16));
@@ -83,30 +94,34 @@ void menu_card_render(SDL_Renderer *r, float t, int loaded)
     }
     /* place, laps, class, rivals */
     float y = 140;
-    gx_slab(r, 96 + ox, y, 420, 150, 18.0f, GXA(18, 24, 70, 225), GXA(6, 8, 30, 225));
-    gx_text(r, 134 + ox, y + 14, 16, GX_LAV, GX_LAV, GXT_NOSHADOW, "PLACE");
-    gx_text(r, 134 + ox, y + 34, 30, GX_WHITE, GX_CYAN, GXT_LEFT, br_track_title(track));
+    gx_slab(r, 96 + ox, y, 520, 150, 18.0f, GXA(18, 24, 70, 225), GXA(6, 8, 30, 225));
+    {
+        int lay = br_ev_layout(e, f->leg);
+        int lc = br_ev_loc_of_layout(lay);
+        char road[96];
+        br_tour_describe(e, f->leg, road, sizeof road);
+        gx_text(r, 134 + ox, y + 12, 14, GX_LAV, GX_LAV, GXT_NOSHADOW, lc >= 0 ? br_region_title(lc / BR_LOC_PER_REG) : "ROAD");
+        float rh = 24, rw = gx_text_w(rh, road);
+        if (rw > 440) rh = rh * 440 / rw;
+        gx_text(r, 134 + ox, y + 30 + (24 - rh) * 0.5f, rh, GX_WHITE, GX_CYAN, GXT_LEFT, road);
+    }
     if (e->mode == EM_HOTLAP) snprintf(b, sizeof b, "1 LAP   LOANED CAR");
     else if (e->mode == EM_RAMPAGE) snprintf(b, sizeof b, "3:00   %d RIVALS", e->rivals);
     else if (e->mode == EM_DUEL) snprintf(b, sizeof b, "1 RIVAL   %d LAP%s", laps, laps == 1 ? "" : "S");
-    else if (e->mode == EM_SERIES) snprintf(b, sizeof b, "RACE %d OF 3   %d LAPS", f->leg + 1, laps);
-    else snprintf(b, sizeof b, "%d LAPS   %d RIVALS", laps, e->rivals);
+    else if (e->mode == EM_SERIES) snprintf(b, sizeof b, "RACE %d OF 3   %d LAP%s", f->leg + 1, laps, laps == 1 ? "" : "S");
+    else if (br_track_is_open()) snprintf(b, sizeof b, "ONE WAY   %d RIVALS", e->rivals);
+    else snprintf(b, sizeof b, "%d LAP%s   %d RIVALS", laps, laps == 1 ? "" : "S", e->rivals);
     gx_text(r, 134 + ox, y + 78, 20, GXC(230, 238, 255), GXC(150, 180, 240), GXT_LEFT, b);
     int cls = e->mode == EM_HOTLAP ? 2 : e->cls;
     snprintf(b, sizeof b, "CLASS  %s", br_class_title(cls));
     gx_text(r, 134 + ox, y + 108, 18, GX_GOLD, GX_ORANGE, GXT_LEFT, b);
     /* the goal */
-    gx_text(r, 96 + ox, 306, 18, GX_WHITE, GXC(200, 215, 255), GXT_LEFT, mode_goal(e->mode));
+    gx_text(r, 96 + ox, 306, 18, GX_WHITE, GXC(200, 215, 255), GXT_LEFT, menu_mode_goal(e->mode));
     /* medal targets */
     float mx = 96 + ox;
     for (int m = 3; m >= 1; m--) {
-        const char *lab; char tb[24];
-        switch (e->mode) {
-        case EM_RAMPAGE: snprintf(tb, sizeof tb, "%d WRECKS", br_target_rampage(e->cls, m)); lab = tb; break;
-        case EM_HOTLAP: { gx_fmt_time(tb, sizeof tb, br_target_hotlap(f->ev, m), 1); lab = tb; break; }
-        case EM_DUEL: snprintf(tb, sizeof tb, "WIN"); lab = tb; break;
-        default: lab = m == 3 ? "1ST" : m == 2 ? "2ND" : "3RD"; break;
-        }
+        char lab[24];
+        menu_target_text(f->ev, m, lab, sizeof lab);
         if (e->mode == EM_DUEL && m < 3) continue;
         gx_slab(r, mx, 338, 150, 52, 12.0f, GXA(18, 24, 70, 230), GXA(6, 8, 30, 230));
         gx_medal(r, m, mx + 30, 364, 30, 0.0f);
@@ -117,7 +132,9 @@ void menu_card_render(SDL_Renderer *r, float t, int loaded)
     int tip = f->ev % 6;
     gx_slab(r, 96, 408, 768, 44, 14.0f, GXA(10, 14, 50, 230), GXA(4, 6, 24, 230));
     gx_star(r, 126, 430, 10.0f, GX_GOLD);
-    gx_text(r, 150, 420, 16, GXC(240, 246, 255), GXC(190, 210, 255), GXT_LEFT | GXT_NOSHADOW, menu_tip(tip));
+    float th = 16, tw = gx_text_w(th, menu_tip(tip));
+    if (tw > 700) th = th * 700 / tw;
+    gx_text(r, 150, 420 + (16 - th) * 0.5f, th, GXC(240, 246, 255), GXC(190, 210, 255), GXT_LEFT | GXT_NOSHADOW, menu_tip(tip));
     /* start prompt */
     float br = 0.6f + 0.4f * sinf(gx_clock() * 3.2f);
     gx_prompt(r, 600, 492, GXB_A, "START");

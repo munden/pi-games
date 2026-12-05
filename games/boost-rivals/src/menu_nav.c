@@ -41,6 +41,7 @@ void br_nav_poll(BR_Nav *n)
     uint32_t pr = p->pressed;
     n->a = (pr & PG_PAD_A) != 0; n->b = (pr & PG_PAD_B) != 0; n->x = (pr & PG_PAD_X) != 0; n->y = (pr & PG_PAD_Y) != 0;
     n->start = (pr & PG_PAD_START) != 0;
+    n->lb = (pr & PG_PAD_LB) != 0; n->rb = (pr & PG_PAD_RB) != 0;
     n->a_held = (p->held & PG_PAD_A) != 0;
     n->sx = p->lx; n->sy = p->ly;
     int d[4] = { (p->held & PG_PAD_UP) || p->ly < -0.55f, (p->held & PG_PAD_DOWN) || p->ly > 0.55f, (p->held & PG_PAD_LEFT) || p->lx < -0.55f, (p->held & PG_PAD_RIGHT) || p->lx > 0.55f };
@@ -53,6 +54,6 @@ void br_nav_poll(BR_Nav *n)
         held_dir[k] = d[k];
     }
     (void)prev_held; prev_held = p->held;
-    n->any = n->up | n->down | n->left | n->right | n->a | n->b | n->x | n->y | n->start;
+    n->any = n->up | n->down | n->left | n->right | n->a | n->b | n->x | n->y | n->start | n->lb | n->rb;
     if (auto_hint) { n->a = 1; n->any = 1; auto_hint = 0; }
 }

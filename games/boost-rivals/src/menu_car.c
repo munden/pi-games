@@ -7,13 +7,6 @@
 #include <stdio.h>
 #include <string.h>
 
-typedef struct { float speed, boost, grip, weight; } Stats;
-/* presentation ratings of each car (the class decides the real handling and top speed) */
-static const Stats ST[BR_NCARS] = {
-    { 0.40f, 0.50f, 0.55f, 0.45f }, { 0.38f, 0.62f, 0.62f, 0.35f }, { 0.46f, 0.55f, 0.50f, 0.55f },
-    { 0.62f, 0.60f, 0.66f, 0.50f }, { 0.66f, 0.52f, 0.60f, 0.70f }, { 0.72f, 0.66f, 0.58f, 0.58f },
-    { 0.84f, 0.78f, 0.62f, 0.55f }, { 0.92f, 0.70f, 0.68f, 0.62f },
-};
 static const char *PAINT_HOW[4] = { "STARTING PAINT", "10,000 CAREER POINTS", "30 CAREER WRECKS", "50,000 CAREER POINTS" };
 static const PG_Color SWATCH[4] = { { 220, 60, 60, 255 }, { 60, 120, 230, 255 }, { 240, 200, 60, 255 }, { 70, 200, 190, 255 } };
 
@@ -145,12 +138,23 @@ void menu_car_render(SDL_Renderer *r)
     gx_slab(r, 60, 184, 130, 26, 12.0f, cd->cls == 2 ? GX_RED : cd->cls == 1 ? GX_ORANGE : GX_CYAN_D, cd->cls == 2 ? GXC(130, 20, 30) : cd->cls == 1 ? GXC(180, 70, 20) : GXC(20, 70, 130));
     gx_text(r, 125, 190, 14, GX_WHITE, GX_WHITE, GXT_CENTER | GXT_NOSHADOW, br_class_title(cd->cls));
     /* stats */
-    static const char *lab[4] = { "SPEED", "BOOST", "GRIP", "WEIGHT" };
-    float v[4] = { ST[car].speed, ST[car].boost, ST[car].grip, ST[car].weight };
-    for (int i = 0; i < 4; i++) {
-        float y = 232 + (float)i * 32;
-        gx_text(r, 60, y, 13, GX_LAV, GX_LAV, GXT_LEFT | GXT_NOSHADOW, lab[i]);
-        gx_bar_stat(r, 150, y - 2, 170, open ? v[i] : 0.0f, i == 0 ? GX_ORANGE : i == 1 ? GX_GOLD : i == 2 ? GX_CYAN : GX_GREEN);
+    {   /* the real numbers of the car's class (br_handling): every car of a class drives the same; bars are scaled to the best class */
+        static const char *lab[5] = { "TOP SPEED", "BOOST", "ACCEL", "GRIP", "STEER" };
+        BR_ClassStats cs[3]; const BR_Handling *hd[3];
+        float mx[5] = { 0, 0, 0, 0, 0 };
+        for (int c = 0; c < 3; c++) {
+            br_class_stats(c, &cs[c]); hd[c] = br_handling(c);
+            float vv[5] = { cs[c].top_kmh, cs[c].boost_kmh, cs[c].accel, cs[c].grip, hd[c]->steer_low };
+            for (int i = 0; i < 5; i++) if (vv[i] > mx[i]) mx[i] = vv[i];
+        }
+        int c = cd->cls < 0 || cd->cls > 2 ? 0 : cd->cls;
+        float v[5] = { cs[c].top_kmh, cs[c].boost_kmh, cs[c].accel, cs[c].grip, hd[c]->steer_low };
+        for (int i = 0; i < 5; i++) {
+            float y = 226 + (float)i * 28;
+            gx_text(r, 60, y, 12, GX_LAV, GX_LAV, GXT_LEFT | GXT_NOSHADOW, lab[i]);
+            gx_bar_stat(r, 160, y - 1, 150, open ? v[i] / (mx[i] > 0 ? mx[i] : 1.0f) : 0.0f, i == 0 ? GX_ORANGE : i == 1 ? GX_GOLD : i == 2 ? GX_GREEN : i == 3 ? GX_CYAN : GXC(190, 120, 255));
+            if (open && i < 2) { char nb[24]; snprintf(nb, sizeof nb, "%d", (int)(v[i] + 0.5f)); gx_text(r, 322, y, 11, GX_WHITE, GXC(200, 215, 255), GXT_LEFT | GXT_NOSHADOW, nb); }
+        }
     }
     /* the condition for a locked car */
     if (!open) {

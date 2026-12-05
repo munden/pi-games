@@ -41,7 +41,7 @@ void menu_results_enter(void)
         if (R->mode == EM_SERIES) add(PK_STAND, 0);
         for (int c = 0; c < BR_NCARS; c++) if (R->new_cars & (1u << c)) add(PK_UCAR, c);
         if (R->new_class > 0) add(PK_UCLASS, R->new_class);
-        if (R->new_ms || R->new_events > 0 || R->new_region >= 0) add(PK_UMISC, 0);
+        if (R->new_ms || R->new_events > 0 || R->new_region >= 0 || R->new_locs) add(PK_UMISC, 0);
         if (!series_mid(R)) add(PK_CAREER, 0);
         add(PK_END, 0);
     }
@@ -54,7 +54,7 @@ void menu_results_goto(const char *w)
     int want = -1;
     if (!strcmp(w, "points")) want = PK_POINTS; else if (!strcmp(w, "unlock")) want = PK_UCAR; else if (!strcmp(w, "class")) want = PK_UCLASS;
     else if (!strcmp(w, "end")) want = PK_END; else if (!strcmp(w, "standings")) want = PK_STAND; else if (!strcmp(w, "results") || !strcmp(w, "medal")) want = PK_FINISH;
-    else if (!strcmp(w, "fail")) want = PK_FAIL;
+    else if (!strcmp(w, "fail")) want = PK_FAIL; else if (!strcmp(w, "misc")) want = PK_UMISC;
     for (int i = 0; i < np; i++) if (pages[i].kind == want) { cur = i; pt = 0; break; }
     if (want == PK_CAREER) for (int i = 0; i < np; i++) if (pages[i].kind == PK_CAREER) { cur = i; pt = 0; }
 }
@@ -185,7 +185,7 @@ static void draw_finish(SDL_Renderer *r, const BR_Result *R)
     /* small facts */
     float y = 336;
     if (R->mode != EM_RAMPAGE && R->mode != EM_HOTLAP) { gx_fmt_time(t, sizeof t, R->time, 1); snprintf(b, sizeof b, "TOTAL TIME   %s", t); gx_text(r, 90, y, 20, GX_WHITE, GX_LAV, GXT_LEFT, b); y += 32; }
-    if (R->best_lap > 0) { gx_fmt_time(t, sizeof t, R->best_lap, 1); snprintf(b, sizeof b, "BEST LAP   %s", t); gx_text(r, 90, y, 20, GX_WHITE, GX_LAV, GXT_LEFT, b); y += 32; }
+    if (R->best_lap > 0 && !br_track_is_open()) { gx_fmt_time(t, sizeof t, R->best_lap, 1); snprintf(b, sizeof b, "BEST LAP   %s", t); gx_text(r, 90, y, 20, GX_WHITE, GX_LAV, GXT_LEFT, b); y += 32; }
     if (R->new_record) gx_text(r, 90, y, 20, GX_GREEN, GXC(30, 160, 80), GXT_LEFT, "NEW PERSONAL BEST");
 }
 
@@ -234,7 +234,7 @@ static void draw_points(SDL_Renderer *r, const BR_Result *R, int records_only)
     }
     char t[24];
     float y = records_only ? 150 : 290;
-    if (R->best_lap > 0) { gx_fmt_time(t, sizeof t, R->best_lap, 1); gx_text(r, 620, y, 13, GX_LAV, GX_LAV, GXT_LEFT | GXT_NOSHADOW, "BEST LAP"); gx_text(r, 880, y - 2, 18, GX_WHITE, GX_WHITE, GXT_RIGHT | GXT_NOSHADOW, t); y += 34; }
+    if (R->best_lap > 0 && !br_track_is_open()) { gx_fmt_time(t, sizeof t, R->best_lap, 1); gx_text(r, 620, y, 13, GX_LAV, GX_LAV, GXT_LEFT | GXT_NOSHADOW, "BEST LAP"); gx_text(r, 880, y - 2, 18, GX_WHITE, GX_WHITE, GXT_RIGHT | GXT_NOSHADOW, t); y += 34; }
     snprintf(b, sizeof b, "%d M", (int)R->longest_drift); gx_text(r, 620, y, 13, GX_LAV, GX_LAV, GXT_LEFT | GXT_NOSHADOW, "LONGEST DRIFT"); gx_text(r, 880, y - 2, 18, GX_ORANGE, GX_ORANGE, GXT_RIGHT | GXT_NOSHADOW, b); y += 34;
     snprintf(b, sizeof b, "%d M", (int)R->longest_oncoming); gx_text(r, 620, y, 13, GX_LAV, GX_LAV, GXT_LEFT | GXT_NOSHADOW, "LONGEST ONCOMING"); gx_text(r, 880, y - 2, 18, GX_RED, GX_RED, GXT_RIGHT | GXT_NOSHADOW, b);
 }
@@ -293,8 +293,13 @@ static void draw_umisc(SDL_Renderer *r, const BR_Result *R)
     gx_text(r, 240, 128, 22, GX_GOLD, GX_ORANGE, GXT_LEFT, "UNLOCKED");
     float y = 180;
     char b[80];
-    if (R->new_region >= 0) { snprintf(b, sizeof b, "NEW REGION  %s", br_region_title(R->new_region)); gx_text(r, 240, y, 20, GX_WHITE, GX_CYAN, GXT_LEFT, b); y += 40; }
-    if (R->new_events > 0) { snprintf(b, sizeof b, "%d NEW EVENT%s", R->new_events, R->new_events == 1 ? "" : "S"); gx_text(r, 240, y, 20, GX_WHITE, GXC(150, 200, 255), GXT_LEFT, b); y += 40; }
+    if (R->new_region >= 0) { snprintf(b, sizeof b, "NEW REGION  %s", br_region_title(R->new_region)); gx_diamond(r, 252, y + 11, 9, GX_CYAN, GX_CYAN_D); gx_text(r, 280, y, 20, GX_WHITE, GX_CYAN, GXT_LEFT, b); y += 40; }
+    for (int l = 0; l < BR_NLOC && y < 300; l++) if (R->new_locs & (1u << l)) {
+        snprintf(b, sizeof b, "NEW PLACE  %s", br_loc_title(l));
+        mapart_pictogram(r, l, 252, y + 12, 28, gx_clock(), 1);
+        gx_text(r, 280, y, 20, GX_WHITE, GX_CYAN, GXT_LEFT, b); y += 40;
+    }
+    if (R->new_events > 0) { snprintf(b, sizeof b, "%d NEW EVENT%s", R->new_events, R->new_events == 1 ? "" : "S"); gx_diamond(r, 252, y + 11, 9, GXC(150, 200, 255), GX_CYAN_D); gx_text(r, 280, y, 20, GX_WHITE, GXC(150, 200, 255), GXT_LEFT, b); y += 40; }
     for (int m = 0; m < br_milestone_count(); m++) if (R->new_ms & (1u << m)) {
         const BR_Milestone *ms = br_milestone(m);
         char n[24]; gx_fmt_int(n, sizeof n, ms->at);
@@ -358,7 +363,14 @@ void menu_results_render(SDL_Renderer *r)
     float a = gx_smooth(fminf(f->t / 0.3f, 1.0f));
     const Page *p = &pages[cur];
     if (p->kind != PK_UCAR) gx_dim(r, p->kind == PK_FINISH || p->kind == PK_UCLASS ? 0.25f : 0.5f);
-    const char *title = br_ev(R->ev)->name, *sub = br_mode_name(R->mode);
+    const char *title = br_ev(R->ev)->name;
+    char subbuf[120];
+    {   /* the subtitle names the mode and the road that was driven (a series: the leg) */
+        char road[96];
+        br_tour_describe(br_ev(R->ev), R->mode == EM_SERIES ? R->leg : 0, road, sizeof road);
+        snprintf(subbuf, sizeof subbuf, "%s   %s", br_mode_name(R->mode), road);
+    }
+    const char *sub = subbuf;
     switch (p->kind) {
     case PK_FINISH: draw_finish(r, R); break;
     case PK_POINTS: draw_points(r, R, p->arg); break;

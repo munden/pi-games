@@ -327,7 +327,6 @@ void hud_draw_race(SDL_Renderer *r)
     const BR_EventDef *e = br_ev(br_flowp()->ev);
     if (e->mode == EM_RAMPAGE) draw_rampage_counter(r, e); else draw_position(r, e);
     if (br_track_is_open() && e->mode != EM_RAMPAGE && e->mode != EM_HOTLAP) hud_draw_route_plate(r, plate); else draw_lap_plate(r, e);
-    hud_draw_minimap(r);
     if (e->mode == EM_DUEL) {
         int rival = br_race_car_at(br_race_place(BR_PLAYER) == 1 ? 2 : 1);
         if (rival >= 0) gx_textf(r, 132, 92, 14, GX_LAV, GX_LAV, GXT_NOSHADOW, "VS %s", flow_driver_name(rival));
@@ -336,6 +335,7 @@ void hud_draw_race(SDL_Renderer *r)
     draw_boost(r);
     draw_risks(r);
     if (!br_crash_popup()->active) draw_awards(r);
+    hud_draw_minimap(r);                                   /* after the pop-ups, so nothing the HUD shows can sit on top of the map */
     draw_cue(r);
     draw_hot_targets(r);
     if (br_car_kmh(br_player()) > 8.0f && (br_player()->flags & BR_CF_REVERSE)) {
