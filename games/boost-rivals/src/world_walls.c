@@ -280,7 +280,13 @@ static void gantry(BR_MB *mbs[SC_N], float s)
         PG_V3 bp[4] = { pg_v3(a.x, t.pos.y + 4.0f, a.z), pg_v3(b.x, t.pos.y + 4.0f, b.z), pg_v3(b.x, t.pos.y + 7.0f, b.z), pg_v3(a.x, t.pos.y + 7.0f, a.z) };
         PG_Color bc[4] = { tint(0.9f), tint(0.9f), tint(0.9f), tint(0.9f) };
         float bt[8] = { board.u0, board.v1, board.u1, board.v1, board.u1, board.v0, board.u0, board.v0 };
-        br_mb_quad(mbs[SC_PROP], bp, bt, bc, &f, 1);
+        br_mb_quad(mbs[SC_PROP], bp, bt, bc, &f, 0);
+        /* the back (seen when the road is driven in reverse): grey sheet metal, not the sign's mirrored face */
+        PG_V3 bk = pg_v3_scale(f, -0.06f), nf = pg_v3_scale(f, -1.0f);
+        PG_V3 bq[4] = { pg_v3_add(bp[1], bk), pg_v3_add(bp[0], bk), pg_v3_add(bp[3], bk), pg_v3_add(bp[2], bk) };
+        float bu[8] = { truss.u0, truss.v1, truss.u1, truss.v1, truss.u1, truss.v0, truss.u0, truss.v0 };
+        PG_Color gc[4] = { tint(0.62f), tint(0.62f), tint(0.62f), tint(0.62f) };
+        br_mb_quad(mbs[SC_PROP], bq, bu, gc, &nf, 0);
     }
     br_mb_block(mbs[SC_PROP]);
 }

@@ -4,6 +4,7 @@
 #include "flow.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -66,6 +67,7 @@ void menu_car_update(const BR_Nav *n)
     BR_Flow *f = br_flow_rw();
     BR_SaveData *s = br_sd();
     yaw += PG_DT * 0.45f; swap_t += PG_DT; if (msg_t > 0) msg_t -= PG_DT;
+    if (getenv("BR_CARYAW")) yaw = (float)atof(getenv("BR_CARYAW")) * PG_PI / 180.0f;      /* dev: freeze the turntable at this angle (screenshots) */
     int moved = 0;
     if (n->left) { idx = (idx + nlist - 1) % nlist; moved = 1; }
     if (n->right) { idx = (idx + 1) % nlist; moved = 1; }

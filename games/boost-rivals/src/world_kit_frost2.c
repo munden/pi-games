@@ -177,36 +177,109 @@ static void kf_lightshaft(KCtx *c)         /* beams of light in the slot canyon 
 }
 
 /* ---------------------------------------------------------------- Rainforest Spur */
-static void kf_jtree(KCtx *c)              /* buttress trunk, three crown lobes, hanging vines */
+/* a rounded crown: an ellipsoid of stacked frusta, dark underneath and bright on top, so it reads as a volume and not as a card.  (cx,cy,cz) is its centre,
+ * rx/ry the radii, `layers` stacked rings of n sides; jit shifts every ring a little so no crown is a perfect stack */
+static void crown(KCtx *c, float cx, float cy, float cz, float rx, float ry, int layers, int n, float mlo, float mhi, float jit)
 {
-    float h = SZ(c, 1.0f) * (14.0f + 7.0f * kr(c, 1)), r = h * 0.045f;
-    int n = c->lod == 0 ? 6 : 5;
-    kprism_a(c, KR_BARK, kp(c, 0, -0.5f, 0), kp(c, 0, h * 0.55f, 0), r * 2.1f, r, n, 0.85f, 0);
-    if (c->lod < 2) for (int i = 0; i < 3; i++) {
-        float a = 2.1f * (float)i + kr(c, 5) * 3.0f;
-        rod(c, KR_BARK, kp(c, cosf(a) * r * 2.4f, -0.4f, sinf(a) * r * 2.4f), kp(c, cosf(a) * r * 0.7f, h * 0.25f, sinf(a) * r * 0.7f), r * 0.55f, 3);
-    }
-    float cr = h * 0.34f;
-    kprism_a(c, KRF_LEAF, kp(c, 0, h * 0.5f, 0), kp(c, 0, h * 0.82f, 0), cr, cr * 0.7f, c->lod == 0 ? 7 : c->lod == 1 ? 6 : 5, 0.95f, 1);
-    if (c->lod == 2) return;
-    kprism_a(c, KRF_LEAF, kp(c, cr * 0.6f, h * 0.62f, cr * 0.3f), kp(c, cr * 0.6f, h * 0.95f, cr * 0.3f), cr * 0.7f, cr * 0.4f, 6, 1.0f, 1);
-    if (c->lod == 0) kprism_a(c, KRF_LEAF, kp(c, -cr * 0.5f, h * 0.55f, -cr * 0.4f), kp(c, -cr * 0.5f, h * 0.86f, -cr * 0.4f), cr * 0.65f, cr * 0.4f, 6, 0.9f, 1);
-    if (c->lod == 0) for (int i = 0; i < 3; i++) {
-        float a = 2.0f * (float)i + 1.0f;
-        rod(c, KRF_LEAF, kp(c, cosf(a) * cr * 0.8f, h * 0.55f, sinf(a) * cr * 0.8f), kp(c, cosf(a) * cr * 0.8f, h * 0.2f, sinf(a) * cr * 0.8f), 0.07f, 3);
+    for (int i = 0; i < layers; i++) {
+        float t0 = (float)i / (float)layers, t1 = (float)(i + 1) / (float)layers;
+        float a0 = -1.22f + 2.44f * t0, a1 = -1.22f + 2.44f * t1;
+        float m = mlo + (mhi - mlo) * 0.5f * (t0 + t1);
+        float ox = (kr(c, 20 + i) - 0.5f) * jit, oz = (kr(c, 30 + i) - 0.5f) * jit;
+        kprism_a(c, KRF_LEAF, kp(c, cx + ox, cy + ry * sinf(a0), cz + oz), kp(c, cx + ox, cy + ry * sinf(a1), cz + oz), rx * cosf(a0), rx * cosf(a1), n, m, i == layers - 1);
     }
 }
-static void kf_fern(KCtx *c)               /* a big-leaf plant: a leafy mound, or (var bit 0) a tree fern with a scaly trunk and a leafy crown; no flat fronds */
+static void kf_jtree(KCtx *c)              /* three rainforest trees (var chosen per instance): an emergent giant with a wide umbrella, a round broadleaf, a tiered column */
 {
-    float s = SZ(c, 1.0f), h = s * (2.6f + 1.8f * kr(c, 1));
-    int ns = c->lod == 0 ? 7 : c->lod == 1 ? 6 : 5, tall = kr(c, 2) > 0.45f;
-    if (tall) {
+    int shape = (int)(kr(c, 2) * 3.0f);
+    if (shape > 2) shape = 2;
+    float sz = SZ(c, 1.0f);
+    int n = c->lod == 0 ? 7 : c->lod == 1 ? 6 : 5, L = c->lod == 0 ? 3 : 2, nt = c->lod == 0 ? 6 : 5;
+    if (shape == 0) {                                                       /* emergent giant: straight buttressed trunk, flat wide umbrella, hanging vines */
+        float h = sz * (22.0f + 8.0f * kr(c, 1)), r = h * 0.032f;
+        kprism_a(c, KR_BARK, kp(c, 0, -0.5f, 0), kp(c, 0, h * 0.8f, 0), r * 1.9f, r * 0.8f, nt, 0.9f, 0);
+        if (c->lod < 2) for (int i = 0; i < 3; i++) {
+            float a = 2.1f * (float)i + kr(c, 5) * 3.0f;
+            kprism_a(c, KR_BARK, kp(c, cosf(a) * r * 3.2f, -0.4f, sinf(a) * r * 3.2f), kp(c, cosf(a) * r * 0.5f, h * 0.2f, sinf(a) * r * 0.5f), r * 0.55f, r * 0.12f, 3, 0.85f, 0);
+        }
+        crown(c, 0, h * 0.86f, 0, h * 0.30f, h * 0.085f, L, n, 0.55f, 1.18f, h * 0.05f);
+        if (c->lod < 2) crown(c, h * 0.2f, h * 0.80f, h * 0.12f, h * 0.17f, h * 0.06f, 2, n, 0.55f, 1.1f, h * 0.04f);
+        if (c->lod == 0) {
+            crown(c, -h * 0.18f, h * 0.78f, -h * 0.1f, h * 0.15f, h * 0.055f, 2, n, 0.55f, 1.1f, h * 0.04f);
+            for (int i = 0; i < 3; i++) {
+                float a = 2.0f * (float)i + 1.0f;
+                kprism_a(c, KRF_LEAF, kp(c, cosf(a) * h * 0.2f, h * 0.8f, sinf(a) * h * 0.2f), kp(c, cosf(a) * h * 0.2f, h * 0.45f, sinf(a) * h * 0.2f), 0.08f, 0.05f, 3, 0.8f, 0);
+            }
+        }
+    } else if (shape == 1) {                                                /* round broadleaf: a short trunk, a fat dome in three lobes */
+        float h = sz * (9.0f + 4.0f * kr(c, 1)), r = h * 0.055f;
+        kprism_a(c, KR_BARK, kp(c, 0, -0.5f, 0), kp(c, 0, h * 0.55f, 0), r * 1.6f, r * 0.8f, nt, 0.9f, 0);
+        if (c->lod < 2) kprism_a(c, KR_BARK, kp(c, 0, h * 0.4f, 0), kp(c, h * 0.2f, h * 0.62f, h * 0.08f), r * 0.55f, r * 0.3f, 3, 0.85f, 0);
+        crown(c, 0, h * 0.70f, 0, h * 0.34f, h * 0.30f, L + 1, n, 0.50f, 1.22f, h * 0.05f);
+        if (c->lod < 2) crown(c, h * 0.24f, h * 0.60f, h * 0.14f, h * 0.22f, h * 0.2f, L, n, 0.5f, 1.15f, h * 0.04f);
+        if (c->lod == 0) crown(c, -h * 0.22f, h * 0.58f, -h * 0.1f, h * 0.2f, h * 0.18f, L, n, 0.5f, 1.15f, h * 0.04f);
+    } else {                                                                /* tiered column: a tall slim trunk with three flat tiers and a spire */
+        float h = sz * (15.0f + 6.0f * kr(c, 1)), r = h * 0.03f;
+        kprism_a(c, KR_BARK, kp(c, 0, -0.5f, 0), kp(c, 0, h * 0.9f, 0), r * 1.5f, r * 0.7f, nt, 0.9f, 0);
+        crown(c, 0, h * 0.50f, 0, h * 0.30f, h * 0.06f, 2, n, 0.5f, 1.15f, h * 0.03f);
+        crown(c, h * 0.02f, h * 0.67f, 0, h * 0.22f, h * 0.06f, 2, n, 0.55f, 1.2f, h * 0.03f);
+        crown(c, 0, h * 0.82f, -h * 0.02f, h * 0.14f, h * 0.06f, 2, n, 0.6f, 1.22f, h * 0.02f);
+        if (c->lod < 2) kprism_a(c, KRF_LEAF, kp(c, 0, h * 0.84f, 0), kp(c, 0, h * 1.0f, 0), h * 0.07f, 0.05f, 5, 1.2f, 1);
+    }
+}
+static void kf_fern(KCtx *c)               /* undergrowth: a tree fern (scaly trunk, leafy crown), a ground fern mound, or a banana-leaf plant; sizes vary 2x */
+{
+    float s = SZ(c, 1.0f), h = s * (2.2f + 2.2f * kr(c, 1));
+    int ns = c->lod == 0 ? 7 : c->lod == 1 ? 6 : 5;
+    float k2 = kr(c, 2);
+    if (k2 > 0.62f) {                                                       /* tree fern */
         if (c->lod < 2) kprismv(c, KR_BARK, 0, 0, -0.3f, h * 0.8f, 0.3f * s, 0.2f * s, 5, 0.8f, 0);
-        kprism_a(c, KRF_LEAF, kp(c, 0, h * 0.62f, 0), kp(c, 0, h * 0.9f, 0), h * 0.62f, h * 0.2f, ns, 1.0f, 1);
-        if (c->lod == 0) kprism_a(c, KRF_LEAF, kp(c, 0, h * 0.86f, 0), kp(c, 0, h * 1.12f, 0), h * 0.34f, h * 0.05f, ns, 1.05f, 0);
-    } else {
-        kprism_a(c, KRF_LEAF, kp(c, 0, -0.2f, 0), kp(c, 0, h * 0.62f, 0), h * 0.78f, h * 0.16f, ns, 0.95f, 1);
-        if (c->lod == 0) kprism_a(c, KRF_LEAF, kp(c, h * 0.3f, -0.2f, h * 0.2f), kp(c, h * 0.3f, h * 0.9f, h * 0.2f), h * 0.45f, h * 0.06f, 6, 1.05f, 0);
+        crown(c, 0, h * 0.82f, 0, h * 0.62f, h * 0.14f, 2, ns, 0.6f, 1.2f, 0.2f);
+        if (c->lod == 0) crown(c, 0.15f * h, h * 1.02f, 0.1f * h, h * 0.3f, h * 0.12f, 2, ns, 0.8f, 1.3f, 0.1f);
+    } else if (k2 > 0.30f) {                                                /* ground fern mound: wide and low, bright at the rim of the fronds */
+        crown(c, 0, h * 0.18f, 0, h * 0.85f, h * 0.30f, 2, ns, 0.55f, 1.15f, 0.3f);
+        if (c->lod == 0) crown(c, h * 0.35f, h * 0.15f, h * 0.2f, h * 0.45f, h * 0.2f, 2, 6, 0.6f, 1.2f, 0.2f);
+    } else {                                                                /* banana plant: a pseudo-trunk with a tuft of big leaves on spokes */
+        if (c->lod < 2) kprismv(c, KR_BARK, 0, 0, -0.3f, h * 0.9f, 0.2f * s, 0.14f * s, 5, 1.05f, 0);
+        for (int i = 0; i < (c->lod == 0 ? 5 : 3); i++) {
+            float a = 1.25f * (float)i + kr(c, 6) * 3.0f;
+            kprism_a(c, KRF_LEAF, kp(c, 0, h * 0.9f, 0), kp(c, cosf(a) * h * 0.85f, h * 0.7f, sinf(a) * h * 0.85f), 0.05f * s, h * 0.2f, 4, 1.15f, 0);
+        }
+    }
+}
+static void kf_fallen(KCtx *c)             /* a fallen trunk with a root plate, a mossy top and snapped branches, lying beside the road */
+{
+    float s = SZ(c, 1.0f), len = s * (6.0f + 5.0f * kr(c, 1)), r = 0.5f * s, x = 4.0f + 3.0f * kr(c, 3), a = (kr(c, 2) - 0.5f) * 1.3f;
+    float dx = cosf(a) * len * 0.5f, dz = sinf(a) * len * 0.5f;
+    kprism_a(c, KR_BARK, kp(c, x - dx, r * 0.9f, -dz), kp(c, x + dx, r * 0.75f, dz), r, r * 0.7f, c->lod == 0 ? 7 : 5, 0.85f, 1);
+    if (c->lod == 2) return;
+    kprism_a(c, KRF_LEAF, kp(c, x - dx * 0.8f, r * 1.55f, -dz * 0.8f), kp(c, x + dx * 0.5f, r * 1.35f, dz * 0.5f), r * 0.55f, r * 0.45f, 5, 1.0f, 1);
+    kprism_a(c, KR_BARK, kp(c, x - dx - 0.2f, r * 1.1f, -dz), kp(c, x - dx + 0.15f, r * 1.1f, -dz), r * 1.7f, r * 1.5f, 6, 0.7f, 1);
+    if (c->lod == 0) for (int i = 0; i < 2; i++) {
+        float t = 0.3f + 0.4f * (float)i;
+        kprism_a(c, KR_BARK, kp(c, x + dx * (2 * t - 1), r * 1.2f, dz * (2 * t - 1)), kp(c, x + dx * (2 * t - 1) + 0.9f, r * 1.2f + 1.0f, dz * (2 * t - 1) + 0.5f), r * 0.2f, r * 0.08f, 3, 0.8f, 0);
+    }
+}
+static void kf_bush(KCtx *c)               /* broad leafy shrub: two or three dark-to-bright domes */
+{
+    float s = SZ(c, 1.0f), h = s * (1.6f + 1.2f * kr(c, 1));
+    int n = c->lod == 0 ? 7 : 5;
+    crown(c, 0, h * 0.5f, 0, h * 0.8f, h * 0.5f, 3, n, 0.5f, 1.2f, h * 0.1f);
+    if (c->lod < 2) crown(c, h * 0.7f, h * 0.35f, h * 0.3f, h * 0.5f, h * 0.35f, 2, 6, 0.5f, 1.15f, h * 0.05f);
+}
+static void kf_stream(KCtx *c)             /* a stream glimpsed between the trees: a winding strip of water on the ground, mossy boulders along its bank */
+{
+    float x = 4.0f + 3.0f * kr(c, 3), hw = 2.2f + 1.0f * kr(c, 1), z0 = -30.0f;
+    int seg = 6;
+    for (int i = 0; i < seg; i++) {
+        float za = z0 + 10.0f * (float)i, zb = za + 10.0f;
+        float xa = x + 3.0f * sinf((float)i * 1.1f + kr(c, 2) * 6.0f), xb = x + 3.0f * sinf((float)(i + 1) * 1.1f + kr(c, 2) * 6.0f);
+        kquad(c, KR_WATER, kp(c, xa - hw, 0.22f, za), kp(c, xa + hw, 0.22f, za), kp(c, xb + hw, 0.22f, zb), kp(c, xb - hw, 0.22f, zb), 1.1f, pg_v3(0, 1, 0), 1);
+        if (c->lod < 2) {
+            float bx0 = xa - hw - 0.8f, bz = za + 4.0f * kr(c, 10 + i);
+            kprism_a(c, KR_ROCK, kp(c, bx0, 0, bz), kp(c, bx0, 0.9f + 0.6f * kr(c, 20 + i), bz), 0.9f, 0.5f, 5, 0.9f, 1);
+            kprism_a(c, KRF_LEAF, kp(c, bx0, 0.85f, bz), kp(c, bx0, 1.2f, bz), 0.55f, 0.3f, 5, 1.0f, 1);
+        }
     }
 }
 static void kf_cabin(KCtx *c)              /* log cabin with a porch and a stone chimney */
@@ -389,6 +462,9 @@ static const KPropDef KT2[KPX_SPAN] = {
     [KPX_ASHCLOUD - KPX_FROST0] = { "f-ashcloud", kf_ashcloud, 10, 0 },
     [KPX_CHURCH - KPX_FROST0] = { "f-church", kf_church, 14, 0 },
     [KPX_FISHRACK - KPX_FROST0] = { "f-fishrack", kf_fishrack, 8, 0 },
+    [KPX_FALLEN - KPX_FROST0] = { "f-fallen", kf_fallen, 8, 0 },
+    [KPX_BUSH - KPX_FROST0] = { "f-bush", kf_bush, 3, 0 },
+    [KPX_STREAM - KPX_FROST0] = { "f-stream", kf_stream, 32, 0 },
 };
 
 const KPropDef *kitx_frost2(int id)

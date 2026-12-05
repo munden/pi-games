@@ -80,10 +80,11 @@ int br_loc_map(int k, float *xy, int max_pts)
     float x = 0, y = 0, h = 0;                      /* heading 0 = north, + turns right */
     int n = 0;
     xy[0] = x; xy[1] = y; n = 1;
+    float tot = path_len(l->track.path, l->track.npath), step = fmaxf(25.0f, tot / (float)(max_pts - 2));   /* long laps: coarser steps, never truncated */
     for (int i = 0; i < l->track.npath && l->track.path[i].op != TC_END; i++) {
         const TCmd *c = &l->track.path[i];
         float len = c->op == TC_STRAIGHT ? c->a : c->a * fabsf(c->b) * PG_PI / 180.0f;
-        int steps = (int)ceilf(len / 25.0f);
+        int steps = (int)ceilf(len / step);
         if (steps < 1) steps = 1;
         float ds = len / (float)steps;
         for (int q = 0; q < steps && n < max_pts; q++) {

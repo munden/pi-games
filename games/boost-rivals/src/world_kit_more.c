@@ -198,10 +198,30 @@ void kx_ship(KCtx *c)
 }
 void kx_damwall(KCtx *c)
 {
+    /* round 2: a dam, not a tan slab: the face is split into panels of slightly different tone (stained and sun-bleached), full-height piers between them,
+     * three dark construction courses, a row of dark spill gates at the foot and a crest parapet */
     float L = 120.0f, h = sz(c, 42.0f);
-    kwall(c, KR_CONC, 0, L * 0.5f, 0, -L * 0.5f, -6.0f, h, 12.0f, 12.0f, 0.95f, 0);
+    int np = c->lod == 0 ? 8 : 4;
+    float pw = L / (float)np;
+    for (int i = 0; i < np; i++) {
+        float z0 = -L * 0.5f + pw * (float)i, z1 = z0 + pw;
+        kwall(c, KR_CLIFF, 0, z1, 0, z0, -6.0f, h, pw, 12.0f, 0.64f + 0.38f * kr(c, 40 + i), 0);
+    }
     kroof_flat(c, KR_CONC, 3.0f, 0, 3.0f, L * 0.5f, h, 1.0f);
-    for (int i = 0; i < 6 && c->lod < 2; i++) { float z = -L * 0.5f + 10.0f + (float)i * 20.0f; box(c, KR_CONC, -0.5f, z, 0.6f, 1.2f, h * 0.55f, h, 0.8f); }
+    if (c->lod < 2) {
+        for (int i = 0; i <= np; i++) box(c, KR_CONC, -0.6f, -L * 0.5f + pw * (float)i, 0.6f, 0.9f, -6.0f, h - 1.0f, 0.66f);
+        box(c, KR_CONC, -0.45f, 0, 0.45f, L * 0.5f, h, h + 1.1f, 0.88f);
+        for (int k = 0; k < 3; k++) { float y = h * (0.27f + 0.24f * (float)k); kwall(c, KR_CONC, -0.06f, L * 0.5f, -0.06f, -L * 0.5f, y, y + 1.3f, 0, 0, 0.42f, 0); }
+    }
+    if (c->lod == 0) for (int i = 0; i < np; i++) {
+        float zc = -L * 0.5f + pw * ((float)i + 0.5f);
+        kwall(c, KR_STEEL, -0.08f, zc + 2.4f, -0.08f, zc - 2.4f, 0.0f, 5.5f, 0, 0, 0.22f, 0);
+        kwall(c, KR_CONC, -0.1f, zc + 2.8f, -0.1f, zc - 2.8f, 5.5f, 6.4f, 0, 0, 0.5f, 0);
+        for (int k = 0; k < 2; k++) {                                          /* water stains running down from the courses: dark streaks of different length */
+            float zs = zc + (k ? 4.0f : -4.2f) + (kr(c, 60 + i * 2 + k) - 0.5f) * 2.0f;
+            kwall(c, KR_CONC, -0.07f, zs + 0.55f, -0.07f, zs - 0.55f, h * (0.35f + 0.3f * kr(c, 80 + i * 2 + k)), h * 0.95f, 0, 0, 0.5f, 0);
+        }
+    }
     if (c->lod < 2) kwall(c, KR_WATER, 5.0f, 40.0f, 5.0f, -40.0f, h - 0.5f, h + 0.1f, 0, 0, 0.8f, 1);
 }
 void kx_susptower(KCtx *c)

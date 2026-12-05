@@ -51,6 +51,9 @@ enum {
     KPX_ASHCLOUD,              /* low ash cloud cards                                                                     */
     KPX_CHURCH,                /* village church: stone nave, front tower and a tall spire                                    */
     KPX_FISHRACK,              /* A-frame racks hung with drying fish                                                        */
+    KPX_FALLEN,                /* fallen mossy trunk with a root plate                                                     */
+    KPX_BUSH,                  /* broad flowering shrub                                                                   */
+    KPX_STREAM,                /* a stream glimpse: winding water strip with mossy boulders                                  */
     KPX_FROST_END
 };
 

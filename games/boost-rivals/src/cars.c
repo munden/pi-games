@@ -243,7 +243,18 @@ void br_cars_draw_ex(const BR_CarDraw *cd)
         /* additive glows are not hidden by the body: a lamp only shines toward the side it faces (head lamps forward, tail lamps backward),
          * so the camera behind a car sees its tail lamps and never the head lamps through the roof */
         PG_V3 fwd3 = pg_v3_norm(pg_v3_sub(pg_m4_apply(M, pg_v3(0, 0, -1)), org));
-        float lsz = 0.75f * fmaxf(d->lamp_w, d->lamp_h);        /* a glow no bigger than the painted lamp (the halo grows with distance in fx.c) */
+        float lsz = (0.75f + 0.45f * hl) * fmaxf(d->lamp_w, d->lamp_h);        /* a glow no bigger than the painted lamp (the halo grows with distance in fx.c) */
+        if (hl > 0.25f && dist < 85.0f) {         /* night: head lamps throw a pool on the road ahead, the tail lamps a red wash behind */
+            PG_V3 gf = pg_v3(fwd3.x, 0, fwd3.z);
+            float gl = sqrtf(gf.x * gf.x + gf.z * gf.z);
+            if (gl > 0.2f) {
+                gf = pg_v3_scale(gf, 1.0f / gl);
+                float fade = clamp01((85.0f - dist) / 35.0f);
+                PG_V3 hp = pg_m4_apply(M, pg_v3(0, d->hl.y, d->hl.z)), tp = pg_m4_apply(M, pg_v3(0, d->tl.y, d->tl.z));
+                if (model < BR_NUM_RACE_MODELS || !big) br_fx_roadglow(hp, gf, 24.0f, 3.4f, pg_rgb(255, 236, 180), 0.95f * hl * fade);
+                br_fx_roadglow(tp, pg_v3_scale(gf, -1.0f), 7.0f, 2.2f, pg_rgb(255, 30, 20), (0.60f + 0.40f * cd->brake) * hl * fade);
+            }
+        }
         for (int s = -1; s <= 1; s += 2) {
             PG_V3 t = pg_m4_apply(M, pg_v3(s * d->tl.x, d->tl.y, d->tl.z));
             float tv = clamp01(-pg_v3_dot(pg_v3_norm(pg_v3_sub(v->eye, t)), fwd3) * 2.4f - 0.35f);       /* 1 seen from behind, 0 from the front */
@@ -402,6 +413,7 @@ static void showroom_draw(void)
         memset(&cd, 0, sizeof cd);
         cd.model = showroom[i]; cd.paint = paint; cd.damage = damage; cd.missing = missing;
         cd.headlight = night_level; cd.boost_fx = getenv("BR_ART_BOOST") ? (float)atof(getenv("BR_ART_BOOST")) : 0.0f; cd.lod = lod; cd.tint = pg_rgb(255, 255, 255); cd.matrix = &mat; cd.brake = (float)(i & 1);
+        if (getenv("BR_ART_SIGNAL")) cd.signal = atoi(getenv("BR_ART_SIGNAL"));      /* dev: show the indicator lamps */
         br_cars_draw_ex(&cd);
         x += len + 1.2f;
     }

@@ -1078,6 +1078,8 @@ void br_scenery_segment_ex(int seg, int object_lod, int against);         /* obj
 int  br_scenery_bg_front(void);                                           /* BG triangles the backdrop phase (sky, floor, ridges, landmarks) used this frame */
 int  br_track_cull_dropped(void);                                         /* dev: far segments the last frame dropped to fit the BG triangle budget (0 normally) */
 
+void  br_fx_roadglow(PG_V3 pos, PG_V3 dir, float len, float wid, PG_Color col, float inten);   /* a soft lit patch on the road: head lamp pools and tail washes at night */
+
 /* end of world pipeline additions */
 
 #endif /* BR_H */

@@ -244,7 +244,8 @@ void br_fx_impact(PG_V3 pos, PG_V3 normal, float strength01)
 
 static void scrape_n(PG_V3 pos, PG_V3 along, float speed)
 {
-    int n = 3 + (speed > 15.0f) + (speed > 30.0f) + (speed > 45.0f);
+    int n = 4 + 2 * (speed > 15.0f) + 2 * (speed > 30.0f) + 2 * (speed > 45.0f);
+    br_fx_light(pos, 1.5f + 0.02f * speed, pg_rgb(255, 170, 60), 0.9f);
     PG_V3 dir = pg_v3_scale(pg_v3_norm(along), -0.35f);
     dir.y = 0.35f;
     spark_n(pos, dir, n, 6.0f + speed * 0.18f);
@@ -277,6 +278,26 @@ void br_fx_skid(int key, PG_V3 cur, int on)
     k->b0 = pg_v3_add(a, pg_v3(side.x, lift, side.z));   k->b1 = pg_v3_add(cur, pg_v3(side.x, lift, side.z));
     k->life = 12.0f; k->alpha = clamp01f(skid_strength);
     sk_last[key] = cur;
+}
+
+/* a soft lit patch lying on the road (head lamp pools ahead of a car, red wash behind its tail lamps at night); drawn at once, alpha blended in the background layer */
+void br_fx_roadglow(PG_V3 pos, PG_V3 dir, float len, float wid, PG_Color col, float inten)
+{
+    inten = clamp01f(inten);
+    if (inten < 0.04f) return;
+    PG_V3 f = pg_v3_norm(pg_v3(dir.x, 0, dir.z));
+    PG_V3 sd = pg_v3(-f.z, 0, f.x);
+    float gy = ground_y(pos, pos.y - 0.45f) + 0.035f;
+    PG_V3 c = pg_v3_add(pos, pg_v3_scale(f, len * 0.5f));
+    float hl = len * 0.5f;
+    PG_Color cc = pg_rgba(col.r, col.g, col.b, (uint8_t)(235.0f * inten));
+    PG_V3 p0 = pg_v3(c.x - sd.x * wid - f.x * hl, gy, c.z - sd.z * wid - f.z * hl), p1 = pg_v3(c.x + sd.x * wid - f.x * hl, gy, c.z + sd.z * wid - f.z * hl);
+    PG_V3 p2 = pg_v3(c.x + sd.x * wid + f.x * hl, gy, c.z + sd.z * wid + f.z * hl), p3 = pg_v3(c.x - sd.x * wid + f.x * hl, gy, c.z - sd.z * wid + f.z * hl);
+    PG_Vertex v[4] = { { p0.x, p0.y, p0.z, 0, 1, 0, 0, 1, cc }, { p1.x, p1.y, p1.z, 0, 1, 0, 1, 1, cc }, { p2.x, p2.y, p2.z, 0, 1, 0, 1, 0, cc }, { p3.x, p3.y, p3.z, 0, 1, 0, 0, 0, cc } };
+    unsigned fb = PG3D_BG | PG3D_UNLIT | PG3D_TWOSIDED | PG3D_NOFOG;
+    pg3d_tri(pg3d_builtin(PG3D_TEX_GLOW), &v[0], &v[1], &v[2], fb);
+    pg3d_tri(pg3d_builtin(PG3D_TEX_GLOW), &v[0], &v[2], &v[3], fb);
+    tris_cnt += 2;
 }
 
 /* ---------------------------------------------------------------- light smear */
@@ -315,16 +336,18 @@ void br_fx_flames(const PG_M4 *car, const PG_V3 *ex, int n, float s)
         float ph = ex[i].x * 3.1f + (float)i * 1.7f;
         /* the flame changes SHAPE (length, width) a little, slowly; its brightness is steady */
         float fl = 1.0f + 0.13f * sinf(PG_TAU * 2.3f * ftime + ph) + 0.07f * sinf(PG_TAU * 1.1f * ftime + ph * 1.7f);
-        float L = (1.1f + 3.4f * s) * fl, W = (0.10f + 0.13f * s) * (2.0f - fl);       /* length follows the boost: an afterburner */
+        float L = (1.6f + 6.4f * s) * fl, W = (0.11f + 0.13f * s) * (2.0f - fl);       /* length follows the boost: an afterburner, 8 m at full burn */
         PG_V3 tip = pg_v3_add(root, pg_v3_scale(dir, L));
         PG_V3 mid = pg_v3_add(root, pg_v3_scale(dir, L * 0.50f));
         const FX_Tex *tx = fxs_tex();
-        /* outer orange falloff, yellow-orange body, white-hot core with a blue edge near the nozzle */
-        bb_quad(tx->streak, root, tip, W * 1.6f, W * 0.10f, pg_rgba(255, 96, 20, (uint8_t)(150.0f * s)), pg_rgba(255, 60, 10, 0), fa, eye);
-        bb_quad(tx->streak, root, mid, W * 1.2f, W * 0.35f, pg_rgba(255, 170, 70, (uint8_t)(200.0f * s)), pg_rgba(255, 120, 40, 0), fa, eye);
-        bb_quad(tx->streak, root, pg_v3_add(root, pg_v3_scale(dir, L * 0.34f)), W * 0.80f, W * 0.18f, pg_rgba(255, 246, 225, (uint8_t)(245.0f * s)), pg_rgba(255, 200, 140, 0), fa, eye);
-        pg3d_sprite(tx->spark_core, root, 0.30f + 0.26f * s, 0.30f + 0.26f * s, 0, pg_rgba(255, 244, 225, (uint8_t)(230.0f * s)), fa);
-        pg3d_sprite(pg3d_builtin(PG3D_TEX_GLOW), root, 0.70f + 0.60f * s, 0.70f + 0.60f * s, 0, pg_rgba(255, 130, 50, (uint8_t)(120.0f * s)), fa);
+        /* wide blue-violet halo, orange falloff, yellow-orange body, white-hot core: a blue/orange jet like the reference */
+        bb_quad(tx->streak, root, pg_v3_add(root, pg_v3_scale(dir, L * 0.72f)), W * 2.6f, W * 0.30f, pg_rgba(60, 110, 255, (uint8_t)(170.0f * s)), pg_rgba(40, 70, 255, 0), fa, eye);
+        bb_quad(tx->streak, root, tip, W * 1.9f, W * 0.10f, pg_rgba(255, 96, 20, (uint8_t)(210.0f * s)), pg_rgba(255, 60, 10, 0), fa, eye);
+        bb_quad(tx->streak, root, mid, W * 1.35f, W * 0.30f, pg_rgba(255, 150, 50, (uint8_t)(225.0f * s)), pg_rgba(255, 120, 40, 0), fa, eye);
+        bb_quad(tx->streak, root, pg_v3_add(root, pg_v3_scale(dir, L * 0.34f)), W * 0.62f, W * 0.12f, pg_rgba(215, 232, 255, (uint8_t)(255.0f * s)), pg_rgba(120, 170, 255, 0), fa, eye);
+        pg3d_sprite(tx->spark_core, root, 0.42f + 0.36f * s, 0.42f + 0.36f * s, 0, pg_rgba(235, 244, 255, (uint8_t)(240.0f * s)), fa);
+        pg3d_sprite(pg3d_builtin(PG3D_TEX_GLOW), root, 0.8f + 0.8f * s, 0.8f + 0.8f * s, 0, pg_rgba(110, 150, 255, (uint8_t)(140.0f * s)), fa);
+        pg3d_sprite(pg3d_builtin(PG3D_TEX_GLOW), pg_v3_add(root, pg_v3_scale(dir, L * 0.35f)), 1.0f + 1.4f * s, 1.0f + 1.4f * s, 0, pg_rgba(255, 130, 50, (uint8_t)(120.0f * s)), fa);
         /* a soft warm bloom lying on the road behind the car (alpha blended in the background layer, steady) */
         {
             float gy = ground_y(root, root.y - 0.5f) + 0.03f;
@@ -340,7 +363,7 @@ void br_fx_flames(const PG_M4 *car, const PG_V3 *ex, int n, float s)
             pg3d_tri(pg3d_builtin(PG3D_TEX_GLOW), &v[0], &v[2], &v[3], fb);
             tris_cnt += 2;
         }
-        tris_cnt += 4;
+        tris_cnt += 6;
     }
 }
 
@@ -370,7 +393,7 @@ int br_fx_init(void)
     {   /* dev switches for screenshots: BR_FX_BLUR=0..1 forces the blur level, BR_FX_DEMO=smoke|scrape|land|impact */
         const char *b = getenv("BR_FX_BLUR"), *d = getenv("BR_FX_DEMO");
         dev_blur = b ? (float)atof(b) : -1.0f;
-        dev_demo = !d ? 0 : !strcmp(d, "smoke") ? 1 : !strcmp(d, "scrape") ? 2 : !strcmp(d, "land") ? 3 : !strcmp(d, "impact") ? 4 : 0;
+        dev_demo = !d ? 0 : !strcmp(d, "smoke") ? 1 : !strcmp(d, "scrape") ? 2 : !strcmp(d, "land") ? 3 : !strcmp(d, "impact") ? 4 : !strcmp(d, "boost") ? 5 : 0;
     }
     pg_log("fx: pool triangles: puffs %d, sparks %d, bits %d, skid marks %d, lights %d, jets %d, road decals 184, total %d (never all at once)",
            MAXP * 2, MAXSP * 2, MAXB * 2, MAXSK * 2, MAXL * 6, MAXJET * 22, TRIS_WORST);
@@ -428,7 +451,8 @@ void br_fx_update(void)
     fxc_update(dt);
 
     /* dev only (BR_FX_DEMO=smoke|scrape|land|impact): fake the situation around the player so the effect can be screenshotted */
-    if (dev_demo) {
+    if (dev_demo == 5) p->boost = p->boost_cap;      /* dev: keep the bar full so the autopilot burns on every straight */
+    if (dev_demo && dev_demo != 5) {
         PG_V3 w0, w1; br_cars_wheel(p, 2, &w0); br_cars_wheel(p, 3, &w1);
         PG_V3 fwd = pg_v3(sinf(p->yaw), 0, -cosf(p->yaw));
         if (dev_demo == 1) {
@@ -436,7 +460,7 @@ void br_fx_update(void)
                 PG_V3 wp = w ? w1 : w0;
                 if (tick & 1) {
                     PG_V3 pv = pg_v3(fwd.x * p->speed * 0.90f + pg_rand_range(-2.6f, 2.6f), pg_rand_range(0.6f, 1.6f), fwd.z * p->speed * 0.90f + pg_rand_range(-2.6f, 2.6f));
-                    Part *sq = puff(pg_v3(wp.x, wp.y + 0.2f, wp.z), pv, 0.75f + 0.65f * pg_randf(), 1.5f + 0.9f * pg_randf(), 0.55f, K_SMOKE, pg_rgb(242, 240, 236), pg_rgb(168, 168, 176), 2.4f, 0.9f);
+                    Part *sq = puff(pg_v3(wp.x, wp.y + 0.2f, wp.z), pv, 1.2f + 0.9f * pg_randf(), 1.7f + 1.0f * pg_randf(), 0.80f, K_SMOKE, pg_rgb(242, 240, 236), pg_rgb(168, 168, 176), 2.4f, 0.9f);
                     sq->drag = 2.2f;
                 }
                 br_fx_skid(60 + w, wp, 1);
@@ -475,7 +499,7 @@ void br_fx_update(void)
                 /* many small, lit puffs that stay where they were made: the car drives out of them, they billow and linger */
                 if (ok && near && pg_randf() < 0.80f + 0.2f * inten) {
                     PG_V3 v = pg_v3_add(pg_v3_scale(cv, 0.90f), pg_v3(pg_rand_range(-2.6f, 2.6f), pg_rand_range(0.9f, 2.2f), pg_rand_range(-2.6f, 2.6f)));
-                    Part *sq = puff(pg_v3(wp.x + pg_rand_range(-0.15f, 0.15f), wp.y + 0.18f, wp.z + pg_rand_range(-0.15f, 0.15f)), v, 1.3f + 1.0f * pg_randf(), 2.4f + 1.4f * pg_randf(), 0.66f * inten + 0.20f,
+                    Part *sq = puff(pg_v3(wp.x + pg_rand_range(-0.15f, 0.15f), wp.y + 0.18f, wp.z + pg_rand_range(-0.15f, 0.15f)), v, 1.8f + 1.3f * pg_randf(), 2.6f + 1.4f * pg_randf(), 0.78f * inten + 0.24f,
                          K_SMOKE, shade(pg_rgb(242, 240, 236), dk), shade(pg_rgb(168, 168, 176), dk), 2.4f, 0.9f);
                     sq->drag = 2.2f;
                 }
@@ -638,9 +662,9 @@ void br_fx_render(SDL_Renderer *r, int phase)
             float sp = pg_v3_len(q->v);
             if (sp < 0.01f) continue;
             PG_V3 dir = pg_v3_scale(q->v, 1.0f / sp);
-            float L = fminf(0.060f * sp + 0.16f, 2.2f);
+            float L = fminf(0.100f * sp + 0.35f, 3.6f);
             float dist = pg_v3_len(pg_v3_sub(q->p, eye));
-            float w = q->w * 0.55f * (1.0f + dist * 0.014f);
+            float w = q->w * 0.85f * (1.0f + dist * 0.016f);
             PG_V3 tail = pg_v3_sub(q->p, pg_v3_scale(dir, L));
             float al = clamp01f(f * 3.0f);
             PG_Color ch = q->hot ? pg_rgba(255, 252, 235, (uint8_t)(255.0f * al)) : pg_rgba(255, (uint8_t)(170 + 80 * f), (uint8_t)(70 + 120 * f), (uint8_t)(255.0f * al));

@@ -1494,3 +1494,19 @@ Looked at every location every 400 m (forward, autopilot, six cars and traffic o
 **Still weak or not looked at**: boost flames, drift smoke and traffic indicators were not individually inspected (no still frame from the autopilot reaches them); reverse routes and fork sides were not re-driven this pass; the Fjord lighthouse still shows from one stretch only; the Redrock tan flat wall beside the water (s 900) is plain; Rainforest canopy cards are flat-coloured; car fronts are still blocky at garage distance.  Frame time, texture sharpness and colour on the real panel are unverified.
 
 `BR_SWEEP=50`, rivals and traffic on, whole lap (tris max / avg, whole frame including cars): Gull Head 4,990 / 3,346, Terracotta 5,631 / 3,445, Marina 5,534 / 3,665, Quarry 4,307 / 3,035, Old Canal 4,713 / 2,696, Skyline 5,236 / 3,688, Stack 5,315 / 3,674, Refinery 5,253 / 3,389, Airfield 4,844 / 3,491, Silo 5,335 / 4,492, Glacier 5,044 / 3,789, Fjord 5,442 / 3,294, Redrock 4,849 / 3,411, Rainforest 5,754 / 3,932, Cinder 4,845 / 3,900.  The largest headless frame anywhere was 6,169 (Rainforest), well inside 10,000.  Gull Head and Terracotta were swept before the last prop edits (only the Terracotta bell tower scale touched them).
+
+## Final visual pass, round 2
+
+Every sheet was opened at 960x540 per shot (four per sheet).  Nothing ran on the Pi or the touch frame; frame time, audio and colour on the real panel are unverified.
+
+**Effects** (`fx.c`, `cars.c`): boost jets are longer with a blue halo, orange sheath and blue-white core (`BR_FX_DEMO=boost` charges the bar for a still); drift smoke puffs are bigger and denser; wall-scrape sparks are longer streaks, 4 to 10 per tick, with a small orange light on the wall; at night each car throws a lit pool on the road ahead and a red wash behind (`br_fx_roadglow`), and lamp glows grew.  Dev switches added: `BR_FX_DEMO=boost`, `BR_CARYAW`, `BR_ART_SIGNAL`.
+
+**Rainforest Spur**: three tree shapes (emergent umbrella giant, round broadleaf, tiered column), tree ferns, ground ferns and banana plants, fallen trunks, bushes and a stream glimpse (`KPX_FALLEN`, `KPX_BUSH`, `KPX_STREAM`); rounder lighter-topped canopies with a clumped leaf texture and a bark texture; irregular spacing.  Tris max 4,903.
+
+**Redrock Canyon**: canyon walls use a new strata tile (varied bed heights, vertical joints, dark crevices); the dam wall is split into panels of dark rock strata with concrete piers, courses, spill gates, a parapet and stains.
+
+**Cars**: the baked sheet has a bigger front panel (72x36) with grille, lamps and bumper; the noisy Rook patch is gone; wheels show rims.  The vehicle atlas grew (about 648k px).
+
+**Reverse and forks**: all 15 layouts driven in reverse, alternating fork sides, a shot about every 500 m.  Fixed: the overhead gantry sign now has a plain back instead of a mirrored sign face; the map polyline of long laps is no longer cut at 96 points (Gull Head's location-screen outline).  The Fjord lighthouse moved to s 5,500 on the water side so more stretches see it.
+
+**Still weak**: traffic indicators were not isolated in a clean still; the boost flames read mostly white-blue in the chase view (the orange sheath is thin); the stream is a thin ribbon; the impact demo frame shows no crash camera; Gull Head has a spot near the fork gore in reverse (s about 7,300) where the paved wedge and the cliff skirt look odd and was not resolved; Fjord slate walls still read as stacked masonry; the Marina and Cinder reverse passes were only skimmed.
