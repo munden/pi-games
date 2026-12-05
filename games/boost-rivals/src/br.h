@@ -830,4 +830,8 @@ void br_race_start(void);                /* main.c: a race on the loaded track (
 
 
 
+/* ===== FX polish additions ================================================================================================ */
+void br_fx_wreck_cloud(PG_V3 pos, PG_V3 vel, float size, float level);   /* layered dust / smoke that trails a tumbling wreck (call every ~0.1 s) */
+void br_fx_glitter(PG_V3 pos, PG_V3 vel, int n);                         /* glass glitter: small bright bits that twinkle slowly                  */
+
 #endif /* BR_H */

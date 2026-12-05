@@ -634,13 +634,14 @@ static void wreck_sync(Wreck *w, BR_Car *c)
 
 static void wreck_smoke(Wreck *w, BR_Car *c)
 {
-    if (w->level < 0.25f) return;
+    /* effects polish: a layered dust cloud trails every moving wreck (dust while it slides, darker smoke with damage) */
+    float sp = pg_v3_len(w->b.v);
+    if (sp < 3.0f && w->level < 0.25f) return;
     w->smoke_t -= PG_DT;
     if (w->smoke_t > 0 || w->real_age > 12.0f) return;
-    w->smoke_t = 0.10f + 0.10f * (1.0f - w->level);
+    w->smoke_t = 0.07f + 0.10f * (1.0f - w->level);
     PG_V3 at = pg_v3_add(w->b.p, m3_mul(&w->b.R, pg_v3(0, 0.1f, -1.3f * c->half_len / 2.2f)));
-    br_fx_smoke(at, v3(pg_rand_range(-0.4f, 0.4f), 1.6f, pg_rand_range(-0.4f, 0.4f)), 1.0f + 0.8f * w->level, 1.6f, 0.55f);
-    if (w->level > 0.5f) br_fx_smoke_dark(at, w->level);                     /* the burning-out trail */
+    br_fx_wreck_cloud(at, w->b.v, 0.9f + 0.7f * w->level, w->level);
 }
 
 static void retire(Wreck *w)
@@ -865,13 +866,15 @@ static void player_camera(Wreck *w)
         if (pclock < T.close_a + PG_DT * 1.5f || shotB_eye.y == 0) shotB_eye = pg_v3_add(wp, pg_v3_add(pg_v3_scale(Tt, 15.0f), pg_v3_add(pg_v3_scale(in, 4.0f), v3(0, 1.8f, 0))));
         eye = shotB_eye; fov = 46.0f;
     } else {
-        PG_V3 want = pg_v3_add(wp, pg_v3_add(pg_v3_scale(Tt, -23.0f), pg_v3_add(pg_v3_scale(in, 5.0f), v3(0, 5.5f, 0))));
+        /* effects polish: the wide shot follows the wreck closely (it was 23 m back and left the wreck tiny in the frame) */
+        PG_V3 want = pg_v3_add(wp, pg_v3_add(pg_v3_scale(Tt, -12.5f), pg_v3_add(pg_v3_scale(in, 4.8f), v3(0, 3.6f, 0))));
+        want = pg_v3_add(want, pg_v3_scale(horiz(w->b.v), 1.0f / 6.5f));          /* lead the wreck by the smoothing lag so the distance stays constant */
         if (!wide_init) { wide_eye = want; wide_init = 1; }
-        float k = 1.0f - expf(-1.1f * PG_DT);
+        float k = 1.0f - expf(-6.5f * PG_DT);
         wide_eye.x += (want.x - wide_eye.x) * k; wide_eye.z += (want.z - wide_eye.z) * k;
-        float ky = 1.0f - expf(-2.5f * PG_DT);
+        float ky = 1.0f - expf(-3.5f * PG_DT);
         wide_eye.y += (want.y - wide_eye.y) * ky;
-        eye = wide_eye; fov = 42.0f;
+        eye = wide_eye; fov = 47.0f;
         if (w->b.state & RB_OFF_ROAD) { eye.y = fmaxf(eye.y, wp.y + 3.5f); }
     }
     /* keep the eye above the road and inside the barrier line */

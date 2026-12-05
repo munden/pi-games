@@ -145,6 +145,7 @@ PG_V3 br_cars_point(const BR_Car *c, float lx, float ly, float lz)
     br_car_matrix(c, &m);
     return pg_m4_apply(&m, pg_v3(lx, ly, lz));
 }
+static float clamp01(float x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
 static int model_of(const BR_Car *c) { return c->model < 0 || c->model >= NMODEL ? 0 : c->model; }
 void br_cars_exhaust(const BR_Car *c, PG_V3 out[2])
 {
@@ -238,27 +239,20 @@ void br_cars_draw_ex(const BR_CarDraw *cd)
     /* lights.  Tail lamps are always faintly lit, bright on the brakes; head lamps scale with the night level. */
     if (dist < 330.0f) {
         float hl = cd->headlight, br = 0.18f + 0.82f * cd->brake;
+        /* additive glows are not hidden by the body: a lamp only shines toward the side it faces (head lamps forward, tail lamps backward),
+         * so the camera behind a car sees its tail lamps and never the head lamps through the roof */
+        PG_V3 fwd3 = pg_v3_norm(pg_v3_sub(pg_m4_apply(M, pg_v3(0, 0, -1)), org));
         for (int s = -1; s <= 1; s += 2) {
             PG_V3 t = pg_m4_apply(M, pg_v3(s * d->tl.x, d->tl.y, d->tl.z));
-            br_fx_light(t, 0.55f + 0.85f * cd->brake, pg_rgb(255, 28, 22), br * (0.55f + 0.45f * (hl + cd->brake > 1 ? 1 : hl + cd->brake)));
+            float tv = clamp01(-pg_v3_dot(pg_v3_norm(pg_v3_sub(v->eye, t)), fwd3) * 1.6f + 0.15f);       /* 1 seen from behind, 0 from the front */
+            br_fx_light(t, 0.55f + 0.85f * cd->brake, pg_rgb(255, 28, 22), tv * br * (0.55f + 0.45f * (hl + cd->brake > 1 ? 1 : hl + cd->brake)));
             if (cd->reverse > 0.5f) {
                 PG_V3 rv = pg_m4_apply(M, pg_v3(s * d->tl.x * 0.55f, d->tl.y - 0.02f, d->tl.z));
-                br_fx_light(rv, 0.5f, pg_rgb(255, 255, 240), 0.95f);
+                br_fx_light(rv, 0.5f, pg_rgb(255, 255, 240), 0.95f * tv);
             }
             PG_V3 h = pg_m4_apply(M, pg_v3(s * d->hl.x, d->hl.y, d->hl.z));
-            br_fx_light(h, 0.40f + 0.95f * hl, pg_rgb(255, 242, 205), 0.30f + 0.70f * hl);
-        }
-        if (hl > 0.35f && dist < 120.0f) {                       /* two light pools on the road ahead */
-            for (int s = -1; s <= 1; s += 2) {
-                float x0 = s * d->hl.x, x1 = s * (d->hl.x + 0.5f), zf = d->sec[0].z;
-                PG_V3 q[4] = { pg_m4_apply(M, pg_v3(x0 - 0.5f, 0.05f, zf - 0.5f)), pg_m4_apply(M, pg_v3(x0 + 0.5f, 0.05f, zf - 0.5f)),
-                               pg_m4_apply(M, pg_v3(x1 + 1.6f, 0.05f, zf - 11.0f)), pg_m4_apply(M, pg_v3(x1 - 1.6f, 0.05f, zf - 11.0f)) };
-                uint8_t a0 = (uint8_t)(110.0f * (hl - 0.35f) / 0.65f), a1 = 0;
-                PG_Vertex vv[4];
-                for (int i = 0; i < 4; i++) vv[i] = (PG_Vertex){ q[i].x, q[i].y, q[i].z, 0, 1, 0, 0.5f, 0.5f, pg_rgba(255, 236, 190, i < 2 ? a0 : a1) };
-                pg3d_tri(pg3d_white(), &vv[0], &vv[1], &vv[2], PG3D_ADDITIVE | PG3D_UNLIT | PG3D_NOFOG | PG3D_TWOSIDED);
-                pg3d_tri(pg3d_white(), &vv[0], &vv[2], &vv[3], PG3D_ADDITIVE | PG3D_UNLIT | PG3D_NOFOG | PG3D_TWOSIDED);
-            }
+            float hv = clamp01(pg_v3_dot(pg_v3_norm(pg_v3_sub(v->eye, h)), fwd3) * 1.6f + 0.15f);        /* 1 seen from the front */
+            br_fx_light(h, 0.40f + 0.95f * hl, pg_rgb(255, 242, 205), hv * (0.30f + 0.70f * hl));
         }
     }
     if (cd->boost_fx > 0.02f && model < BR_NUM_RACE_MODELS && dist < 200.0f) {
@@ -283,16 +277,36 @@ void br_cars_draw(const BR_Car *c)
     br_cars_draw_ex(&cd);
 }
 
+/* a quad lying on the road plane through `base` (normal n), centred at c + R*ox + F*oz, half sizes hw (right) and hl (forward), rotated with the car */
+static void road_quad(PG_Tex tex, const BR_Car *c, PG_V3 n, float base_y, float ox, float oz, float hw, float hl, float lift, PG_Color col, unsigned fl, PG_V3 F, PG_V3 R)
+{
+    static const float qx[4] = { -1, 1, 1, -1 }, qz[4] = { 1, 1, -1, -1 }, qu[4] = { 0, 1, 1, 0 }, qv[4] = { 1, 1, 0, 0 };
+    PG_Vertex vv[4];
+    for (int i = 0; i < 4; i++) {
+        float lx = ox + qx[i] * hw, lz = oz + qz[i] * hl;
+        float dx = R.x * lx + F.x * lz, dz = R.z * lx + F.z * lz;
+        float y = base_y - (n.x * dx + n.z * dz) / n.y + lift;
+        vv[i] = (PG_Vertex){ c->pos.x + dx, y, c->pos.z + dz, 0, 1, 0, qu[i], qv[i], col };
+    }
+    pg3d_tri(tex, &vv[0], &vv[1], &vv[2], fl);
+    pg3d_tri(tex, &vv[0], &vv[2], &vv[3], fl);
+}
+
 void br_cars_shadow(const BR_Car *c)
 {
     if (c->role == BR_ROLE_NONE) return;
+    const BR_View *view = br_view();
+    float dx0 = c->pos.x - view->eye.x, dz0 = c->pos.z - view->eye.z;
+    float d2 = dx0 * dx0 + dz0 * dz0;
+    if (d2 > (BR_DRAW_DIST + 30.0f) * (BR_DRAW_DIST + 30.0f)) return;
     int model = model_of(c);
     const VMesh *m = &vm[model];
+    const VDef *d = vd[model];
     BR_TrackPoint tp;
     br_track_at(c->s, &tp);
     PG_V3 n = tp.up;
     if (n.y < 0.5f) n = pg_v3(0, 1, 0);
-    float hl = 0.5f * (m->zmax - m->zmin) * 1.06f + 0.15f, hw = m->wm * 1.04f + 0.14f;
+    float hl = 0.5f * (m->zmax - m->zmin) * 1.04f + 0.10f, hw = m->wm * 1.02f + 0.10f;
     float gy = br_crash_ground_y(c);                                    /* a tumbling wreck: the shadow lies on the road, not under the hull */
     int wreck = (c->flags & BR_CF_WRECKED) != 0;
     float height = wreck ? fmaxf(0.0f, c->pos.y - gy) : 0.0f;
@@ -300,19 +314,36 @@ void br_cars_shadow(const BR_Car *c)
     float sy = sinf(c->yaw), cy = cosf(c->yaw);
     PG_V3 F = pg_v3(sy, 0, -cy), R = pg_v3(cy, 0, sy);
     float air = c->air_time > 0.05f ? 1.0f : 0.0f;
-    float a = 0.62f - 0.28f * air;
-    if (wreck) a = fmaxf(0.18f, 0.62f - 0.12f * height);
+    float a = 0.50f - 0.20f * air;
+    if (wreck) a = fmaxf(0.16f, 0.52f - 0.10f * height);
     float base_y = wreck ? gy : c->pos.y;
-    static const float qx[4] = { -1, 1, 1, -1 }, qz[4] = { 1, 1, -1, -1 }, qu[4] = { 0, 1, 1, 0 }, qv[4] = { 1, 1, 0, 0 };
-    PG_Vertex vv[4];
-    for (int i = 0; i < 4; i++) {
-        float dx = R.x * qx[i] * hw + F.x * qz[i] * hl, dz = R.z * qx[i] * hw + F.z * qz[i] * hl;
-        float y = base_y - (n.x * dx + n.z * dz) / n.y + 0.035f;
-        vv[i] = (PG_Vertex){ c->pos.x + dx, y, c->pos.z + dz, 0, 1, 0, qu[i], qv[i], pg_rgba(255, 255, 255, (uint8_t)(255.0f * a)) };
-    }
+    float zc = 0.5f * (m->zmax + m->zmin);                              /* the mesh runs from zmin (nose, -z) to zmax; the footprint centre is its middle */
     unsigned fl = PG3D_BG | PG3D_UNLIT | PG3D_TWOSIDED | PG3D_NOFOG;
-    pg3d_tri(shadow_tex, &vv[0], &vv[1], &vv[2], fl);
-    pg3d_tri(shadow_tex, &vv[0], &vv[2], &vv[3], fl);
+    float fade = d2 > 250.0f * 250.0f ? 0.0f : d2 > 150.0f * 150.0f ? 1.0f - (sqrtf(d2) - 150.0f) / 100.0f : 1.0f;
+    if (fade > 0.0f) {
+        /* three layers: a wide soft penumbra, the footprint, and a dark core under the body; the tyres add four contact spots */
+        PG_Color c1 = pg_rgba(255, 255, 255, (uint8_t)(255.0f * a * 0.55f * fade)), c2 = pg_rgba(255, 255, 255, (uint8_t)(255.0f * a * 0.80f * fade)), c3 = pg_rgba(255, 255, 255, (uint8_t)(255.0f * a * 0.70f * fade));
+        road_quad(shadow_tex, c, n, base_y, 0, -zc, hw * 1.28f, hl * 1.14f, 0.032f, c1, fl, F, R);
+        road_quad(shadow_tex, c, n, base_y, 0, -zc, hw * 1.0f, hl * 1.0f, 0.036f, c2, fl, F, R);
+        road_quad(shadow_tex, c, n, base_y, 0, -zc, hw * 0.74f, hl * 0.80f, 0.040f, c3, fl, F, R);
+        if (!wreck && !air && d2 < 90.0f * 90.0f) {
+            PG_Color cw = pg_rgba(255, 255, 255, (uint8_t)(255.0f * 0.55f * fade));
+            for (int w = 0; w < 4; w++) {
+                int ax = w < 2 ? 0 : d->nax - 1;
+                float lx = (w & 1) ? d->axx[ax] : -d->axx[ax];
+                road_quad(shadow_tex, c, n, base_y, lx, -d->axz[ax], 0.17f, 0.36f, 0.044f, cw, fl, F, R);
+            }
+        }
+    }
+    /* head lamp pools on the road at night: soft warm ovals, alpha-blended under everything (BG), for every car that is lit */
+    float hlv = night_level;
+    if (!wreck && hlv > 0.35f && d2 < 160.0f * 160.0f && c->role != BR_ROLE_NONE) {
+        float k = (hlv - 0.35f) / 0.65f;
+        float zf = d->sec[0].z;
+        PG_Color pc = pg_rgba(255, 238, 192, (uint8_t)(120.0f * k * (d2 > 100.0f * 100.0f ? 1.0f - (sqrtf(d2) - 100.0f) / 60.0f : 1.0f)));
+        for (int s2 = -1; s2 <= 1; s2 += 2)
+            road_quad(pg3d_builtin(PG3D_TEX_GLOW), c, n, base_y, s2 * (d->hl.x + 0.15f), -zf + 6.5f, 1.9f, 6.8f, 0.030f, pc, fl, F, R);
+    }
 }
 
 /* ---------------------------------------------------------------- module hooks */
