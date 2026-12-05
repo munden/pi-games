@@ -15,8 +15,7 @@
  *   BR_RIVALS=n (default 5)  BR_TRAFFIC=passes per 10 s (default 3, 0 = none)  BR_LAPS=n  BR_CLASS=0|1|2 (player's car class)
  *   BR_CAMANG=deg BR_CAMDIST=m BR_CAMH=m   orbit camera around the player car (screenshots of the car)
  */
-#include "br.h"
-#include "drive_priv.h"
+#include "ai_priv.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -71,11 +70,14 @@ int   br_dev_camera(float *angle_deg, float *dist, float *height)
 }
 
 /* ---------------------------------------------------------------- helpers */
-static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 static float straight_s0, straight_s1, sweep_a, sweep_b, hair_a, hair_b;
 static int   have_hair, have_sweep, np;
 #define STEP 4.0f
+
+static int g_skill = -1, ap_init;
+void br_auto_set_skill(int level) { g_skill = level < 0 ? 0 : level > 2 ? 2 : level; ap_init = 0; }
+int  br_auto_skill(void) { if (g_skill < 0) { const char *e = getenv("BR_AUTO_SKILL"); g_skill = e ? atoi(e) : 1; if (g_skill < 0) g_skill = 0; if (g_skill > 2) g_skill = 2; } return g_skill; }
 
 int br_auto_init(void)
 {
@@ -122,90 +124,61 @@ int br_auto_init(void)
                 pg_log("jump s=%.0f y=%.2f slope=%.3f vert_curv=%.5f  g-limit speed=%.0f km/h", x, t1.pos.y, t1.slope, kv, kv < 0 ? sqrtf(BR_G / -kv) * 3.6f : 0.0f);
             }
     }
+    if (getenv("BR_AISTATS")) br_ai_stats_run();
     return 0;
 }
 
 /* ---------------------------------------------------------------- driving */
-static float d_cmd = 3.0f, steer_est, drift_cool, tail_t, lane_t;
-static int   tap_ticks;
+/* The autopilot is a human-like player model: the shared driver brain (ai_brain.c) with a skill profile.  novice: slow, inattentive, rarely
+ * boosts, never drifts, hardly hunts; average: the pace of a decent player, drifts long bends, boosts straights, takes a rival down now and
+ * then; expert: near the limit, boosts and drifts eagerly, hunts rivals.  BR_AUTO=3/4 (the old risk-taker levels) add the oncoming lane
+ * and more appetite for takedowns.  BR_AUTO_SKILL=0|1|2 sets the skill, br_auto_set_skill() does the same. */
+static AiDriver ap;
+static int      ap_wrecked;
+static float    ap_clock, ap_stot;
 
 static float want_d(float s, int oncoming_ok)
 {
-    float rel = br_track_wrap(s - straight_s0);
-    if (oncoming_ok && env.autop >= 2 && rel > 160.0f && rel < (straight_s1 - straight_s0) - 320.0f) return -3.6f;
+    (void)oncoming_ok;
     return br_line_d(s + 14.0f);
+}
+
+static void ap_setup(const BR_Car *c)
+{
+    static const float PF[3]   = { 0.800f, 0.930f, 0.995f };      /* share of the curvature-limited speed */
+    static const float NOT[3]  = { 95.0f, 150.0f, 230.0f };       /* how far it notices things (m) */
+    static const float LAP[3]  = { 0.050f, 0.015f, 0.004f };      /* inattention per s */
+    static const float MIS[3]  = { 0.030f, 0.009f, 0.002f };      /* mistakes per s */
+    static const float AGG[3]  = { 0.15f, 0.70f, 1.00f };         /* appetite for takedowns */
+    static const float BST[3]  = { 0.10f, 0.55f, 0.90f };
+    static const float DRF[3]  = { 0.0f, 0.55f, 0.90f };
+    static const float RSK[3]  = { 0.20f, 0.45f, 0.65f };
+    int k = br_auto_skill();
+    ai_driver_setup(&ap, 0, 0.5f, 0);
+    ap.pace_f = PF[k]; ap.notice_m = NOT[k]; ap.lapse_rate = LAP[k]; ap.mistake_rate = MIS[k];
+    ap.skill_aggr = AGG[k]; ap.boost_k = BST[k]; ap.drift_p = DRF[k]; ap.risk = RSK[k];
+    ap.lat_margin = 1.15f - 0.75f * RSK[k]; ap.head_t = 0.85f - 0.5f * RSK[k];
+    ap.allow_oncoming = k >= 1; ap.aggr = ap.aggr_now = AGG[k];
+    ap.pace_mul = 1.0f; ap.v_cap = 0; ap.wander = 0;
+    if (k == 0) ap.no_drift = 1;
+    if (env.autop >= 2) ap.allow_oncoming = 1;
+    if (env.autop >= 3) { ap.skill_aggr = fmaxf(ap.skill_aggr, 0.30f); ap.boost_k = 0.9f; ap.drift_p = 0.9f; ap.risk = 0.8f; ap.allow_oncoming = 1; }
+    if (env.autop >= 4) ap.skill_aggr = 0.6f;
+    ai_driver_reset(&ap, c);
+    ap_init = 1;
 }
 
 static void normal_drive(BR_Car *c, BR_Controls *o, int allow_drift, int allow_boost)
 {
-    float s = c->s, v = c->speed;
-    int cls = br_car_class(c), lvl = env.autop;
     float dt = br_dt();
-    BR_Obs ob[24];
-    int n = br_line_gather(c, ob, 24, 1);
-
-    /* ---- lateral: the line, then the cheapest free offset (the oncoming half only when the line is there) */
-    float d_want = want_d(s, 1);
-    static const float cand_w[5] = { 1.6f, 2.8f, 3.9f, 5.0f, 6.0f };
-    static const float cand_a[8] = { -5.4f, -3.6f, -1.8f, 1.6f, 2.8f, 3.9f, 5.0f, 6.0f };
-    float gap = 1e9f, vo = 0;
-    int ignore = -1;
-
-    /* risk taker: shadow the rival ahead (tailgating), and at level 4 lean on it */
-    const BR_Obs *chase = NULL;
-    if (lvl >= 3) {
-        for (int k = 0; k < n; k++)
-            if (ob[k].racer && ob[k].idx != c->index && ob[k].rel_s > 4.0f && ob[k].rel_s < 70.0f && fabsf(ob[k].o->d - c->d) < 5.0f && !(ob[k].o->flags & BR_CF_WRECKED))
-                if (!chase || ob[k].rel_s < chase->rel_s) chase = &ob[k];
-    }
-    if (chase) {
-        tail_t += dt;
-        d_want = clampf(chase->o->d, 1.3f, 6.1f);
-        if (lvl >= 4 && tail_t > 4.0f && chase->rel_s < 14.0f) { ignore = chase->idx; if (fabsf(chase->rel_s) < 5.0f) d_want = clampf(chase->o->d + (chase->o->d > 3.4f ? -1.0f : 1.0f) * (c->half_wid + chase->o->half_wid - 0.4f), 1.3f, 6.1f); }
-    } else tail_t = 0;
-    float d_goal = br_line_plan(c, ob, n, d_want, d_cmd, ignore, d_want < 0 ? cand_a : cand_w, d_want < 0 ? 8 : 5, &gap, &vo);
-
-    /* risk taker: edge toward traffic in the next lane so that the pass is a near miss (about 0.9 m between the bodies) */
-    if (lvl >= 3 && !chase) {
-        for (int k = 0; k < n; k++) {
-            const BR_Car *t = ob[k].o;
-            if (t->role != BR_ROLE_TRAFFIC || ob[k].rel_s < 6.0f || ob[k].rel_s > 90.0f) continue;
-            float dd = t->d - d_goal, ad = fabsf(dd), want_ad = c->half_wid + t->half_wid + 0.90f;
-            if (ad > want_ad && ad < want_ad + 1.9f) { d_goal += (dd > 0 ? 1.0f : -1.0f) * clampf(ad - want_ad, 0.0f, 1.3f); break; }
-        }
-    }
-    lane_t += dt;
-    d_cmd += clampf(d_goal - d_cmd, -4.0f * dt, 4.0f * dt);
-    float st = br_line_steer(c, d_cmd, NULL);
-    o->steer = st;
-
-    /* ---- speed */
-    float vt = br_line_speed(cls, s + 4.0f + 0.12f * fabsf(v));
-    if (gap < 1e8f) { float lim = vo + (gap - 6.0f) * 0.9f; if (lim < vt) vt = lim < 3.0f ? 3.0f : lim; }
-    if (chase) {                                                        /* hold station 5 m behind it; at level 4 push into it */
-        float g = chase->rel_s - c->half_len - chase->o->half_len;
-        float lim = chase->speed + clampf((g - 5.0f) * 0.7f, -8.0f, 10.0f);
-        if (lvl >= 4 && tail_t > 4.0f) lim = chase->speed + 9.0f;
-        if (lim < vt) vt = lim;
-    }
-    br_line_speed_ctl(c, o, vt);
-
-    steer_est += (st - steer_est) * 0.12f;
-    if (drift_cool > 0) drift_cool -= dt;
-    /* a deliberate brake tap, then the throttle, starts a drift in a sustained bend */
-    if (allow_drift && !(c->flags & (BR_CF_DRIFTING | BR_CF_AIRBORNE)) && v > 28.0f && drift_cool <= 0 && fabsf(steer_est) > 0.32f) {
-        float kk = br_line_curv(s, 60.0f);
-        if (fabsf(kk) > (lvl >= 3 ? 0.0030f : 0.0045f) && kk * steer_est > 0) tap_ticks = 6;
-    }
-    if (tap_ticks > 0) { tap_ticks--; o->brake = 1.0f; o->throttle = 1.0f; drift_cool = 4.0f; }
-    /* boost on the straights: hold until a bend is near */
-    if (allow_boost) {
-        float kmax = br_line_kmax(s, 175.0f);
-        int straight = kmax < 0.0015f;
-        float thr = lvl >= 3 ? 0.25f : 0.45f;
-        if (!(c->flags & BR_CF_AIRBORNE) && (straight || (lvl >= 3 && kmax < 0.003f)) && (c->flags & BR_CF_BOOSTING ? c->boost > 0.01f : br_boost_frac(c) > thr)) o->boost = 1.0f;
-    }
-    if (c->speed < 3.0f && fabsf(o->steer) < 0.2f) o->throttle = 1.0f;
+    float clk = br_race_clock();
+    if (!ap_init || clk < ap_clock - 0.5f || fabsf(c->s_total - ap_stot) > 400.0f || ap.skill_aggr < 0) ap_setup(c);
+    ap_clock = clk; ap_stot = c->s_total;
+    if (ap_wrecked && !(c->flags & BR_CF_WRECKED)) { ap.recover_t = 2.0f; ap.d_cmd = c->d; ap.d_vel = 0; }
+    ap_wrecked = (c->flags & BR_CF_WRECKED) != 0;
+    ap.no_boost = !allow_boost; if (!allow_drift) ap.no_drift = 1;
+    ap.pace_mul = 1.0f;
+    ai_drive(c, &ap, o, dt);
 }
 
 /* ---- handling tests */

@@ -5,8 +5,7 @@
  * Wreck values (reference 5.3, 8.1): 150 for the first wreck, rising through the event.  Event 1 paid 6,050 for 9 wrecks; the
  * rule was not isolated.  Fit used: base(n) = 150 + 100 (n-1), capped at 1,500; nine wrecks pay 4,950 plus type bonuses
  * (streak, revenge, double, steered), which lands near the 6,050 read.  All of it is a GUESS inside the measured range. */
-#include "br.h"
-#include "drive_priv.h"
+#include "ai_priv.h"
 
 #include <string.h>
 
@@ -83,6 +82,7 @@ void br_drive_wreck(int v, int culprit, int reason, float rel_speed)
     if (!is_racer_idx(v) || R.reg[v] || R.ghost_t[v] > 0 || (cs[v].flags & BR_CF_GHOST)) return;
     if (culprit == v || (culprit >= 0 && !is_racer_idx(culprit))) culprit = -1;
     BR_Car *V = &cs[v];
+    if (getenv("BR_WRECKLOG")) pg_log("WRECKLOG tick=%llu victim=%d culprit=%d reason=%d", (unsigned long long)pg_ticks(), v, culprit, reason);
     R.reg[v] = 1; R.reg_t[v] = 0; R.standin[v] = 0;
     BR_Stats *vs = br_stats_rw(v);
     vs->crashes++;
@@ -137,7 +137,7 @@ static int spot_free(const BR_Car *self, float s, float d)
     const BR_Car *cs = br_cars();
     for (int j = 0; j < BR_MAX_CARS; j++) {
         const BR_Car *o = &cs[j];
-        if (o == self || o->role == BR_ROLE_NONE || (o->flags & BR_CF_GHOST)) continue;
+        if (o == self || o->role == BR_ROLE_NONE) continue;      /* ghosts count: cars respawned in the same tick must not stack */
         if (fabsf(br_track_delta(s, o->s)) < o->half_len + self->half_len + 6.0f && fabsf(o->d - d) < o->half_wid + self->half_wid + 0.8f) return 0;
     }
     return 1;
@@ -150,14 +150,26 @@ void br_drive_respawn(BR_Car *c, float speed)
     float s = br_track_nearest(c->pos.x, c->pos.z, -1.0f, &d);
     if (fabsf(d) > br_track_wall(s) + 0.5f) s += 40.0f;                         /* left the road: come back a little further on */
     float old_total = c->s_total, old_s = c->s;
-    float best_d = br_lane_centre(d < 3.6f ? 1 : 0), alt_d = br_lane_centre(d < 3.6f ? 0 : 1);
-    float use_d = best_d, use_s = s;
+    float use_d = 0, use_s = s;
     int found = 0;
-    for (int k = 0; k < 6 && !found; k++) {
-        float ss = s - 12.0f * (float)k;
-        if (spot_free(c, ss, best_d)) { use_s = ss; use_d = best_d; found = 1; }
-        else if (spot_free(c, ss, alt_d)) { use_s = ss; use_d = alt_d; found = 1; }
+    {   /* rampage: a wrecked rival comes back in reach of the player (ai_race.c) */
+        float rs, rd, rsp;
+        if (ai_race_rampage_respawn(c, &rs, &rd, &rsp))
+            for (int k = 0; k < 6 && !found; k++) if (spot_free(c, rs + 16.0f * (float)k, rd)) { use_s = rs + 16.0f * (float)k; use_d = rd; speed = rsp; found = 1; }
     }
+    for (int k = 0; k < 6 && !found; k++) {        /* the nearest free place in a lane that runs with the play direction, a little further back each time */
+        float ss = s - 12.0f * (float)k;
+        AiRoad rd; ai_road_at(ss, &rd);
+        int used[AI_MAX_LANES] = { 0 };
+        for (int pass = 0; pass < rd.n && !found; pass++) {
+            int best = -1; float bd = 1e9f;
+            for (int l = 0; l < rd.n; l++) if (rd.dir[l] > 0 && !used[l] && fabsf(rd.d[l] - d) < bd) { bd = fabsf(rd.d[l] - d); best = l; }
+            if (best < 0) break;
+            used[best] = 1;
+            if (spot_free(c, ss, rd.d[best])) { use_s = ss; use_d = rd.d[best]; found = 1; }
+        }
+    }
+    if (!found) { AiRoad rd; ai_road_at(s, &rd); int l = ai_lane_nearest(&rd, d, 1); use_s = s; use_d = l >= 0 ? rd.d[l] : 3.6f; }
     br_car_place(c, use_s, use_d, speed, 1);
     c->s_total = old_total + br_track_delta(old_s, use_s);
     c->flags &= ~(uint32_t)(BR_CF_WRECKED | BR_CF_DRIFTING | BR_CF_BOOSTING | BR_CF_AIRBORNE | BR_CF_SCRAPING | BR_CF_REVERSE | BR_CF_BRAKING);
@@ -230,6 +242,7 @@ int br_race_eliminate_last(void)
         int i = R.order[p];
         if (R.finish_place[i]) continue;
         R.eliminated[i] = 1;
+        ai_race_note_eliminated();
         br_event(EV_ELIMINATED, i, -1, (float)(p + 1));
         if (br_cars()[i].role == BR_ROLE_RIVAL) { br_ai_removed(i); br_car_free(i); R.eliminated[i] = 1; }
         rank();
@@ -316,6 +329,7 @@ void br_race_setup(int rivals, int laps, int player_place, float start_kmh)
     for (int i = 0; i < BR_MAX_CARS; i++) { R.press_by[i] = -1; }
     for (int i = 0; i < BR_MAX_RACERS; i++) { R.last_wrecker_of[i] = -1; R.streak_t[i] = 99.0f; R.last_lap[i] = 1; }
     br_contact_reset(); br_risk_reset();
+    ai_race_begin(rivals, br_car_class(br_player()));                          /* mode, difficulty and the order of the characters */
     R.laps = laps;
     ((BR_Game *)br_game())->laps_total = laps;                                 /* the HUD reads it from main.c's state */
 

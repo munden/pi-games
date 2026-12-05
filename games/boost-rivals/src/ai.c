@@ -1,67 +1,26 @@
-/* ai.c - the rival drivers.
+/* ai.c - the rival drivers: lifecycle, the public API of br.h ("AI additions"), and the per-tick loop that wraps the shared driver brain
+ * (ai_brain.c) with what only a rival has: a character, the pack's pace, a grudge, a rolling start, recovery after a respawn.
  *
- * A rival is an ordinary car driven through the same BR_Controls struct as the player (br_car_step does the rest).  Each tick
- * (br_ai_think, called by br_car_update before the cars step) a rival
- *   1. looks at everything around it and picks a lateral target among a few candidates (its racing line first) that is free of
- *      traffic, wrecks and other racers: that is how it overtakes, queues behind, or slots between traffic;
- *   2. turns the track's curvature-limited speed into a target speed, scaled by its skill, by the pack rubber band and by a
- *      mistake if one is running;
- *   3. may decide to lean on a neighbour (shove, preferably from the side that pushes it toward a wall), to block a chaser,
- *      or to hold a grudge against whoever hit it;
- *   4. steers by pure pursuit, brakes or lifts for its speed target, taps the brake to drift long bends, and boosts on straights.
- *
- * Rubber band, kept honest (reference D16 / 6.1: "leader gap 1 to 2 s, pack within about 5 s"): the NEAREST rival holds about
- * 1.2 s behind a leading player, the others 1.9 s to 4.3 s; a rival that is more than 3.5 s ahead of the player slows down
- * progressively and is held under about 10 s.  It works only through pace (profile speed x up to 1.06, boost allowed more often,
- * a small free refill of the rival's own bar while catching up, none of it visible): nothing teleports, a wrecked rival
- * respawns where it crashed.  Every number marked GUESS is ours; the reference only gives the targets. */
-#include "br.h"
-#include "drive_priv.h"
+ * A rival is an ordinary car driven through the same BR_Controls struct as the player (br_car_step does the rest).  The pieces:
+ *   ai_road.c    lanes and extents (any lane count)     drive_line.c  speed profile, racing line, steering
+ *   ai_plan.c    perception and the candidate planner   ai_brain.c    one driver per tick
+ *   ai_race.c    characters, intents, pack management   (this file)   the rival loop, never-stuck, API
+ * See the "AI" section of the README for the design and the measured numbers. */
+#include "ai_priv.h"
 
+#include <stdio.h>
 #include <string.h>
 
 int br_drive_standin(int car);
 
-/* ---------------------------------------------------------------- tuning */
-#define RB_UP          0.060f     /* GUESS: extra pace fraction at full catch-up */
-#define RB_DOWN        0.220f     /* GUESS: pace given up when far ahead of the player */
-#define RB_AHEAD_START 3.5f       /* s ahead of the player at which a rival starts to ease */
-#define RB_HARD        9.0f       /* s ahead: speed is held under the player's speed x 0.88 */
-#define RB_REFILL      0.060f     /* units/s of free bar while catching up with an empty bar (GUESS, invisible) */
-#define LAT_RATE       3.5f       /* m/s lateral speed of the target (lane change takes ~1 s) */
-#define D_MIN          1.30f      /* m: rivals stay in the with-direction half */
-#define D_MAX          6.10f
-#define SHOVE_RANGE_AHEAD 32.0f   /* m */
-#define SHOVE_RANGE_BEHIND 8.0f
 #define STUCK_S        3.0f
 
-typedef struct {
-    float skill, aggr, bias, mistake_rate, drift_p, slot;       /* personality */
-    float d_cmd, steer_est, drift_cool, mistake_t, mistake_dir, shove_t, block_t, stuck_t, boost_hold, rb, lead_s;
-    float grudge[BR_MAX_RACERS];
-    int   tap_ticks, mistake_kind, target, goal_k;
-    float d_goal;
-} Rival;
-
-static Rival rv[BR_MAX_RACERS];
+static AiDriver drv[BR_MAX_RACERS];
 static float g_aggr = 0.6f, g_skill = 1.0f;
 static int   frozen;
 
-/* personalities of the rivals in the order they are created (GUESS): skill = share of the curvature speed they use */
-static const struct { float skill, aggr, bias, mistake, drift, slot; } PERS[7] = {
-    { 0.985f, 0.55f,  0.0f, 1.0f / 110.0f, 0.60f, 1.2f },
-    { 0.975f, 0.85f, -0.5f, 1.0f /  90.0f, 0.45f, 1.9f },
-    { 0.965f, 0.40f,  0.6f, 1.0f / 100.0f, 0.70f, 2.7f },
-    { 0.955f, 0.70f, -0.3f, 1.0f /  80.0f, 0.50f, 3.5f },
-    { 0.945f, 0.30f,  0.4f, 1.0f /  95.0f, 0.55f, 4.3f },
-    { 0.935f, 0.60f, -0.6f, 1.0f /  85.0f, 0.50f, 5.1f },
-    { 0.925f, 0.50f,  0.2f, 1.0f /  90.0f, 0.50f, 5.9f },
-};
-
-static inline float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
-
-void br_ai_set_aggression(float k) { g_aggr = clampf(k, 0.0f, 1.0f); }
-void br_ai_set_skill(float k) { g_skill = clampf(k, 0.9f, 1.1f); }
+void br_ai_set_aggression(float k) { g_aggr = ai_clampf(k, 0.0f, 1.0f); }
+void br_ai_set_skill(float k) { g_skill = ai_clampf(k, 0.9f, 1.1f); }
 void br_ai_freeze(int on) { frozen = on != 0; }
 
 float br_ai_gap_to_player(int i)
@@ -72,12 +31,33 @@ float br_ai_gap_to_player(int i)
     return (cs[i].s_total - cs[BR_PLAYER].s_total) / v;
 }
 
+int br_ai_character(int car) { return car >= 1 && car < BR_MAX_RACERS && br_cars()[car].role == BR_ROLE_RIVAL ? drv[car].char_idx : -1; }
+const char *br_ai_name(int car) { int k = br_ai_character(car); return k >= 0 ? ai_character(k)->name : ""; }
+int br_ai_intent(int car)
+{
+    if (car < 1 || car >= BR_MAX_RACERS || br_cars()[car].role != BR_ROLE_RIVAL) return BR_AIINT_DRIVE;
+    int i = drv[car].intent;
+    if (i == AI_I_DRIVE && drv[car].wrong) return BR_AIINT_WRONG;
+    return i;
+}
+
+/* dev: the state of a rival's driver brain, for the stats harness */
+void ai_debug_line(int car, char *buf, int n)
+{
+    if (car < 1 || car >= BR_MAX_RACERS) { buf[0] = 0; return; }
+    const AiDriver *d = &drv[car];
+    const BR_Car *c = &br_cars()[car];
+    snprintf(buf, (size_t)n, "v=%.0f vt=%.0f allow=%.0f gap=%.0f vobs=%.0f danger=%.2f obs=%d d=%.1f goal=%.1f cmd=%.1f wrong=%d lapse=%.1f mist=%.1f(%d) nob=%d plan_ch=%d rec=%.1f ghost=%d int=%d",
+             c->speed, d->v_target, d->v_allow > 1e8f ? 999.0f : d->v_allow, d->gap_ahead > 1e8f ? 999.0f : d->gap_ahead, d->v_obs, d->danger, d->obs_car, c->d, d->d_goal, d->d_cmd,
+             d->wrong, d->lapse_t, d->mistake_t, d->mistake_kind, d->nob, d->changing, d->recover_t, br_drive_ghost(car), d->intent);
+}
+
 /* ---------------------------------------------------------------- lifecycle */
 int br_ai_init(void)
 {
-    memset(rv, 0, sizeof rv);
+    memset(drv, 0, sizeof drv);
     br_line_init();
-    /* the race itself is set up by main.c's br_race_start() once every module is up */
+    /* the race itself is set up by main.c's br_race_start() / flow's setup_race() through br_race_setup() */
     return 0;
 }
 void br_ai_shutdown(void) { br_line_shutdown(); }
@@ -96,192 +76,107 @@ int br_ai_spawn(int slot_hint, int car_class, float s, float d, float speed)
         c->paint = idx + idx / (n ? n : 1);
     }
     br_car_place(c, s, d, speed, 1);
-    int k = (slot_hint > 0 ? slot_hint - 1 : idx - 1) % 7;
-    Rival *r = &rv[idx];
-    memset(r, 0, sizeof *r);
-    r->skill = PERS[k].skill; r->aggr = PERS[k].aggr; r->bias = PERS[k].bias; r->mistake_rate = PERS[k].mistake; r->drift_p = PERS[k].drift; r->slot = PERS[k].slot;
-    r->d_cmd = d; r->target = -1; r->d_goal = d;
+    br_line_sync();
+    AiDriver *r = &drv[idx];
+    memset(r->grudge, 0, sizeof r->grudge);
+    int ch = ai_race_pick_character(slot_hint);
+    ai_driver_setup(r, ch, ai_race_difficulty(), 1);
+    r->slot = ai_race_slot(ch);
+    ai_driver_reset(r, c);
+    r->d_start = d;
     return idx;
 }
-void br_ai_removed(int i) { if (i >= 0 && i < BR_MAX_RACERS) { float s = rv[i].skill; memset(&rv[i], 0, sizeof rv[i]); rv[i].skill = s; } }
+void br_ai_removed(int i)
+{
+    if (i < 0 || i >= BR_MAX_RACERS) return;
+    int ch = drv[i].char_idx;
+    memset(&drv[i], 0, sizeof drv[i]);
+    drv[i].char_idx = ch;
+}
 void br_ai_respawned(int i)
 {
     if (i < 0 || i >= BR_MAX_RACERS) return;
-    Rival *r = &rv[i];
-    r->d_cmd = br_cars()[i].d; r->d_goal = r->d_cmd; r->steer_est = 0; r->mistake_t = 0; r->shove_t = 0; r->block_t = 0; r->target = -1; r->tap_ticks = 0;
-    r->stuck_t = 0; r->drift_cool = 2.0f;
+    AiDriver *r = &drv[i];
+    float g[BR_MAX_RACERS]; memcpy(g, r->grudge, sizeof g);
+    ai_driver_reset(r, &br_cars()[i]);
+    memcpy(r->grudge, g, sizeof g);
+    r->recover_t = 3.5f; r->stuck_t = 0; r->drift_cool = 2.0f;
 }
 
 void br_ai_notice_hit(int victim, int by, float closing)
 {
     if (victim < 1 || victim >= BR_MAX_RACERS || by < 0 || by >= BR_MAX_RACERS || victim == by) return;
-    float *g = &rv[victim].grudge[by];
-    *g = clampf(*g + 0.22f + 0.025f * closing, 0.0f, 1.0f);
+    AiDriver *r = &drv[victim];
+    float *g = &r->grudge[by];
+    *g = ai_clampf(*g + (0.12f + 0.20f * r->grudge_k) + 0.02f * closing, 0.0f, 1.0f);
 }
 void br_ai_notice_wreck(int victim, int culprit)
 {
     if (victim < 1 || victim >= BR_MAX_RACERS || culprit < 0 || culprit >= BR_MAX_RACERS) return;
-    rv[victim].grudge[culprit] = 1.0f;
+    drv[victim].grudge[culprit] = 1.0f;
 }
 
 void br_ai_update(void)
 {
     if (br_game()->mode != BR_MODE_DRIVE) return;
     float dt = br_dt();
-    for (int i = 1; i < BR_MAX_RACERS; i++) for (int j = 0; j < BR_MAX_RACERS; j++) rv[i].grudge[j] = fmaxf(0.0f, rv[i].grudge[j] - 0.012f * dt);
+    for (int i = 1; i < BR_MAX_RACERS; i++) {
+        AiDriver *r = &drv[i];
+        float decay = 0.045f * (1.3f - r->grudge_k) * dt;
+        for (int j = 0; j < BR_MAX_RACERS; j++) r->grudge[j] = fmaxf(0.0f, r->grudge[j] - decay);
+    }
 }
 
 /* ---------------------------------------------------------------- one rival */
-static void think_one(BR_Car *c, Rival *r, float dt)
+static void think_one(BR_Car *c, AiDriver *d, float dt)
 {
-    const BR_Car *cs = br_cars();
-    const BR_Car *P = &cs[BR_PLAYER];
-    BR_Controls *o = &c->ctl;
-    float v = c->speed, s = c->s;
-    int cls = br_car_class(c);
-    const BR_Handling *hd = c->hd;
-    float clock = br_race_clock();
+    const float clock = br_race_clock();
+    int mode = ai_race_mode();
+    float dd = ai_race_difficulty();
 
-    /* ---- the pack rubber band */
-    float lead = br_ai_gap_to_player(c->index);
-    r->lead_s = lead;
-    float pace = r->skill * g_skill, vcap_pack = 1e9f;
-    int catching = 0;
-    if (!(P->flags & BR_CF_WRECKED) || lead > 0) {
-        if (lead <= 0) {
-            float over = -lead - r->slot;
-            float up = clampf(over / 3.5f, 0.0f, 1.0f);
-            pace *= 1.0f + RB_UP * up;
-            catching = up > 0.15f;
-        } else {
-            float down = clampf((lead - RB_AHEAD_START) / 6.0f, 0.0f, 1.0f);
-            pace *= 1.0f - RB_DOWN * down;
-            if (lead > RB_HARD) vcap_pack = fmaxf(8.0f, fabsf(P->speed) * 0.88f);
-        }
-    }
-    r->rb = pace / (r->skill * g_skill);
+    /* pack management */
+    float vcap; int catching;
+    float pm = ai_race_pace_mul(c, d, &vcap, &catching);
+    d->pace_mul = pm * g_skill;
+    d->catching = catching;
+    /* the rolling start: hold the grid speed for the first second (the player is under the intro camera too) */
+    if (clock < 1.0f) { float v0 = br_track_rules()->start_speed; vcap = fminf(vcap, v0 * 1.03f); }
+    /* a rival that just came back from a wreck drives gently for a while */
+    if (d->recover_t > 0) d->pace_mul *= 0.90f + 0.10f * ai_clampf(1.0f - d->recover_t / 3.5f, 0.0f, 1.0f);
+    d->v_cap = vcap;
 
-    /* ---- mistakes (GUESS rates; a rival that is far behind the player does not make them) */
-    if (r->mistake_t > 0) r->mistake_t -= dt;
-    else if (clock > 6.0f && lead > -6.0f && pg_randf() < r->mistake_rate * dt) {
-        float kmax = br_line_kmax(s, 90.0f);
-        r->mistake_t = pg_rand_range(0.9f, 1.5f);
-        r->mistake_dir = pg_randf() < 0.5f ? -1.0f : 1.0f;
-        r->mistake_kind = kmax > 0.003f ? 0 : (pg_randf() < 0.6f ? 2 : 1);
-    }
-    int mist = r->mistake_t > 0;
-    if (mist && r->mistake_kind == 0) pace *= 1.22f;                               /* late on the brakes into a bend */
+    /* aggression: by character, mode and difficulty; none at the start, none while recovering */
+    float ramp = ai_clampf((clock - 8.0f) / 12.0f, 0.0f, 1.0f);
+    float mm = mode == BR_AIMODE_RAMPAGE ? 1.7f : mode == BR_AIMODE_DUEL ? 0.55f : mode == BR_AIMODE_ELIM ? 1.0f + 0.8f * d->urgency : 1.0f;
+    float ag = d->aggr * (g_aggr / 0.6f) * (0.45f + 0.9f * dd) * mm * ramp;
+    if (d->recover_t > 0) ag = 0;
+    d->aggr_now = ai_clampf(ag, 0.0f, 1.0f);
+    if (d->aggr_now < 0.02f) d->v_want = 0;
 
-    /* ---- perception */
-    BR_Obs ob[24];
-    int n = br_line_gather(c, ob, 24, 0);
+    /* pressure: a rival with the player on its bumper makes mistakes (the reference rivals crash under pressure); the wreck is credited to the
+     * player by the contact code (br_drive_pressure_by).  Much more in rampage, where the rivals are there to be taken down. */
+    float mr0 = d->mistake_rate;
+    if (clock > 8.0f && br_drive_pressure_by(c->index) == BR_PLAYER) d->mistake_rate = mr0 * (mode == BR_AIMODE_RAMPAGE ? 16.0f : 5.0f) * (0.6f + 0.8f * (1.0f - d->cons)) + 0.02f;
+    BR_Controls o;
+    ai_drive(c, d, &o, dt);
+    d->mistake_rate = mr0;
+    c->ctl = o;
 
-    /* ---- shove / block intents */
-    if (r->shove_t > 0) r->shove_t -= dt;
-    if (r->block_t > 0) r->block_t -= dt;
-    if (r->shove_t <= 0) r->target = -1;
-    if (r->shove_t <= 0 && clock > 5.0f && frozen == 0) {
-        for (int k = 0; k < n; k++) {
-            if (!ob[k].racer) continue;
-            const BR_Car *t = ob[k].o;
-            if (t->flags & BR_CF_WRECKED) continue;
-            float rs = ob[k].rel_s;
-            if (rs > SHOVE_RANGE_AHEAD || rs < -SHOVE_RANGE_BEHIND || fabsf(t->d - c->d) > 6.5f) continue;
-            float g = ob[k].idx < BR_MAX_RACERS ? r->grudge[ob[k].idx] : 0.0f;
-            float w = g_aggr * r->aggr * (0.08f + 0.9f * g) * (t->role == BR_ROLE_PLAYER ? 1.25f : 1.0f);
-            if (pg_randf() < w * 0.55f * dt) { r->target = ob[k].idx; r->shove_t = 3.2f; break; }
-        }
-    }
-    if (r->block_t <= 0 && r->target < 0 && clock > 5.0f) {
-        for (int k = 0; k < n; k++) {
-            if (!ob[k].racer || ob[k].rel_s > -4.0f || ob[k].rel_s < -30.0f) continue;
-            const BR_Car *t = ob[k].o;
-            if (t->speed < v - 1.0f || fabsf(t->d - c->d) > 4.5f) continue;
-            float g = ob[k].idx < BR_MAX_RACERS ? r->grudge[ob[k].idx] : 0.0f;
-            if (pg_randf() < g_aggr * r->aggr * (0.10f + 0.5f * g) * dt) { r->block_t = 2.2f; r->target = ob[k].idx; break; }
-        }
-    }
-
-    /* ---- lateral target */
-    float d_base = clampf(br_line_d(s + 14.0f) + r->bias, D_MIN, D_MAX);
-    float d_goal = d_base;
-    int ignore = -1;
-    const BR_Car *tg = r->target >= 0 ? &cs[r->target] : NULL;
-    if (tg && (tg->role == BR_ROLE_NONE || (tg->flags & BR_CF_WRECKED))) tg = NULL;
-    int intent = tg != NULL;
-    float v_intent = 0;
-    if (intent && r->shove_t > 0) {
-        float hw = c->half_wid + tg->half_wid;
-        float rel = br_track_delta(c->s, tg->s);
-        int wall_side = tg->d >= 3.4f ? 1 : -1;                                    /* push it toward the nearer barrier */
-        float aim = tg->d - (float)wall_side * (hw - 0.30f);
-        d_goal = clampf(aim, D_MIN, D_MAX);
-        if (fabsf(rel) < 9.0f) ignore = r->target;                                 /* we mean to touch it */
-        v_intent = tg->speed + (rel > 0 ? 6.0f : 0.0f);
-    } else if (intent && r->block_t > 0) {
-        d_goal = clampf(tg->d, D_MIN, D_MAX);                                      /* sit in front of the chaser */
-    }
-    if (mist && r->mistake_kind == 1) d_goal = clampf(c->d + r->mistake_dir * 3.5f, D_MIN, D_MAX);
-    float gap_ahead = 1e9f, v_obs = 0;
-    if (!(mist && r->mistake_kind == 2)) {
-        static const float cand[5] = { 1.6f, 2.8f, 3.9f, 5.0f, 6.0f };         /* the wanted offset first, then a spread over the half road */
-        d_goal = br_line_plan(c, ob, n, d_goal, r->d_goal, ignore, cand, 5, &gap_ahead, &v_obs);
-    }
-    r->d_goal = d_goal;
-    float rate = (intent && r->shove_t > 0) ? 5.5f : LAT_RATE;
-    r->d_cmd += clampf(d_goal - r->d_cmd, -rate * dt, rate * dt);
-    r->d_cmd = clampf(r->d_cmd, D_MIN - 0.3f, D_MAX + 0.3f);
-    o->steer = br_line_steer(c, r->d_cmd, NULL);
-
-    /* ---- speed */
-    float vprof = br_line_speed(cls, s + 4.0f + 0.12f * fabsf(v));
-    float vt = vprof * pace;
-    if (vt > vcap_pack) vt = vcap_pack;
-    if (v_intent > 0 && vt < v_intent) vt = fminf(v_intent, vprof * 1.05f);
-    if (gap_ahead < 1e8f) {                                                        /* something in my path: follow it */
-        float lim = v_obs + (gap_ahead - 5.0f) * 0.9f;
-        if (lim < vt) vt = lim < 3.0f ? 3.0f : lim;
-    }
-    o->boost = 0; o->handbrake = 0; o->brake = 0; o->throttle = 1.0f;
-    br_line_speed_ctl(c, o, vt);
-    if (mist && r->mistake_kind == 0 && o->brake > 0) o->brake *= 0.2f;           /* the mistake: brakes too little */
-
-    /* ---- drifting a long bend (earns bar like the player) */
-    r->steer_est += (o->steer - r->steer_est) * 0.12f;
-    if (r->drift_cool > 0) r->drift_cool -= dt;
-    if (!(c->flags & (BR_CF_DRIFTING | BR_CF_AIRBORNE)) && v > 28.0f && r->drift_cool <= 0 && fabsf(r->steer_est) > 0.32f && r->tap_ticks == 0 && !intent) {
-        float kk = br_line_curv(s, 60.0f);
-        if (fabsf(kk) > 0.0045f && kk * r->steer_est > 0) {
-            if (pg_randf() < r->drift_p) r->tap_ticks = 6;
-            r->drift_cool = 4.0f;
-        }
-    }
-    if (r->tap_ticks > 0) { r->tap_ticks--; o->brake = 1.0f; o->throttle = 1.0f; }
-
-    /* ---- boost: on straights, when the bar is worth spending, when catching up, when leaning on someone */
-    int boosting = (c->flags & BR_CF_BOOSTING) != 0;
-    float kmax = br_line_kmax(s, 160.0f);
-    int straight = kmax < 0.0015f, gentle = kmax < 0.0040f;
-    float frac = br_boost_frac(c);
-    int ahead_easy = lead > RB_AHEAD_START;
-    int want = 0;
-    if (!(c->flags & BR_CF_AIRBORNE) && !(c->flags & BR_CF_DRIFTING)) {
-        if (boosting) want = c->boost > 0.01f && (straight || (catching && gentle));
-        else if (straight && frac > 0.45f && !ahead_easy) want = 1;
-        else if (catching && gentle && c->boost > 0.05f) want = 1;
-        else if (straight && frac > 0.97f) want = 1;
-        else if (intent && frac > 0.30f && gentle) want = 1;
-    }
-    o->boost = want ? 1.0f : 0.0f;
-    if (catching && frac < 0.30f && !boosting) br_boost_add(c, BR_RW_TAILGATE, RB_REFILL * dt);     /* invisible catch-up help */
-
-    /* ---- never stuck */
-    if (fabsf(v) < 4.0f && clock > 5.0f) { r->stuck_t += dt; if (r->stuck_t > STUCK_S) { r->stuck_t = 0; br_drive_respawn(c, 15.0f); } }
-    else r->stuck_t = 0;
-    (void)hd;
+    /* never stuck */
+    if (fabsf(c->speed) < 4.0f && clock > 5.0f) { d->stuck_t += dt; if (d->stuck_t > STUCK_S) { d->stuck_t = 0; br_drive_respawn(c, 15.0f); } }
+    else d->stuck_t = 0;
 }
 
+static Uint64 prof_ticks; static long prof_n;
+double ai_prof_us(void) { return prof_n ? (double)prof_ticks * 1.0e6 / (double)SDL_GetPerformanceFrequency() / (double)prof_n : 0.0; }
+static void br_ai_think_impl(float dt);
 void br_ai_think(float dt)
+{
+    Uint64 t0 = SDL_GetPerformanceCounter();
+    br_ai_think_impl(dt);
+    prof_ticks += SDL_GetPerformanceCounter() - t0; prof_n++;
+}
+static void br_ai_think_impl(float dt)
 {
     BR_Car *cs = br_cars();
     for (int i = 1; i < BR_MAX_RACERS; i++) {
@@ -289,6 +184,6 @@ void br_ai_think(float dt)
         if (c->role != BR_ROLE_RIVAL || c->ai_i[7] == BR_DEV_DUMMY) continue;
         if (c->flags & BR_CF_WRECKED) { memset(&c->ctl, 0, sizeof c->ctl); continue; }
         if (br_drive_standin(i) || frozen) { memset(&c->ctl, 0, sizeof c->ctl); c->ctl.brake = 1.0f; continue; }
-        think_one(c, &rv[i], dt);
+        think_one(c, &drv[i], dt);
     }
 }

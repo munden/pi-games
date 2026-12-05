@@ -574,6 +574,109 @@ smoke (test.touch, 300 ticks, front end to the start of a race): update 0.03 ms,
 ### Not verified
 Nothing here was run on the Pi or with a real controller: frame time, the feel of the menus with a stick, rumble, the music and stings in the menus, and the lost-controller
 pause (no pad disconnect exists in the touch script; the code path is written and read, not run).  The map outlines per place are stylised, not the real circuits.
+
+## AI: rivals, traffic, autopilot
+
+Files: `ai_road.c` (lanes as the drivers see them), `drive_line.c` (curvature speed profile, racing line, pursuit), `ai_plan.c` (perception and the
+candidate planner), `ai_brain.c` (one driver per tick), `ai_race.c` (characters, intents, pack management, modes), `ai.c` (lifecycle, API, rival loop),
+`traffic.c` and `traffic_cross.c` (traffic), `auto.c` (the autopilot player model), `ai_stats.c` (the headless measurement batch), `ai_priv.h`.
+
+### Design
+* One driver brain (`ai_drive`) is shared by the rivals and the autopilot.  A driver sees objects (traffic, racers, wrecks) with positions and
+  speeds in both directions, inside a notice distance that depends on its consistency.  Perception lapses (0.5 to 1 s without re-planning) and
+  driving mistakes (late braking into a bend, a swerve) happen at rates set by character and difficulty.
+* The planner scores candidate lateral paths (every lane centre it may use, the racing line, the intent offset, the previous goal): predicted
+  overlap with each object over 4.6 s (analytic intervals, no tunnelling at 100 m/s closing), progress lost to a leader (braking envelope
+  `v = vo + sqrt(2 a (gap - gmin))`), distance from the line, lateral effort, hysteresis, the oncoming half (costly, only for risk takers).
+  While a lane change is under way the speed is also limited by whatever is still ahead in the lane the car is leaving (this single rule
+  removed most of the old traffic wrecks).
+* Lanes are never assumed: `ai_road_at` / `ai_extent` ask `br_track_lanes` and `br_track_wall` per position (any count up to 8, one-way, a divided
+  stub).  The one adapter block in `ai_road.c` is the only place that must change when the track engine describes lanes differently.
+* Speed comes from the curvature profile per class (`drive_line.c`, rebuilt by `br_line_sync()` whenever another track is loaded: the old tables
+  were stale after `br_track_load`, which is fixed), times the character's pace and the pack factor, capped at the class's boosted top speed.
+* Racecraft intents: FOLLOW (slipstream, then pull out and PASS with boost), DEFEND, SHOVE (aim inside the other car so that its flank is pushed
+  toward a wall or traffic), REVENGE (a grudge, decays in about 20 s), RECOVER (after a scrape or respawn).  Characters differ in pace,
+  aggression, risk, consistency, defending, grudge, drift and boost taste.
+* Pack management ("rubber band"), pace only: a rival more than 1.2 s ahead of the player eases by up to 30 percent (full at 4.2 s, held under
+  0.88 x the player's speed beyond 6.5 s); a rival behind speeds up by up to 15 percent and boosts freely, never beyond the class's boosted top
+  speed.  Nothing teleports.  Duel and rampage use their own numbers.  Difficulty 0..1 scales pace, aggression and mistakes
+  (`br_ai_set_difficulty`; flow sets it from the event number, so a retry is the same race).
+* Modes (`br_ai_set_mode`, set by flow before `br_race_setup`): race, rampage (rivals respawn 45 to 80 m ahead of the player at 0.55 of its
+  speed and are held under 0.88 of its speed when more than about 50 m ahead, so there are always some within reach; they attack much more),
+  duel (one of the strongest characters), elimination (the last two near the lap line speed up and shove more), series, hot lap (no rivals).
+  Rolling start: rivals hold the grid speed for 1 s and their lane for 2.5 s, no aggression for 8 s.
+
+### Takedowns (round two)
+The contact rules live in `drive_contact.c`.  The car pushing harder toward the other (a boosting car counts for more) is the aggressor: it
+keeps its line (a third of the impulse, little scrub), the other car gets the rest, a yaw kick, a one-off lateral throw of 3.5 m/s on a fresh
+sideways shove and a continuing push while the contact lasts.  A car shoved sideways loses its steering for a second (the AI drivers honour
+this; the human player only feels the yaw kick).  For 2.5 s after a shove the victim wrecks, credited to the shover, on the slightest wall touch
+(1 m/s into the wall, about 1 degree), when it is pinned against a wall while pushed, when it is pushed onto the verge at speed, and on a traffic
+hit above 4.5 m/s.  Rear-end bumps and side contacts are no crash; mutual wrecks are head-on only, plus the car that hits a nearly stopped one at
+14 m/s or more.  The player's own wall thresholds are unchanged.  The rules are the same for rivals attacking the player and each other.
+The attack (SHOVE): approach the target with boost on a clear line beside it (hull width plus half a metre), then steer in to overlap by about
+a metre, towards the wall or traffic side (the side is re-chosen while approaching).  The autopilot hunts any rival ahead or alongside; in
+rampage it hunts all the time.
+* Traffic: lane discipline on the nearest lane centre of its direction (heavy vehicles use the outermost lane), braking envelope behind anything
+  in its lane, a 1 s signal (`br_traffic_signal`) and a 2.2 s smooth lane change only into a lane free of racers (220 m) and traffic (35 m),
+  late small reactions to a fast car from behind (0.5 to 0.9 s, brake light and at most 0.55 m of swerve), wrecks noticed at 70 m after a
+  reaction delay with a limited braking rate, so a wreck that appears close ahead is hit (a pile-up, `br_traffic_pileups`).  A traffic wreck that
+  crash.c retires while the player could see it (from 12 m behind to the draw distance ahead) stays parked as an obstacle until it is out of
+  view (at most six are kept; the oldest far-ahead one goes first; a jam the player has stood in front of for 30 s is cleared).  Spawns only beyond
+  the draw distance and ahead of the front-most racer, and only where a racer could still avoid them (the fairness test, 5.5 s); the first
+  batch keeps 160 m from every racer.  Cross traffic is a boundary only (`traffic_cross.c`, no junctions exist).
+* Autopilot (`BR_AUTO`, dev only): the same brain with a skill profile, `BR_AUTO_SKILL=0|1|2` or `br_auto_set_skill` (novice, average, expert):
+  pace share, notice distance, lapses, mistakes, appetite for takedowns, drift and boost taste.  `BR_AUTO=3|4` are the old risk-taker levels
+  (oncoming lane, more shoving).
+
+### Characters (original; names for the HUD through `br_ai_name(car)`)
+| name | pace | aggr | risk | cons | defend | grudge | drift | boost | note |
+|---|---|---|---|---|---|---|---|---|---|
+| MARA VOSS | .95 | .45 | .35 | .95 | .60 | .30 | .60 | .80 | the ace: fast, tidy, hard to pass |
+| DEX KOMA | .78 | .95 | .60 | .60 | .50 | .90 | .40 | .50 | the bruiser: leans on everyone |
+| JUNO BRAND | .85 | .55 | .95 | .50 | .30 | .40 | .55 | .70 | the daredevil: lives in the oncoming lane |
+| OTTO LINDQVIST | .80 | .50 | .25 | .85 | .95 | .50 | .50 | .40 | the wall: sits in the line and does not move |
+| SABLE REYES | .85 | .65 | .50 | .70 | .50 | .60 | .50 | .90 | the shadow: tows behind you, then boosts past |
+| KIT HALLORAN | .70 | .40 | .40 | .35 | .30 | .20 | .45 | .40 | the rookie: quick on a good day, errors on a bad one |
+| BRUNO TEAGUE | .80 | .80 | .50 | .65 | .60 | 1.0 | .40 | .50 | the grudge: never forgets a bump |
+| NELL OKAFOR | .88 | .30 | .45 | .90 | .55 | .20 | .90 | .60 | the drifter: sideways through every bend |
+
+### Measuring (dev only)
+`BR_AUTO=1 BR_AISTATS=1 build/.../boost-rivals --headless --frames 1` plays a batch from `br_auto_init` and prints the `AIT` tables.  Variables:
+`BR_AIS_TRACKS=0,1`, `BR_AIS_CLASSES=tour|0,1,2`, `BR_AIS_MODES=race,rampage,duel,elim`, `BR_AIS_SKILLS=0,1,2`, `BR_AIS_SEEDS=n`, `BR_AIS_LAPS`,
+`BR_AIS_FULL=1` (the full tick with camera, fx, audio, hud: use it under the sanitizers), `BR_AIS_ROWS=1` (a line per race and the faults),
+`BR_AIS_WRECKS=1` (every wreck with the brain state), `BR_AIS_TRACE=n` (the last 2.5 s before n rival traffic wrecks), `BR_AIS_SHOVES=1`,
+`BR_AIS_MAXMIN`, `BR_AIS_DIFF`.  `BR_AI_PACE` adds to every rival's pace share.  A lean headless tick costs about 35 us, so a 5 minute race runs in
+half a second.  The rivals' think costs about 5 us per tick and the traffic movement about 4 us per tick on the dev machine (5 rivals, full traffic).
+
+Measured after round two (dev machine, 8 seeds, every track with the tour's class, means; autopilot novice / average / expert; takedowns are the
+player's):
+
+| mode | place | player wins % | spread (s) | takedowns | taken down by rivals | player crashes | rival-rival wrecks |
+|---|---|---|---|---|---|---|---|
+| race | 3.9 / 2.2 / 1.7 | 7 / 40 / 61 | 12.8 / 15.5 / 18.0 | 1.6 / 1.4 / 1.5 | 1.0 / 0.9 / 0.8 | 2.6 / 2.2 / 2.4 | 3.5 / 2.9 / 2.7 |
+| rampage (3:00) | 4.0 / 3.1 / 2.8 | 12 / 19 / 25 | n/a | 1.6 / 1.8 / 2.1 | 0.7 / 0.8 / 1.0 | 2.2 / 2.7 / 2.9 | 3.7 / 3.5 / 2.9 |
+| elimination | 1.8 / 1.6 / 1.4 | 7 / 50 / 68 | 6.3 / 11.9 / 16.1 | 1.6 / 1.5 / 1.6 | 1.1 / 1.0 / 0.9 | 2.8 / 2.8 / 2.7 | 3.2 / 2.9 / 2.6 |
+| duel | 1.8 / 1.2 / 1.2 | 24 / 81 / 83 | n/a | 0.1 / 0.05 / 0.05 | 0.1 / 0.05 / 0.05 | 0.15 / 0.2 / 0.2 | n/a |
+
+Takedown type mix (average autopilot, race and rampage): about 17 percent into a wall, 40 percent into traffic, 43 percent other (a rival that
+crashes under pressure, a rival into another wreck); mutual wrecks under 1 percent.  Duel finish gap 3.7 / 4.8 / 6.3 s.  Faults per race:
+stuck 0.03 to 0.11, wrong way 0.01, unfair spawn 0, traffic wrecks retired in view 0.  The rivals' think costs about 4 us per tick and the
+traffic about 4 us per tick (dev machine).
+
+### Not met
+* Takedowns by the average player are 1.4 to 2 per race or rampage; the target is 4 to 10 per race and 7 to 12 per rampage.  About one shove
+  in eight ends in a wreck: the target usually matches speed and leaves before it can be pinned.  Wall takedowns are rare because few shoves
+  produce a lateral overlap long enough to push the car into a wall.
+* The field spread at the finish is 13 to 18 s in races: wrecked rivals respawn and fall behind, and the rubber band is limited to +15 percent
+  and the class cap.  The duel finish gap is 3.7 to 6.3 s (the autopilot's own crashes dominate it).
+* Over the class cap: a driven car never exceeds it any more (the contact code clamps it), but a car that is already wrecked can: crash.c
+  `wreck_sync()` (line 626) copies the tumbling body's velocity into `c->speed`, and the body keeps the speed it had when it wrecked and takes
+  impulses from other cars.  The fix is one line there: clamp the copied speed to `hd->top_speed * hd->boost_speed`.
+* Several wrecked rivals respawning in the same tick: real (a pile-up retires together).  `br_drive_respawn` now counts ghost cars when it looks
+  for a free place, so they no longer stack on one spot.
+Nothing was run on the Pi or with a real controller: frame time, feel and audio are unverified there.
+
 ## Effects polish
 
 - Speed (`fx_blur.c`): a true radial edge blur by feedback, no line particles. The finished scene is copied into a 480x270 texture, the previous blurred result is blended in magnified about the focus (so smears accumulate over frames), and the result is drawn back over the canvas as one ring whose alpha ramps from 0 at the sharp centre to the frame edge. Strength: none below 120 km/h, about half at the no-boost top speed, full on boost; none in menus. Boost warms the ring colour. It runs inside `br_fx_render` in `BR_PH_OVERLAY`, before `hud` in the module order of `main.c`, so the HUD stays sharp (and the crash overlay is drawn last). Blended fill, worst case: copy 0.25 + feedback 0.25 + ring 0.58..0.80 of a screen = about 1.3 full-screen equivalents.
