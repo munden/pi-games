@@ -121,6 +121,12 @@ void br_hud_render(SDL_Renderer *r, int phase)
     const BR_Car *p = br_player();
     char buf[64];
 
+    if (br_crash_hud_hidden()) {                                           /* shots and cutaways: the letterbox, banner and popup are crash.c's */
+        if (g->mode == BR_MODE_NOPAD) draw_nopad(r);
+        else if (g->mode == BR_MODE_PAUSED) draw_pause(r);
+        return;
+    }
+
     /* speed, bottom right */
     snprintf(buf, sizeof buf, "%d", (int)(speed_disp + 0.5f));
     int sc = 7;
@@ -129,15 +135,30 @@ void br_hud_render(SDL_Renderer *r, int phase)
     text_shadow(r, 900.0f - (float)w, 430.0f, sc, sc_col, buf);
     text_shadow(r, 900.0f - (float)pg_text_width_px("KM/H", 2), 486.0f, 2, pg_rgb(255, 190, 70), "KM/H");
 
-    /* boost bar, bottom left; its length is the bar length, ticks are standard bars */
-    float bw = 528.0f * (0.70f + 0.30f * (p->boost_cap - 1.0f)), seg = bw / p->boost_cap, bx = 40.0f, by = 500.0f, bh = 18.0f;
-    pg_rect(r, bx + bw * 0.5f, by, bw + 8, bh + 8, 0, pg_rgba(0, 0, 0, 170));
-    float fill = clampf(bar_disp, 0, 1);
-    int boosting = (p->flags & BR_CF_BOOSTING) != 0;
-    PG_Color fc = boosting ? pg_rgb(110, 200, 255) : (fill > 0.98f ? pg_rgb(255, 214, 70) : pg_rgb(255, 130, 30));
-    if (fill > 0.002f) pg_rect(r, bx + bw * fill * 0.5f, by, bw * fill, bh, 0, fc);
-    for (int i = 1; (float)i < p->boost_cap - 0.001f; i++) pg_rect(r, bx + seg * (float)i, by, 3, bh + 8, 0, pg_rgb(20, 20, 30));
-    if (chain_t > 0) text_shadow(r, bx + bw + 14.0f, by - 8.0f, 2, pg_rgb(255, 214, 70), "CHAIN");
+    /* boost bar, bottom left: the painted four-cell frame at 2x.  Fill = units / 4; cells above the bar's current capacity are shaded. */
+    {
+        const float sc2 = 2.0f, fw = 200.0f * sc2, fh = 28.0f * sc2, fx = 40.0f, fy = 482.0f;
+        float cap = clampf(p->boost_cap, 1.0f, (float)BR_BAR_MAX_UNITS);
+        int boosting = (p->flags & BR_CF_BOOSTING) != 0;
+        br_art_draw(r, BRA_BOOST_FRAME, fx, fy, fw, fh, pg_rgb(255, 255, 255));
+        float fill = clampf(bar_disp * cap / (float)BR_BAR_MAX_UNITS, 0, 1);
+        PG_Color fc = boosting ? pg_rgb(255, 255, 255) : (bar_disp > 0.98f ? pg_rgb(255, 236, 150) : pg_rgb(210, 230, 255));
+        if (fill > 0.002f) br_art_draw_frac(r, BRA_BOOST_FILL, fx + 4.0f * sc2, fy + 5.0f * sc2, 192.0f * sc2, 18.0f * sc2, fill, fc);
+        if (cap < (float)BR_BAR_MAX_UNITS - 0.01f) {
+            float x0 = fx + (4.0f + 192.0f * cap / (float)BR_BAR_MAX_UNITS) * sc2, x1 = fx + 196.0f * sc2;
+            pg_rect(r, 0.5f * (x0 + x1), fy + 14.0f * sc2, x1 - x0, 18.0f * sc2, 0, pg_rgba(8, 10, 20, 150));
+        }
+        if (chain_t > 0) text_shadow(r, fx + fw + 14.0f, fy + 6.0f, 2, pg_rgb(255, 214, 70), "CHAIN");
+    }
+    /* race position, top left of centre (the top corners belong to the parent gate / exit) */
+    {
+        int place = br_race_place(BR_PLAYER), cnt = br_race_count();
+        if (place > 0 && cnt > 0) {
+            snprintf(buf, sizeof buf, "%d/%d", place, cnt);
+            br_art_draw(r, BRA_PLATE_POS, 112.0f, 20.0f, 144.0f, 60.0f, pg_rgb(255, 255, 255));
+            br_art_text(r, 184.0f - br_art_text_width(30.0f, buf) * 0.5f, 35.0f, 30.0f, pg_rgb(255, 255, 255), buf);
+        }
+    }
 
     /* lap and lap time, top right (clear of the corner, which the SDK's parent gate owns) */
     int lap = p->lap > g->laps_total ? g->laps_total : p->lap;

@@ -260,6 +260,7 @@ void br_audio_shunt(float strength, PG_V3 pos)
 }
 void br_audio_debris(float strength, PG_V3 pos)
 {
+    snd_dump_marker("debris");
     strength = snd_clamp(strength, 0.0f, 1.0f);
     shot(snd.clatter[pg_rand_int(0, 2)], 0.9f + 0.2f * pg_randf(), (0.16f + 0.45f * strength) * atten_at(pos), SP_IMPACT - 8, 0, 0);
 }
@@ -322,7 +323,9 @@ void br_audio_rivalcam(int on)
 }
 void br_audio_slowmo(float factor)
 {
-    if (factor <= 0.0f || factor >= 0.999f) { slowmo_api = 0; return; }
+    int on = !(factor <= 0.0f || factor >= 0.999f);
+    if (on != slowmo_api) snd_dump_marker(on ? "slowmo on" : "slowmo off");
+    if (!on) { slowmo_api = 0; return; }
     slowmo_api = 1; slowmo_override = snd_clamp(factor, 0.1f, 1.0f);
 }
 void br_audio_respawn(void)
@@ -671,7 +674,7 @@ static void handle_events(const BR_Game *g)
         case EV_WRECK:
             if (e->a >= 0 && e->a < BR_MAX_CARS) {
                 br_audio_wreck(e->a, (int)e->value);
-                if (e->a != BR_PLAYER && cars[e->a].role == BR_ROLE_RIVAL) {              /* the rival wreck cutaway */
+                if (e->a != BR_PLAYER && cars[e->a].role == BR_ROLE_RIVAL && e->b == BR_PLAYER) {   /* the rival wreck cutaway: only a wreck the player caused */
                     cam_rival_auto = 1; cam_rival_timer = 2.3f;
                     if (!cam_rival_api && (duck_rival < 0 || !duck[duck_rival].active)) duck_rival = duck_add(SND_DB_RIVAL, 100.0f, 0, 250.0f, 1);
                 }

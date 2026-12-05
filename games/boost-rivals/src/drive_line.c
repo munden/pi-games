@@ -94,7 +94,7 @@ float br_line_steer(const BR_Car *c, float d_t, float *wcap_out)
     float omega = 2.0f * sinf(err) / dist * fmaxf(v, 1.0f);
     const BR_Handling *hd = c->hd;
     float au = fabsf(v);
-    if (c->flags & BR_CF_DRIFTING) {
+    if ((c->flags & BR_CF_DRIFTING) && c->drift_dir != 0) {          /* (a drift flag without a direction would divide by zero) */
         float dir = (float)c->drift_dir;
         float wcap = fminf(hd->steer_low, hd->grip * hd->drift_grip / fmaxf(au, 6.0f));
         if (wcap_out) *wcap_out = wcap;
@@ -115,7 +115,7 @@ int br_line_gather(const BR_Car *c, BR_Obs *out, int max, int with_oncoming)
     int n = 0;
     for (int j = 0; j < BR_MAX_CARS && n < max; j++) {
         const BR_Car *o = &cs[j];
-        if (o == c || o->role == BR_ROLE_NONE || (o->flags & BR_CF_GHOST) || br_drive_ghost(j)) continue;
+        if (o == c || o->role == BR_ROLE_NONE || (o->flags & BR_CF_GHOST) || br_drive_ghost(j) || o->ai_i[7] == BR_DEV_DUMMY) continue;
         int same = o->dir == c->dir;
         if (!same && !with_oncoming) continue;
         float rel = br_track_delta(c->s, o->s) * (float)c->dir;        /* + = ahead in my direction of travel */

@@ -77,8 +77,7 @@ int br_ai_init(void)
 {
     memset(rv, 0, sizeof rv);
     br_line_init();
-    int laps = br_dev_laps() > 0 ? br_dev_laps() : BR_LAPS;
-    br_race_setup(br_dev_rivals(), laps, 4, 80.0f);
+    /* the race itself is set up by main.c's br_race_start() once every module is up */
     return 0;
 }
 void br_ai_shutdown(void) { br_line_shutdown(); }
@@ -287,7 +286,7 @@ void br_ai_think(float dt)
     BR_Car *cs = br_cars();
     for (int i = 1; i < BR_MAX_RACERS; i++) {
         BR_Car *c = &cs[i];
-        if (c->role != BR_ROLE_RIVAL) continue;
+        if (c->role != BR_ROLE_RIVAL || c->ai_i[7] == BR_DEV_DUMMY) continue;
         if (c->flags & BR_CF_WRECKED) { memset(&c->ctl, 0, sizeof c->ctl); continue; }
         if (br_drive_standin(i) || frozen) { memset(&c->ctl, 0, sizeof c->ctl); c->ctl.brake = 1.0f; continue; }
         think_one(c, &rv[i], dt);

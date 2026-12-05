@@ -273,9 +273,13 @@ void br_cars_draw(const BR_Car *c)
 {
     if (c->role == BR_ROLE_NONE) return;
     PG_M4 m;
-    br_car_matrix(c, &m);
+    if (!br_crash_matrix(c, &m)) br_car_matrix(c, &m);                  /* a wreck: T4's exact rotation and squash; everything else: the car's own pose */
     BR_CarDraw cd;
     br_cars_draw_init(&cd, c, &m);
+    {   /* the respawn ghost: see-through (T4's curve for the player, a steady half for ghosted rivals) */
+        float ga = c->index == BR_PLAYER ? br_crash_ghost_alpha(c->index) : ((c->flags & BR_CF_GHOST) ? 0.55f : 1.0f);
+        if (ga < 0.999f) cd.tint.a = (uint8_t)(255.0f * ga);
+    }
     br_cars_draw_ex(&cd);
 }
 
@@ -289,15 +293,21 @@ void br_cars_shadow(const BR_Car *c)
     PG_V3 n = tp.up;
     if (n.y < 0.5f) n = pg_v3(0, 1, 0);
     float hl = 0.5f * (m->zmax - m->zmin) * 1.06f + 0.15f, hw = m->wm * 1.04f + 0.14f;
+    float gy = br_crash_ground_y(c);                                    /* a tumbling wreck: the shadow lies on the road, not under the hull */
+    int wreck = (c->flags & BR_CF_WRECKED) != 0;
+    float height = wreck ? fmaxf(0.0f, c->pos.y - gy) : 0.0f;
+    if (wreck) { n = pg_v3(0, 1, 0); hl *= 1.0f + 0.05f * height; hw *= 1.0f + 0.05f * height; }
     float sy = sinf(c->yaw), cy = cosf(c->yaw);
     PG_V3 F = pg_v3(sy, 0, -cy), R = pg_v3(cy, 0, sy);
     float air = c->air_time > 0.05f ? 1.0f : 0.0f;
     float a = 0.62f - 0.28f * air;
+    if (wreck) a = fmaxf(0.18f, 0.62f - 0.12f * height);
+    float base_y = wreck ? gy : c->pos.y;
     static const float qx[4] = { -1, 1, 1, -1 }, qz[4] = { 1, 1, -1, -1 }, qu[4] = { 0, 1, 1, 0 }, qv[4] = { 1, 1, 0, 0 };
     PG_Vertex vv[4];
     for (int i = 0; i < 4; i++) {
         float dx = R.x * qx[i] * hw + F.x * qz[i] * hl, dz = R.z * qx[i] * hw + F.z * qz[i] * hl;
-        float y = c->pos.y - (n.x * dx + n.z * dz) / n.y + 0.035f;
+        float y = base_y - (n.x * dx + n.z * dz) / n.y + 0.035f;
         vv[i] = (PG_Vertex){ c->pos.x + dx, y, c->pos.z + dz, 0, 1, 0, qu[i], qv[i], pg_rgba(255, 255, 255, (uint8_t)(255.0f * a)) };
     }
     unsigned fl = PG3D_BG | PG3D_UNLIT | PG3D_TWOSIDED | PG3D_NOFOG;
@@ -363,6 +373,11 @@ void br_cars_render(SDL_Renderer *r, int phase)
     BR_Car *cs = br_cars();
     if (phase == BR_PH_BACKDROP) { tris_frame = 0; cars_frame = 0; }
     if (phase == BR_PH_OBJECTS && n_show > 0) showroom_draw();
+    if (phase == BR_PH_BACKDROP)                                       /* T4's damage per car, every tick (0 and nothing missing once the wreck is gone) */
+        for (int i = 0; i < BR_MAX_CARS; i++) {
+            BR_Damage dd; br_crash_damage(i, &dd);
+            br_cars_set_damage(i, dd.level, (unsigned)br_crash_part_mask(i));
+        }
     for (int i = 0; i < BR_MAX_CARS; i++) {
         if (cs[i].role == BR_ROLE_NONE) continue;
         if (n_show > 0 && i == BR_PLAYER) continue;
