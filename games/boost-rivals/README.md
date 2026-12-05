@@ -107,3 +107,199 @@ Desktop only (`tested = desktop`). Not verified on the Pi or the touch frame: fr
   `drive_race.c`: places, gaps, laps, finish order, elimination, wreck bookkeeping. `drive_line.c`: racing line and speed profile for computer drivers.
 - `traffic.c`: up to 12 vehicles, both directions, density in passes per 10 s (default 3). `ai.c`: five rivals with personalities, grudges, pace-only rubber band.
 - Dev switches: `BR_AUTO=1..4`, `BR_SIMX=n`, `BR_LOG=1..3`, `BR_RIVALS`, `BR_TRAFFIC`, `BR_LAPS`, `BR_CLASS`. Not tested on the Pi or a real controller.
+## Audio (T6)
+
+Everything is synthesised once in `br_audio_init` (no assets, no files): 81 samples, 3.45 MB of PCM at 24 kHz, built in 0.19 to 0.25 s on a
+laptop (five runs). The Pi Zero 2 W is roughly 8 times slower, so expect 1.5 to 2 s there (**not measured on the Pi**). Nothing is
+allocated per tick. The audio update (`br_audio_update` + `br_music_update`) costs 0.001 ms per tick on average and 0.06 ms at worst on a
+laptop with the dummy audio device (`pg_sample_*` takes the device lock on a real device: unmeasured). Files: `audio.c` (effects, ducks,
+stings), `music.c` (sequencer and API), `snd_core.[ch]` (helpers, sample registry, voice ledger, timed actions, offline mirror mixer),
+`snd_synth.[ch]` (engines, road, impacts, wreck), `snd_inst.c` (drums and instruments), `snd_tracks.[ch]` (the compositions), `snd_dev.c`
+(developer scenarios).
+
+### What plays
+
+* **Engines**: three classes (compact four, sport six, super eight with uneven firing), four looping rev bands each, cross-faded in
+  log-rpm and pitched by the revs, plus a growl layer under load. **The six-speed gearbox is our choice**: the reference could not confirm
+  gears (it found no audible steps), so shifts are soft (the revs glide in about 0.1 s with a short torque cut) and the gear only shapes
+  the revs (speed at redline as a share of the boost top speed: 0.30, 0.44, 0.58, 0.72, 0.86, 1.02). Throttle on and off change the
+  timbre (darker off throttle), overrun pops and burbles on sport and super, a limiter bounce at the top of sixth. Boost: kick, turbine
+  that rises with the burn, flutter at the end. The two nearest rivals get engines with distance attenuation and Doppler
+  (343 / (343 + closing speed)); the nearest road user gets a pitch drop on the pass and a pass whoosh; horns on every second near miss.
+* **Tyres and road**: squeal by slip and speed, drift scrub, verge gravel, kerb rattle, wind (level and pitch by speed), wall scrape with
+  sparks, a tunnel bed and a short slapback on every one shot while inside a tunnel.
+* **Impacts**: tap, thud, crunch, big crunch (glass and metal tail), landing thump, car to car shunt, debris clatter, the layered wreck
+  (hit 2.5 s plus tumble 4.6 s plus clatter and a scrape that dies away), the boom when the bar grows.
+* **Mix behaviour**: the player crash camera ducks music and engine by 11.5 dB (measured 12.6 dB) and takes the highs away (hats, crash,
+  lead and arp stop, engines lose their top end); it is back at full level within 0.5 s of the respawn. The rival wreck cutaway ducks
+  7.5 dB (measured 8.6 dB) and the boom lands 1.9 s later, at the end of the cutaway. Slow motion pitches sustained sounds down by
+  `scale^0.65`. Nothing plays before init (silent loading). Menu loop, results sting, reward stings by grade, lap, finish, three medals,
+  takedown, unlock, respawn and a rolling start cue (no countdown).
+* **Music**: three original tracks of 48 bars each (coast 160 bpm, E major, 72 s; city night 168 bpm, A minor, 68.6 s; mountain 152 bpm,
+  D minor, 75.8 s) with intro, two sections, a break and a turnaround, and a 16 bar menu loop (150 bpm, 25.6 s). Notation is diatonic (chord
+  degree per bar, scale steps for bass, guitar and arp, absolute scale degrees for the lead), so every note is in the key. At most 10
+  music sample voices, priority below every effect. `br_music_set_enabled(0)` silences the bus and stops scheduling.
+
+### API (`br.h`, block "T6 additions")
+
+`br_audio_set_class`, `br_audio_impact`, `br_audio_shunt`, `br_audio_debris`, `br_audio_wreck`, `br_audio_duck`, `br_audio_crashcam`,
+`br_audio_rivalcam`, `br_audio_slowmo`, `br_audio_reward`, `br_audio_boom`, `br_audio_sting`, `br_audio_respawn`, `br_music_play`,
+`br_music_stop`, `br_music_set_enabled`, `br_music_enabled`, `br_music_playing`, `br_music_results`, `br_music_key`, `br_music_volume`.
+The game sounds right with none of them: the audio reads the event queue and the car state itself (the header comment says who should
+call what). The only thing nobody starts by itself is the music: the flow module calls `br_music_play`.
+
+### Levels and voices
+
+Samples are normalised in their own file; every call uses `vol <= 0.8`; the master volume is never touched. The effects bus is trimmed to
+0.55 (`SND_SFX_TRIM`) and each music track sits at bus gain 0.29 so that the worst-case mix stays under the limiter knee (the SDK limiter is
+`tanh(0.5 x) * 0.85`, linear up to about 1.2 before the master). The ledger in `snd_core.c` keeps the SDK's 24 sample voices to a cap of 22
+(the SDK would replace the oldest voice, which would be the engine); music holds at most 10 and is refused first.
+
+### Developer switches (nothing happens unless set)
+
+| variable | effect |
+|---|---|
+| `BR_AUDIODUMP=<path>` | the offline mirror mixer writes the mixdown the game plays as mono s16le, 48 kHz. **Only the game writes this file, and only when the variable is set**; nothing about a player is ever written. |
+| `BR_AUDIODUMP_SAMPLES=<dir>` | every sample as `<dir>/<name>.raw` (mono s16le, 24 kHz) and the sample table in the log; loop seams are checked |
+| `BR_AUDIOTEST=all` or a comma list | scenarios driven through the real audio code (`engine-compact`, `engine-sport`, `engine-super`, `ducks`, `road`, `impacts`, `wreck`, `rivals`, `traffic`, `stings`, `music-coast`, `music-city`, `music-mountain`, `music-menu`, `worst`, `lap`); with a dump each writes `<path>.<scenario>.raw`; the log has a marker for every event and every loop that starts, voice statistics and the update cost |
+| `BR_AUDIOTEST_MUSIC_SECS=n` | length of the music scenarios (default 90 s) |
+| `BR_AUDIOTEST_SOLO=1` | the `stings` scenario without music, for level measurements |
+
+```sh
+BR_AUDIODUMP=/tmp/mix BR_AUDIOTEST=all build/games/boost-rivals/boost-rivals --headless --frames 3 --seed 1
+ffmpeg -f s16le -ar 48000 -ac 1 -i /tmp/mix.wreck.raw -lavfi showspectrumpic=s=1400x600:scale=log:fscale=log wreck.png
+```
+
+### Measured offline (dev machine, mirror of the SDK mixer; never heard on a speaker)
+
+Pre-master peak and RMS are measured before the SDK limiter (1.2 is the knee). The `worst` scenario is everything at once: super engine
+boosting in a tunnel, drifting and scraping next to two rivals and a truck, then the player wreck on top: peak 1.07. A real autopilot
+lap (`BR_AUTO=1`, no music because nothing starts it yet): 5000 ticks, voices mean 4.8, max 11, peak 1.01 (start cue and boosts).
+
+| scenario | ticks | voices mean | voices max | music mean | music max | plays | refused | evicted | pre-master peak | pre-master RMS |
+|---|---|---|---|---|---|---|---|---|---|---|
+| engine-compact | 1862 | 3.7 | 7 | 0.0 | 0 | 20 | 0 | 0 | 0.840 | 0.096 |
+| engine-sport | 1862 | 3.5 | 7 | 0.0 | 0 | 25 | 0 | 0 | 0.656 | 0.102 |
+| engine-super | 1862 | 3.6 | 8 | 0.0 | 0 | 23 | 0 | 0 | 0.670 | 0.103 |
+| ducks | 2190 | 8.3 | 14 | 4.4 | 10 | 765 | 0 | 25 | 0.731 | 0.119 |
+| road | 1783 | 4.8 | 7 | 0.0 | 0 | 9 | 0 | 0 | 0.505 | 0.100 |
+| impacts | 998 | 4.3 | 8 | 0.0 | 0 | 16 | 0 | 0 | 0.930 | 0.096 |
+| wreck | 630 | 8.5 | 16 | 3.3 | 9 | 184 | 0 | 0 | 0.746 | 0.134 |
+| rivals | 871 | 9.8 | 15 | 3.4 | 8 | 269 | 0 | 0 | 0.804 | 0.139 |
+| traffic | 870 | 4.9 | 9 | 0.0 | 0 | 8 | 0 | 0 | 0.713 | 0.107 |
+| stings | 3204 | 6.5 | 19 | 4.3 | 10 | 1098 | 1 | 36 | 1.023 | 0.128 |
+| music-coast | 5641 | 5.8 | 11 | 4.8 | 10 | 2143 | 0 | 94 | 0.642 | 0.122 |
+| music-city | 5641 | 6.3 | 11 | 5.3 | 10 | 2608 | 46 | 122 | 0.729 | 0.120 |
+| music-mountain | 5641 | 5.8 | 11 | 4.8 | 10 | 1850 | 0 | 49 | 0.677 | 0.124 |
+| music-menu | 5641 | 5.3 | 11 | 4.3 | 10 | 1496 | 0 | 12 | 0.626 | 0.097 |
+| worst | 992 | 13.1 | 22 | 2.1 | 6 | 335 | 29 | 15 | 1.069 | 0.156 |
+| lap | 4230 | 11.9 | 19 | 5.0 | 10 | 1781 | 3 | 85 | 0.909 | 0.157 |
+
+
+Ducks (steady engine, rival and music; RMS in 0.25 to 4 s windows against the steady level): crash camera on -12.6 dB, back to -0.3 dB
+0.5 s after the camera ends; rival camera -8.6 dB. Music tracks: RMS about 0.12, peak 0.64 to 0.73. The city track has 46 refused hat or arp
+notes in 90 s (voice cap), about 1.8 %.
+
+### Samples
+
+| sample | length s | peak | RMS | loop | purpose |
+|---|---|---|---|---|---|
+| `eng_cmp_b0` | 1.00 | 0.535 | 0.200 | yes | compact engine loop, rev band 0 (4 cylinders, buzzy, regular) |
+| `eng_cmp_b1` | 1.00 | 0.434 | 0.200 | yes | compact engine loop, rev band 1 (4 cylinders, buzzy, regular) |
+| `eng_cmp_b2` | 1.00 | 0.380 | 0.200 | yes | compact engine loop, rev band 2 (4 cylinders, buzzy, regular) |
+| `eng_cmp_b3` | 1.00 | 0.363 | 0.200 | yes | compact engine loop, rev band 3 (4 cylinders, buzzy, regular) |
+| `growl_cmp` | 1.00 | 0.424 | 0.170 | yes | intake roar layer under load (cmp) |
+| `eng_spt_b0` | 1.00 | 0.483 | 0.200 | yes | sport engine loop, rev band 0 (flat six, smooth, wails high) |
+| `eng_spt_b1` | 1.00 | 0.415 | 0.200 | yes | sport engine loop, rev band 1 (flat six, smooth, wails high) |
+| `eng_spt_b2` | 1.00 | 0.379 | 0.200 | yes | sport engine loop, rev band 2 (flat six, smooth, wails high) |
+| `eng_spt_b3` | 1.00 | 0.384 | 0.200 | yes | sport engine loop, rev band 3 (flat six, smooth, wails high) |
+| `growl_spt` | 1.00 | 0.411 | 0.170 | yes | intake roar layer under load (spt) |
+| `eng_sup_b0` | 1.00 | 0.436 | 0.200 | yes | super engine loop, rev band 0 (V8, uneven firing, deep burble) |
+| `eng_sup_b1` | 1.00 | 0.397 | 0.200 | yes | super engine loop, rev band 1 (V8, uneven firing, deep burble) |
+| `eng_sup_b2` | 1.00 | 0.407 | 0.200 | yes | super engine loop, rev band 2 (V8, uneven firing, deep burble) |
+| `eng_sup_b3` | 1.00 | 0.380 | 0.200 | yes | super engine loop, rev band 3 (V8, uneven firing, deep burble) |
+| `growl_sup` | 1.00 | 0.453 | 0.170 | yes | intake roar layer under load (sup) |
+| `eng_traffic` | 1.00 | 0.468 | 0.180 | yes | ordinary traffic engine, pitched by speed and Doppler |
+| `turbine` | 1.00 | 0.684 | 0.160 | yes | boost turbine whine + air, pitch rises with the burn |
+| `boost_kick` | 1.00 | 0.950 | 0.218 |  | boost start: hard kick, click, rising whoosh |
+| `boost_flutter` | 0.90 | 0.850 | 0.075 |  | boost end: blow-off flutter |
+| `pop` | 0.22 | 0.850 | 0.193 |  | overrun pop |
+| `burble` | 0.80 | 0.850 | 0.169 |  | overrun burble (super/sport) |
+| `wind` | 2.00 | 0.699 | 0.170 | yes | wind, level and pitch by speed |
+| `squeal` | 1.00 | 0.427 | 0.150 | yes | tyre squeal near the grip limit |
+| `scrub` | 1.00 | 0.700 | 0.160 | yes | drift scrub |
+| `gravel` | 1.60 | 0.869 | 0.150 | yes | verge gravel rumble |
+| `kerb` | 1.00 | 0.476 | 0.150 | yes | kerb rattle |
+| `scrape` | 1.20 | 0.880 | 0.160 | yes | wall scrape with sparks (also the wreck slide) |
+| `tunnel` | 2.00 | 0.585 | 0.140 | yes | tunnel reverberant bed |
+| `horn_car` | 0.85 | 0.800 | 0.394 |  | car horn (near miss) |
+| `horn_truck` | 1.15 | 0.800 | 0.403 |  | truck horn (near miss) |
+| `pass_car` | 1.00 | 0.800 | 0.133 |  | traffic pass whoosh, car |
+| `pass_truck` | 1.00 | 0.800 | 0.113 |  | traffic pass whoosh, truck |
+| `thump_l` | 0.24 | 0.750 | 0.076 |  | impact: tap |
+| `thump_h` | 0.75 | 0.900 | 0.240 |  | impact: thud (also off-road wreck, big landing) |
+| `land` | 0.42 | 0.800 | 0.214 |  | landing thump with suspension |
+| `crunch_m` | 1.15 | 0.920 | 0.158 |  | impact: crunch, glass and metal tail |
+| `crunch_b` | 2.00 | 0.950 | 0.229 |  | impact: big crunch |
+| `shunt` | 0.80 | 0.900 | 0.166 |  | car to car metal |
+| `clatter0` | 0.55 | 0.700 | 0.041 |  | debris clatter 0 |
+| `clatter1` | 0.67 | 0.700 | 0.026 |  | debris clatter 1 |
+| `clatter2` | 0.79 | 0.700 | 0.032 |  | debris clatter 2 |
+| `wreck_hit` | 2.50 | 0.970 | 0.257 |  | wreck: the big layered first hit (2.5 s) |
+| `wreck_tumble` | 4.60 | 0.850 | 0.134 |  | wreck: the tumble (4.6 s) |
+| `boom` | 1.50 | 0.900 | 0.101 |  | low boom when the boost bar grows |
+| `subhit` | 0.90 | 0.900 | 0.163 |  | sting part: sub hit |
+| `riser` | 1.20 | 0.800 | 0.116 |  | sting part: riser |
+| `whoosh_in` | 0.80 | 0.700 | 0.118 |  | sting part: whoosh in |
+| `kick` | 0.42 | 0.900 | 0.381 |  | drum: kick |
+| `snare` | 0.34 | 0.850 | 0.229 |  | drum: snare |
+| `clap` | 0.32 | 0.800 | 0.105 |  | drum: clap |
+| `hat_c` | 0.08 | 0.550 | 0.077 |  | drum: closed hat |
+| `hat_o` | 0.42 | 0.550 | 0.061 |  | drum: open hat |
+| `crash` | 1.90 | 0.550 | 0.048 |  | drum: crash cymbal |
+| `tom` | 0.50 | 0.850 | 0.266 |  | drum: tom |
+| `bass0_z0` | 0.62 | 0.850 | 0.411 |  | bass, style/zone 0_z0 |
+| `bass0_z1` | 0.62 | 0.850 | 0.411 |  | bass, style/zone 0_z1 |
+| `bass1_z0` | 0.40 | 0.850 | 0.437 |  | bass, style/zone 1_z0 |
+| `bass1_z1` | 0.40 | 0.850 | 0.441 |  | bass, style/zone 1_z1 |
+| `gtr0_op_z0` | 1.05 | 0.800 | 0.153 |  | guitar power chord (style, pm = palm muted, op = open; zone) |
+| `gtr0_op_z1` | 1.05 | 0.800 | 0.146 |  | guitar power chord (style, pm = palm muted, op = open; zone) |
+| `gtr0_pm_z0` | 0.24 | 0.800 | 0.196 |  | guitar power chord (style, pm = palm muted, op = open; zone) |
+| `gtr0_pm_z1` | 0.24 | 0.800 | 0.191 |  | guitar power chord (style, pm = palm muted, op = open; zone) |
+| `gtr1_op_z0` | 1.05 | 0.800 | 0.200 |  | guitar power chord (style, pm = palm muted, op = open; zone) |
+| `gtr1_op_z1` | 1.05 | 0.800 | 0.195 |  | guitar power chord (style, pm = palm muted, op = open; zone) |
+| `gtr1_pm_z0` | 0.24 | 0.800 | 0.210 |  | guitar power chord (style, pm = palm muted, op = open; zone) |
+| `gtr1_pm_z1` | 0.24 | 0.800 | 0.197 |  | guitar power chord (style, pm = palm muted, op = open; zone) |
+| `lead0_z0` | 0.30 | 0.800 | 0.409 | yes | lead synth loop, style/zone 0_z0 (vibrato by pitch) |
+| `lead0_z1` | 0.30 | 0.800 | 0.438 | yes | lead synth loop, style/zone 0_z1 (vibrato by pitch) |
+| `lead0_z2` | 0.30 | 0.800 | 0.445 | yes | lead synth loop, style/zone 0_z2 (vibrato by pitch) |
+| `lead1_z0` | 0.30 | 0.800 | 0.427 | yes | lead synth loop, style/zone 1_z0 (vibrato by pitch) |
+| `lead1_z1` | 0.30 | 0.800 | 0.431 | yes | lead synth loop, style/zone 1_z1 (vibrato by pitch) |
+| `lead1_z2` | 0.30 | 0.800 | 0.433 | yes | lead synth loop, style/zone 1_z2 (vibrato by pitch) |
+| `pad_min` | 2.38 | 0.781 | 0.200 | yes | pad loop (minor / major third) |
+| `pad_maj` | 2.38 | 0.749 | 0.200 | yes | pad loop (minor / major third) |
+| `pluck_z0` | 0.42 | 0.800 | 0.157 |  | arpeggio pluck, zone _z0 |
+| `pluck_z1` | 0.42 | 0.800 | 0.158 |  | arpeggio pluck, zone _z1 |
+| `pluck_z2` | 0.42 | 0.800 | 0.156 |  | arpeggio pluck, zone _z2 |
+| `stab_z0` | 0.55 | 0.950 | 0.362 |  | sting stab, zone _z0 |
+| `stab_z1` | 0.55 | 0.950 | 0.357 |  | sting stab, zone _z1 |
+| `bell_z0` | 1.30 | 0.900 | 0.202 |  | sting bell, zone _z0 |
+| `bell_z1` | 1.30 | 0.900 | 0.202 |  | sting bell, zone _z1 |
+
+
+### What the spectrograms showed (looked at, not listened to)
+
+* Engine bands (all three classes, four bands each): a clean harmonic comb at the firing rate with moving formants and intake noise on
+  top; the super engine shows the uneven-firing sub-harmonics and the heavy 100 to 200 Hz body that was intended. Left as built.
+* Wreck: broadband burst with a bright glass shower to 12 kHz, the tumble below it; the highs vanish during the crash camera and return at
+  the respawn. Left as built, but the wreck was too hot on top of a full mix (peak 1.4), so impacts queued with a wreck play at half level.
+* Music (20 s of each track): the first version had 53 to 56 % of its energy below 120 Hz (a TV cannot play that) and a lead that hid in
+  the mid range. After looking: bass up an octave and 3 dB down, kick 2 dB down, lead, guitar and pad up. Now 35 to 41 % is below 120 Hz and the
+  lead and arp show as clear note tracks.
+* Boom: 80 % of its energy was below 60 Hz; a mid thud (falling 260 to 90 Hz) was added so the hit is audible on small speakers.
+* Stings were 20 dB under the music; stab and bell are now saturated and the stings play 1.3 times hotter than other effects.
+
+### Not verified
+
+Nothing was heard. Levels on the real TV, the feel of the engine and the gear changes, the music, the SDK's lock cost with a real device and
+the init time on the Pi are all unverified; `tested = desktop` only.
