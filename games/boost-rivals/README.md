@@ -1253,7 +1253,7 @@ with five rivals and traffic and run longer than the design target.  Triangle pe
 | 15 | Skyline Loop | 7,058 m | figure eight, flyover | full, reverse, "park cut", fork in a tunnel | neon towers | wet neon night |
 | 16 | Stack Interchange | 7,344 m | stacked ramps, three crossings | full, reverse, "short cut", outer ramp fork | the red mast | wet sodium night, rain |
 | 17 | Refinery Mile | 7,017 m | figure eight, pipe bridge over the road | full, reverse, "tank farm", truck bypass fork | the cooling towers | orange dawn, steam |
-| 18 | Airfield Run | 7,512 m | long perimeter loop with an inner twist | full, reverse, "apron cut", hangar-row bypass fork | the control tower | pale dawn, mist |
+| 18 | Airfield Run | 7,512 m | rounded-rectangle airport loop: terminal bend, fire-station hairpin, runway straight, hangar S-bends and a spiral | full, reverse, "apron cut", hangar-row bypass fork | the control tower | pale dawn, mist |
 | 19 | Silo Plains | 8,688 m | long racetrack with a farm dog-leg | full, reverse, "dog-leg cut" | the grain elevator | stormy dusk, light rain |
 
 * **Airfield Run**: the road crosses itself at 67 degrees; a viaduct carrying runway lights passes over a 300 m runway underpass tunnel at the
