@@ -52,6 +52,28 @@ Headless runs are software rendered (about 30 ms a frame on a laptop), so a 3-la
 BR_AUTO=1 BR_LOG=1 build/games/boost-rivals/boost-rivals --headless --frames 16000 --touch-script /dev/null --seed 1
 ```
 
+## Cars and effects (T5)
+
+**Vehicles** (`art_veh.c` builds, `art_tex.c` paints, `art_car.c` / `art_traffic.c` hold the tables, `cars.c` draws). Each vehicle is a loft of
+8-point cross sections (closed, with a floor, wheel arches, glass, lamps) made once at init. Model ids: race cars 0..7 (Rook, Pico, Wasp compact;
+Vesper, Argo, Talon sport; Halcyon, Nimbus super) with 4 paint schemes each; traffic 8..15 (Mite, Hauler, Carrier, Ranger, Coach, Cargo, Mover,
+Cabby) with 2-3 paints. All shapes, liveries and numbers are original; glass is dark so nobody is visible inside.
+Triangles (body + 4 wheels, LOD 0 / LOD 1): race cars 226..254 / 102..106, traffic 166..214 / 102..110. Atlas: 57 vehicle textures,
+about 424k of the 1024x1024 atlas pixels (40%), the HUD sheet and the font live outside the atlas.
+`BR_CarDraw` / `br_cars_draw_ex` take damage 0..1, a `missing` panel bitmask (bonnet, boot, bumpers, doors, wheels), brake / reverse / headlight levels,
+and a model matrix (non-uniform squash is safe: meshes are closed and share vertices). `br_cars_panel()` returns the centred mesh of a detached part.
+
+**Effects** (`fx.c`): pools are fixed at init. Worst case triangles: particles 260, bits 72, skid marks 200, light glow and smear 208, boost jets 144,
+total 884 (`br_fx_tris_worst()`). The speed overlay is two `SDL_RenderGeometry` calls (a vignette quad and up to 72 radial streak quads), mild
+in the outer 15% at speed and strong over the outer 40% on boost; it is smoothed so it never flashes. Boost jets flicker below 3 Hz. Skid marks last
+about 5 s. `br_fx_light()` is called per lamp sprite by `cars.c`; at speed each light stretches into a line along the road.
+
+**HUD art** (`art_hud.c`): `br_art_*` draws pieces of a 256x256 painted sheet (rectangles documented at the top of `art_hud.c`, UV = x/256, y/256) and a stroke
+font of digits and capitals (`br_art_text`, height 24 is 1:1). Boost bar: draw `BRA_BOOST_FILL` at (frame.x + 4, frame.y + 5), then `BRA_BOOST_FRAME`.
+
+Dev switches added by T5: `BR_SHOWROOM=<model list>` with `BR_ART_YAW`, `BR_ART_PAINT`, `BR_ART_LOD`, `BR_ART_DAMAGE`, `BR_ART_MISSING`, `BR_ART_BOOST`,
+`BR_ART_LIST=1` (triangle table in the log), `BR_NIGHT=0..1`, `BR_FX_BLUR=0..1`, `BR_FX_DEMO=smoke|scrape|land|impact`.
+
 ## Verification status
 
 Desktop only (`tested = desktop`). Not verified on the Pi or the touch frame: frame time, controller feel and rumble strength, audio levels.

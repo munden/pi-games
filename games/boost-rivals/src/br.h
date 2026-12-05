@@ -552,6 +552,97 @@ int   br_dev_simx(void);                                   /* BR_SIMX=n: run n s
  * Phase 2: this block belongs to T5. Append new shared declarations HERE and nowhere else in this file.
  * Everything above the phase-2 blocks is frozen. */
 
+/* ---- vehicle models (cars.c).  Model ids go in BR_Car.model, paint ids in BR_Car.paint.
+ *  Race cars (class 0 compact, 1 sport, 2 super) have 4 paint schemes; traffic vehicles 2 or 3 (paint is taken modulo the count).
+ *  BR_MODEL_PLAYER (0) is the Rook.  The old BR_MODEL_COUNT (1) is not the number of models: use br_cars_model_count(). */
+enum {
+    BR_CAR_ROOK, BR_CAR_PICO, BR_CAR_WASP,             /* class 0: compact  */
+    BR_CAR_VESPER, BR_CAR_ARGO, BR_CAR_TALON,          /* class 1: sport    */
+    BR_CAR_HALCYON, BR_CAR_NIMBUS,                     /* class 2: super    */
+    BR_NUM_RACE_MODELS,
+    BR_TRAF_SMALL = BR_NUM_RACE_MODELS, BR_TRAF_ESTATE, BR_TRAF_VAN, BR_TRAF_PICKUP, BR_TRAF_COACH, BR_TRAF_BOX, BR_TRAF_ARTIC, BR_TRAF_TAXI,
+    BR_NUM_MODELS_ALL
+};
+int         br_cars_model_count(void);                          /* 16                                                       */
+const char *br_cars_model_name(int model);
+int         br_cars_model_class(int model);                     /* race cars 0..2, traffic -1                                */
+int         br_cars_paints(int model);                          /* paint schemes                                             */
+void        br_cars_dims(int model, float *half_len, float *half_wid, float *height);   /* visual size in metres (for collision boxes) */
+int         br_cars_lod_tris(int model, int lod);               /* triangles of the whole vehicle (body + wheels) at LOD 0 / 1 */
+
+/* Detachable parts.  A bit set in BR_CarDraw.missing hides that part; br_cars_panel() returns the mesh to draw it as debris. */
+enum { BR_PANEL_BONNET = 1, BR_PANEL_BOOT = 2, BR_PANEL_FBUMP = 4, BR_PANEL_RBUMP = 8, BR_PANEL_DOOR_L = 16, BR_PANEL_DOOR_R = 32,
+       BR_PANEL_WHEEL_FL = 64, BR_PANEL_WHEEL_FR = 128, BR_PANEL_WHEEL_RL = 256, BR_PANEL_WHEEL_RR = 512 };
+typedef struct BR_CarDraw {
+    int      model, paint;
+    float    damage;           /* 0..1: darkening and a scuffed/dented overlay                                     */
+    unsigned missing;          /* BR_PANEL_* bits that are gone                                                    */
+    float    brake, reverse;   /* lamp state 0..1                                                                  */
+    float    headlight;        /* 0..1 night level for the head lamps and road pools (default: br_cars_night())      */
+    float    boost_fx;         /* 0..1: exhaust jets (race cars)                                                   */
+    float    wheel_rot, steer; /* radians                                                                          */
+    int      lod;              /* -1 automatic (by distance), 0 or 1                                               */
+    PG_Color tint;             /* multiplies the paint (white = none)                                              */
+    const PG_M4 *matrix;       /* model matrix: origin on the road under the car, -z forward, y up.  Squash and tumble go here;
+                                  every mesh is closed and shares vertices, so a non-uniform scale never opens a crack. */
+} BR_CarDraw;
+void  br_cars_draw_init(BR_CarDraw *cd, const BR_Car *c, const PG_M4 *m);   /* fill from a car (flags, damage table, night)  */
+void  br_cars_draw_ex(const BR_CarDraw *cd);                        /* call inside BR_PH_OBJECTS                              */
+void  br_cars_set_damage(int car_index, float damage01, unsigned missing_mask);   /* T4: per car, each tick; defaults 0, 0    */
+float br_cars_damage(int car_index);
+unsigned br_cars_missing(int car_index);
+void  br_cars_set_night(float night01);                             /* T2/T7: 0 day .. 1 night; head lamps and pools follow  */
+float br_cars_night(void);
+int   br_cars_tris_frame(void);                                     /* triangles the vehicles cost in the last frame           */
+int   br_cars_drawn_frame(void);                                    /* vehicles drawn in the last frame                        */
+typedef struct { const PG_Mesh *mesh; PG_Tex tex; PG_V3 centre; float radius; int tris; } BR_Panel;
+/* part: 0 bonnet, 1 boot, 2 front bumper, 3 rear bumper, 4 door L, 5 door R, 6..9 wheel FL FR RL RR.  Returns 0 when the model has no such part.
+ * The mesh is centred on its own centroid; `centre` is that point in car space.  Draw it with  M_world * translate(centre)  at rest and
+ * any matrix of your own once it flies (tint the texture with your fade).  Meshes are shared: never modify or free them. */
+int   br_cars_panel(int model, int paint, int part, BR_Panel *out);
+
+/* ---- effects (fx.c) */
+enum { BR_BIT_GLASS, BR_BIT_PLASTIC, BR_BIT_METAL, BR_BIT_DIRT };
+void  br_fx_bits(PG_V3 pos, PG_V3 vel, int n, int kind, PG_Color col);   /* small tumbling shards (glass / plastic / metal / dirt)   */
+void  br_fx_impact(PG_V3 pos, PG_V3 normal, float strength01);           /* sparks + bits + puff for a hit; pos ~0.4 m above the road */
+void  br_fx_scrape(PG_V3 pos, PG_V3 along, float speed);                 /* one tick of wall-scrape sparks; along = travel direction   */
+void  br_fx_dust(PG_V3 pos, PG_V3 vel, float size);
+void  br_fx_land(PG_V3 pos, float strength01);                           /* landing puff                                               */
+void  br_fx_smoke_dark(PG_V3 pos, float strength01);                     /* a wreck's smoke trail: call once a tick while it burns out */
+void  br_fx_skid(int key, PG_V3 contact, int on);                        /* manual skid marks; key 0..127 names one wheel of one car   */
+void  br_fx_flames(const PG_M4 *car, const PG_V3 *exhaust_local, int n, float strength01);   /* boost jets; cars.c calls it                */
+void  br_fx_light(PG_V3 pos, float size, PG_Color col, float intensity); /* a glow sprite that smears into a line at speed: call per light */
+void  br_fx_set_blur(float strength01);                                  /* T4: edge blur / radial streaks for THIS tick (0..1); unset ticks use the speed default */
+float br_fx_blur(void);
+void  br_fx_clear(void);                                                 /* drop every particle and skid mark (respawn, new event)     */
+int   br_fx_tris_worst(void);                                            /* worst-case triangles of all pools (budget log)             */
+
+/* ---- HUD art (art_hud.c): a painted 256x256 sheet (SDL texture, made on first use), a 24 px capital/digit font, plates, medals,
+ *      stars, the four-step boost bar and controller glyphs.  Draw only in BR_PH_OVERLAY.  Rectangles are in sheet pixels. */
+enum {
+    BRA_DIAL_PLATE,     /* 160x44  speed read-out plate (dark glass, slanted corners); draw the digits over it                      */
+    BRA_BOOST_FRAME,    /* 200x28  four-step bar frame (4 equal cells, notches); interior x 4..196, y 5..23 (cells of 48, dividers at x = 52, 100, 148) */
+    BRA_BOOST_FILL,     /* 192x18  the fill (cool blue to white, no flame), draw a left fraction of it inside the frame             */
+    BRA_BOOST_CAP,      /* 24x28   end piece for a longer bar                                                                       */
+    BRA_PLATE_POS,      /* 96x40   position plate ("3/6") */
+    BRA_PLATE_LAP,      /* 96x40   lap plate */
+    BRA_PLATE_WIDE,     /* 160x32  generic banner plate (rewards, messages) */
+    BRA_MEDAL_BRONZE, BRA_MEDAL_SILVER, BRA_MEDAL_GOLD,       /* 40x48 each */
+    BRA_MEDAL_NONE,     /* 40x48   empty slot */
+    BRA_STAR_ON, BRA_STAR_OFF,                                /* 24x24 */
+    BRA_BTN_A, BRA_BTN_B, BRA_BTN_X, BRA_BTN_Y,               /* 28x28 */
+    BRA_BTN_LT, BRA_BTN_RT, BRA_BTN_LB, BRA_BTN_RB,           /* 40x28 (triggers and bumpers) */
+    BRA_BTN_DPAD, BRA_BTN_STICK, BRA_BTN_START, BRA_BTN_BACK, /* 28x28 / 40x28 */
+    BRA_COUNT
+};
+typedef struct { int x, y, w, h; } BR_ArtRect;
+const BR_ArtRect *br_art_rect(int which);                                /* the rectangle of a piece in the sheet                      */
+SDL_Texture *br_art_sheet(SDL_Renderer *r);                              /* the 256x256 sheet (created on first call)                  */
+void  br_art_draw(SDL_Renderer *r, int which, float x, float y, float w, float h, PG_Color tint);   /* a whole piece, stretched to w x h   */
+void  br_art_draw_frac(SDL_Renderer *r, int which, float x, float y, float w, float h, float frac, PG_Color tint);   /* left `frac` of a piece (bars) */
+float br_art_text_width(float height_px, const char *s);
+void  br_art_text(SDL_Renderer *r, float x, float y, float height_px, PG_Color c, const char *s);   /* digits, capitals and : . / - + x % ! ? ' ; height 24 is 1:1 */
+
 /* end of T5 additions */
 
 
