@@ -1,12 +1,16 @@
-# red line, yellow line, big brush, mixing on, blue across both, smudge finger, then ten fingers, clean sheet at the end is NOT pressed
-tap 10 0 60 484
-drag 20 40 0 100 110 700 110
-tap 70 0 240 484
-drag 80 40 0 100 200 700 200
-tap 125 0 895 300
-tap 135 0 895 392
-tap 145 0 420 484
-wave 155 70 0 400 180 110 1.5
-tap 230 1 780 484
-drag 240 40 1 150 110 500 360
-fuzz 285 60 10
+# red line, yellow line, big brush, mixing on, blue across both, rainbow wave, smudge finger, poke the buddy, then ten fingers.
+# The clean sheet (784 492) is NOT pressed, so the screenshot shows paint.
+tap 10 0 144 48
+drag 20 40 0 100 170 700 170
+tap 70 0 336 48
+drag 80 40 0 100 250 700 250
+tap 125 0 344 492
+tap 135 0 616 492
+tap 145 0 528 48
+wave 155 70 0 400 240 70 1.5
+tap 228 0 816 48
+drag 234 30 0 760 150 900 400
+tap 268 1 480 492
+drag 276 40 1 150 160 500 380
+tap 320 2 912 492
+fuzz 330 60 10

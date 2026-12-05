@@ -1,12 +1,11 @@
-# red line, yellow line, big brush, mixing on, blue across both, smudge finger, then ten fingers, clean sheet at the end is NOT pressed
-tap 10 0 60 484
-drag 20 40 0 100 110 700 110
-tap 70 0 240 484
-drag 80 40 0 100 200 700 200
-tap 125 0 895 300
-tap 135 0 895 392
-tap 145 0 420 484
-wave 155 70 0 400 180 110 1.5
-tap 230 1 780 484
-drag 240 40 1 150 110 500 360
-fuzz 285 60 10
+# a small picture in the middle of the sheet (the icon is the centre of the last frame)
+tap 4 0 344 492
+tap 10 0 144 48
+drag 16 30 0 372 168 588 168
+tap 50 0 336 48
+drag 56 30 0 372 372 588 372
+tap 90 0 528 48
+drag 96 26 0 372 196 372 344
+drag 124 26 0 588 196 588 344
+tap 154 0 816 48
+wave 160 70 0 480 270 52 1.25
