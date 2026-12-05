@@ -690,7 +690,7 @@ static PG_Tex cat_tex(int c)
     case SC_OBJ: return br_tex()->scenery;
     case SC_PROP: return wp_tex();
     case SC_POOL: return pg3d_builtin(PG3D_TEX_GLOW);
-    case SC_KA0: case SC_KA1: case SC_KB0: case SC_KB1: case SC_KC0: case SC_KC1: return lt_tex(c);
+    case SC_KA0: case SC_KA1: case SC_KB0: case SC_KB1: case SC_KC0: case SC_KC1: case SC_KD0: case SC_KD1: return lt_tex(c);
     default: return w_tex()->sgn;
     }
 }
@@ -708,7 +708,7 @@ void br_scenery_segment(int seg, int lod, int against)
         for (int c = 0; c < SC_N; c++) {
             const PG_Mesh *mesh = sc->m[c][lod][against ? 0 : 1];
             if (!mesh) continue;
-            unsigned fl = c == SC_POOL ? PG3D_BG | PG3D_UNLIT | PG3D_TWOSIDED | PG3D_NOFOG : c <= SC_KC1 ? PG3D_BG | PG3D_UNLIT | (c >= SC_KB0 ? PG3D_TWOSIDED : 0u) : PG3D_BG | (c == SC_OBJ ? PG3D_TWOSIDED : c == SC_TREE || c == SC_LOW || c == SC_PROP ? PG3D_UNLIT | PG3D_TWOSIDED : PG3D_UNLIT);
+            unsigned fl = c == SC_POOL ? PG3D_BG | PG3D_UNLIT | PG3D_TWOSIDED | PG3D_NOFOG : c <= SC_KD1 ? PG3D_BG | PG3D_UNLIT | (c >= SC_KB0 ? PG3D_TWOSIDED : 0u) : PG3D_BG | (c == SC_OBJ ? PG3D_TWOSIDED : c == SC_TREE || c == SC_LOW || c == SC_PROP ? PG3D_UNLIT | PG3D_TWOSIDED : PG3D_UNLIT);
             pg3d_mesh(mesh, cat_tex(c), &m, white, fl);
         }
     }
@@ -736,6 +736,7 @@ void br_scenery_segment(int seg, int lod, int against)
         if (size > 6.0f) size = 6.0f;                           /* halos never grow into a wash over the frame */
         float a = 190.0f * k * fade;
         pg3d_sprite(glow, l->pos, size, size, 0, pg_rgba(l->col.r, l->col.g, l->col.b, (uint8_t)(a > 255 ? 255 : a)), PG3D_ADDITIVE | PG3D_UNLIT | PG3D_NOFOG);
+        w_atmo_wet_glow(l, d, fade);
     }
 }
 
@@ -767,7 +768,8 @@ void br_scenery_render(SDL_Renderer *r, int phase)
     const BR_View *v = br_view();
     float tun = br_track_tunnel(br_player()->s);
     pg3d_light(th->key_dir, mixc(th->key, th->tun_key, tun), mixc(th->amb_up, th->tun_up, tun), mixc(th->amb_dn, th->tun_dn, tun));
-    pg3d_fog(mixc(th->fog, th->tun_fog, tun), th->fog0 - 70.0f * tun, th->fog1 - 280.0f * tun);
+    float fk = w_atmo_fog_k(br_player()->s);                  /* dust / fog banks pull the fog in */
+    pg3d_fog(mixc(th->fog, th->tun_fog, tun), (th->fog0 - 70.0f * tun) * (1.0f - 0.6f * fk), (th->fog1 - 280.0f * tun) * (1.0f - 0.55f * fk));
 
     PG_M4 mc = pg_m4_translate(v->eye.x, v->eye.y, v->eye.z);
     unsigned fl = PG3D_BG | PG3D_UNLIT | PG3D_NOFOG | PG3D_TWOSIDED;

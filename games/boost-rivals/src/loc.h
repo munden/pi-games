@@ -43,9 +43,15 @@ enum {
     KR_NEON0, KR_NEON1, KR_NEON2, KR_NEON3,                   /* 64 x 16 */
     /* sheet 5 (street B) */
     KR_HAZARD, KR_POLE, KR_PLANK, KR_CARBODY, KR_LIVERY, KR_FLAG, KR_TRAMSIDE,
+    /* sheet 6 (nature C): 64 x 64 alpha cards */
+    KR_T_BIRCH, KR_T_JUNGLE, KR_T_DEAD, KR_CACTUS,
+    /* sheet 7 (features): 32 x 32 unless noted */
+    KR_SNOW, KR_ICE, KR_LAVA, KR_FALLS, KR_TANK, KR_ASPHALT, KR_FIELD, KR_SPARK,
+    KR_CANYON, KR_HULL, KR_TRAIN, KR_BARN,                    /* 64 x 32 */
+    KR_CARCAB,                                                /* 64 x 16 (sheet 5): car cabin glass band */
     KR_COUNT
 };
-#define KR_SHEET_N 6
+#define KR_SHEET_N 8
 
 /* ---------------------------------------------------------------- palette (0xRRGGBB) */
 typedef struct {
@@ -74,6 +80,14 @@ enum {
     KP_HOARDING, KP_PARKED, KP_CONES, KP_FENCE, KP_HEDGE, KP_PLANTER, KP_FLAGS, KP_CATENARY, KP_UMBRELLAS,
     /* nature */
     KP_PALM, KP_PINE, KP_BROAD, KP_CYPRESS, KP_BUSH, KP_ROCK, KP_ROCKFACE, KP_REEDS, KP_BOAT, KP_PIER, KP_BUOY,
+    /* round two: industry, airfield, farm, leisure */
+    KP_HANGAR, KP_TANK, KP_PIPERACK, KP_COLUMN, KP_FLARE, KP_GRANDSTAND, KP_PETROL, KP_CHALET, KP_BARN, KP_GRAINELEV, KP_CTOWER,
+    KP_MAST, KP_FERRIS, KP_TOLL, KP_SHIP, KP_DAMWALL, KP_SUSPTOWER, KP_INTERCHANGE, KP_AIRCRAFT, KP_RUNWAYLIGHTS, KP_WINDSOCK,
+    KP_LIGHTTOWER, KP_REEFERS, KP_ARCHRIB, KP_FARMFENCE, KP_FIELD, KP_RAILTRACK,
+    /* round two: nature */
+    KP_TURBINE, KP_BIRCH, KP_JUNGLE, KP_DEAD, KP_CACTUS, KP_SCREE, KP_CANYONWALL, KP_SNOWBANK, KP_ICEWALL, KP_WATERFALL, KP_LAVA, KP_CANOPY,
+    /* round two: tunnel portals, galleries, rail */
+    KP_PORTAL_ROCK, KP_PORTAL_CONC, KP_PORTAL_BRICK, KP_GALLERY, KP_RAILBRIDGE, KP_TRAIN,
     KP_COUNT
 };
 enum { RS_BOTH = 0, RS_LEFT = -1, RS_RIGHT = 1, RS_ALT = 2, RS_MEDIAN = 3 };      /* rule.side */
@@ -146,6 +160,10 @@ PG_Tex lt_tex(int cat);                                           /* atlas textu
 void   lt_paint(const WLoc *loc);                                 /* paint this location's sheets (after pg3d_atlas_restore)               */
 int    lt_texels(void);                                           /* texels used by the current set                                        */
 void   w_dev_loaded(const char *id);                                /* BR_TRACKSWAP report (world_dev.c) */
+void   w_atmo_draw(void);                                         /* rain, snow, glitter, turbine blades, waterfalls (FX phase)  */
+float  w_atmo_fog_k(float s);                                     /* 0..1 fog bank / dust density at s                          */
+void   w_atmo_wet_glow(const BR_Light *l, float d, float fade);   /* wet-road reflection of a light                             */
+int    w_kit_near(int prop, float s, float range, PG_V3 *pos, PG_V3 *U, PG_V3 *W, float *p0, int max);   /* placements near s (for the animated props) */
 void   w_dev_frame(void);                                         /* BR_SWEEP developer sweep (world_dev.c) */
 int    lt_ms_x10(void);                                           /* paint time of the last lt_paint, 0.1 ms                                */
 void   lt_request(const WLoc *l);                                 /* ask for this location's sheets (NULL = none); painted by lt_service  */

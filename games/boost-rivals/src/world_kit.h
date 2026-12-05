@@ -7,7 +7,7 @@
 #include "loc.h"
 
 typedef struct {
-    BR_MB *mb[SC_N];          /* category meshes (only SC_KA0..SC_KC1 are used)                                                   */
+    BR_MB *mb[SC_N];          /* category meshes (only SC_KA0..SC_KD1 are used)                                                   */
     PG_V3 o;                  /* foot point on the ground                                                                         */
     PG_V3 U, W;               /* U: away from the road (horizontal unit), W: along the direction of the route (horizontal unit)   */
     float ylo;                /* lowest ground under the footprint (<= o.y)                                                       */
@@ -47,6 +47,53 @@ void  kprismv(KCtx *c, int role, float x, float z, float y0, float y1, float ra,
 void  kprism_a(KCtx *c, int role, PG_V3 a, PG_V3 b, float ra, float rb, int n, float mul, int cap);
 void  kcards(KCtx *c, int role, float cx, float cz, float y0, float w, float h, float yaw, float mul, int n);
 void  kskirt(KCtx *c, float cx, float cz, float hx, float hz, float y_top);        /* concrete skirt from the lowest ground to y_top */
+
+/* round two builders (world_kit_more.c) */
+void kx_hangar(KCtx *c);
+void kx_tank(KCtx *c);
+void kx_piperack(KCtx *c);
+void kx_column(KCtx *c);
+void kx_flare(KCtx *c);
+void kx_lighttower(KCtx *c);
+void kx_reefers(KCtx *c);
+void kx_grainelev(KCtx *c);
+void kx_ctower(KCtx *c);
+void kx_mast(KCtx *c);
+void kx_ferris(KCtx *c);
+void kx_toll(KCtx *c);
+void kx_ship(KCtx *c);
+void kx_damwall(KCtx *c);
+void kx_susptower(KCtx *c);
+void kx_interchange(KCtx *c);
+void kx_aircraft(KCtx *c);
+void kx_runwaylights(KCtx *c);
+void kx_windsock(KCtx *c);
+void kx_farmfence(KCtx *c);
+void kx_field(KCtx *c);
+void kx_railtrack(KCtx *c);
+void kx_grandstand(KCtx *c);
+void kx_petrol(KCtx *c);
+void kx_chalet(KCtx *c);
+void kx_barn(KCtx *c);
+void kx_archrib(KCtx *c);
+void kx_birch(KCtx *c);
+void kx_jungle(KCtx *c);
+void kx_dead(KCtx *c);
+void kx_cactus(KCtx *c);
+void kx_scree(KCtx *c);
+void kx_canyonwall(KCtx *c);
+void kx_snowbank(KCtx *c);
+void kx_icewall(KCtx *c);
+void kx_waterfall(KCtx *c);
+void kx_lava(KCtx *c);
+void kx_canopy(KCtx *c);
+void kx_portal_rock(KCtx *c);
+void kx_portal_conc(KCtx *c);
+void kx_portal_brick(KCtx *c);
+void kx_gallery(KCtx *c);
+void kx_railbridge(KCtx *c);
+void kx_train(KCtx *c);
+void kx_turbine(KCtx *c);
 
 #define KU(role)   lt_uv(role)
 #endif

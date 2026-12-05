@@ -77,6 +77,11 @@ static int ground_profile(int side, float ye, GPt out[5])
         return 3;
     case BR_SIDE_CITY:
         out[0] = GT(0.0f, ye - 0.15f, W2_PAVE, 255, 255, 255);
+        if (w_kit_active()) {                                           /* a kit location builds its own blocks: the ground is yards and tarmac, not a far-off city carpet */
+            out[1] = GT(5.0f, ye - 0.15f, W2_PAVE, 175, 168, 170);
+            out[2] = GT(60.0f, ye - 0.15f, W2_PAVE, 120, 116, 124);
+            return 3;
+        }
         out[1] = GT(5.0f, ye - 0.15f, W2_CITY, 255, 255, 255);
         out[2] = GT(60.0f, ye - 0.15f, W2_CITY, 220, 220, 230);
         return 3;
@@ -221,8 +226,13 @@ static void ground_cell(BR_MB **mb, float s_a, float cell, int lod)
         int type = side < 0 ? A.side_l : A.side_r, typeB = side < 0 ? B.side_l : B.side_r;
         if (type == BR_SIDE_NONE || typeB == BR_SIDE_NONE) continue;
         int open = side < 0 ? BR_XF_OPEN_L : BR_XF_OPEN_R;
-        if ((A.xflags | B.xflags) & open) continue;            /* fork gore / junction opening: no ground on that side here */
+        int gore = 0;
+        if ((A.xflags | B.xflags) & open) {                    /* fork gore / junction opening: no ground on that side here ... */
+            gore = w_kit_active() && ((A.flags & B.flags) & BR_TF_FORK) && !((A.xflags | B.xflags) & BR_XF_JUNC);
+            if (!gore) continue;                               /* ... except in a kit location's fork: the gore is filled from the road edge so no void shows between the roads */
+        }
         float wA = side < 0 ? A.wall_l : A.wall_r, wB = side < 0 ? B.wall_l : B.wall_r;
+        if (gore) { wA = wA > 30.0f ? wA - 30.0f : wA; wB = wB > 30.0f ? wB - 30.0f : wB; }
         GPt ga[5], gb[5];
         float yeA = rowp(&A, side * wA).y, yeB = rowp(&B, side * wB).y;
         int na = ground_profile(type, yeA, ga), nb = ground_profile(typeB, yeB, gb);
@@ -655,6 +665,7 @@ static int wskip(const char *n) { const char *e = getenv("BR_WSKIP"); return e &
 void br_track_render(SDL_Renderer *r, int phase)
 {
     if (phase == BR_PH_OVERLAY) { trk_dev_render_map(r); return; }
+    if (phase == BR_PH_FX) { if (SM && !trk_dev_map_active()) w_atmo_draw(); return; }
     if (phase != BR_PH_WORLD || !SM) return;
     {   /* dev only: BR_TRACKSWAP=n loads the next layout after n frames (exercises the rebuild path under the sanitizers) */
         static int frames = 0, swap_at = -2;

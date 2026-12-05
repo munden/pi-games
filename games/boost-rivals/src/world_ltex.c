@@ -1,4 +1,4 @@
-/* world_ltex.c - the per-location kit textures.  Six 128 x 128 sheets (2 structure, 2 nature, 2 street) painted from the location's
+/* world_ltex.c - the per-location kit textures.  Eight 128 x 128 sheets (2 structure, 3 nature, 2 street, 1 features) painted from the location's
  * palette (loc.h WPal) and dithered to 15 bit.  Painted AFTER pg3d_atlas_restore() on every location load, so the atlas always returns
  * to the level it had after the shared textures.  Budget: 6 sheets = 98,304 texels (the hard cap is 8 sheets = 131,072); the paint time
  * is logged on every load ("kit textures: ...").  Nothing here runs per frame.  All images are original; no words, no logos. */
@@ -21,7 +21,16 @@ static const RoleRect RR[KR_COUNT] = {
     [KR_NEON0] = { 4, 0, 64, 64, 16 }, [KR_NEON1] = { 4, 0, 80, 64, 16 }, [KR_NEON2] = { 4, 0, 96, 64, 16 }, [KR_NEON3] = { 4, 0, 112, 64, 16 },
     [KR_HAZARD] = { 5, 0, 0, 32, 32 }, [KR_POLE] = { 5, 32, 0, 32, 32 }, [KR_PLANK] = { 5, 64, 0, 32, 32 },
     [KR_CARBODY] = { 5, 0, 32, 64, 32 }, [KR_LIVERY] = { 5, 64, 32, 64, 32 }, [KR_FLAG] = { 5, 0, 64, 64, 32 }, [KR_TRAMSIDE] = { 5, 64, 64, 64, 32 },
+    [KR_CARCAB] = { 5, 0, 96, 64, 16 },
+    [KR_T_BIRCH] = { 6, 0, 0, 64, 64 }, [KR_T_JUNGLE] = { 6, 64, 0, 64, 64 }, [KR_T_DEAD] = { 6, 0, 64, 64, 64 }, [KR_CACTUS] = { 6, 64, 64, 64, 64 },
+    [KR_SNOW] = { 7, 0, 0, 32, 32 }, [KR_ICE] = { 7, 32, 0, 32, 32 }, [KR_LAVA] = { 7, 64, 0, 32, 32 }, [KR_FALLS] = { 7, 96, 0, 32, 32 },
+    [KR_TANK] = { 7, 0, 32, 32, 32 }, [KR_ASPHALT] = { 7, 32, 32, 32, 32 }, [KR_FIELD] = { 7, 64, 32, 32, 32 }, [KR_SPARK] = { 7, 96, 32, 32, 32 },
+    [KR_CANYON] = { 7, 0, 64, 64, 32 }, [KR_HULL] = { 7, 64, 64, 64, 32 }, [KR_TRAIN] = { 7, 0, 96, 64, 32 }, [KR_BARN] = { 7, 64, 96, 64, 32 },
 };
+PG_Image *lt2_carcab(void); PG_Image *lt2_birch(const WPal *p); PG_Image *lt2_jungle(const WPal *p); PG_Image *lt2_dead(const WPal *p); PG_Image *lt2_cactus(const WPal *p);
+PG_Image *lt2_snow(const WPal *p); PG_Image *lt2_ice(const WPal *p); PG_Image *lt2_lava(const WPal *p); PG_Image *lt2_falls(const WPal *p);
+PG_Image *lt2_tank(const WPal *p); PG_Image *lt2_asphalt(const WPal *p); PG_Image *lt2_field(const WPal *p); PG_Image *lt2_spark(void);
+PG_Image *lt2_canyon(const WPal *p); PG_Image *lt2_hull(const WPal *p); PG_Image *lt2_train(const WPal *p); PG_Image *lt2_barn(const WPal *p);
 static PG_Tex g_tex[KR_SHEET_N];
 static int g_texels, g_ms_x10, g_have;
 
@@ -451,12 +460,14 @@ static PG_Image *paint_plank(const WPal *p)
 }
 static PG_Image *paint_carbody(const WPal *p)
 {
+    /* NEUTRAL light grey: parked cars tint it with the vertex colour, so one texture gives every paint colour */
+    (void)p;
     PG_Image *im = pg_img_new(64, 32, 0xFF000000u);
-    uint32_t c = rgb(p->paint[2]);
-    pg_img_gradient_v(im, 0, 0, 64, 32, lt_mix(c, 0xFFFFFFFFu, 0.2f), shd(c, 0.55f));
-    rct(im, 10, 5, 18, 8, rgb(p->glass[1])); rct(im, 34, 5, 18, 8, rgb(p->glass[1])); rct(im, 30, 5, 2, 8, shd(c, 0.8f));   /* windows */
-    rct(im, 0, 24, 64, 2, shd(c, 0.5f));
-    pg_img_disc(im, 14, 26, 5, 0xFF141414u); pg_img_disc(im, 50, 26, 5, 0xFF141414u); pg_img_disc(im, 14, 26, 2.2f, 0xFFB8B8B8u); pg_img_disc(im, 50, 26, 2.2f, 0xFFB8B8B8u);
+    pg_img_gradient_v(im, 0, 0, 64, 32, 0xFFF2F2F2u, 0xFF8C8C90u);
+    rct(im, 0, 10, 64, 1, 0xFFB0B0B4u); rct(im, 31, 2, 1, 18, 0xFFA8A8AEu);                 /* belt line, door gap */
+    rct(im, 0, 6, 3, 4, 0xFFFFFFFFu); rct(im, 61, 6, 3, 4, 0xFFFFE0E0u);                    /* lamps */
+    rct(im, 0, 24, 64, 3, 0xFF5A5A60u);
+    pg_img_disc(im, 14, 26, 5.5f, 0xFF101010u); pg_img_disc(im, 50, 26, 5.5f, 0xFF101010u); pg_img_disc(im, 14, 26, 2.4f, 0xFFC0C0C0u); pg_img_disc(im, 50, 26, 2.4f, 0xFFC0C0C0u);
     return im;
 }
 static PG_Image *paint_livery(const WPal *p)
@@ -506,6 +517,10 @@ void lt_paint(const WLoc *loc)
     for (int v = 0; v < 4; v++) { place(&lt, KR_AWN0 + v, paint_awn(v, p)); place(&lt, KR_SIGN0 + v, paint_sign(v, p)); place(&lt, KR_NEON0 + v, paint_neon(v, p)); }
     place(&lt, KR_HAZARD, paint_hazard()); place(&lt, KR_POLE, paint_pole(p)); place(&lt, KR_PLANK, paint_plank(p));
     place(&lt, KR_CARBODY, paint_carbody(p)); place(&lt, KR_LIVERY, paint_livery(p)); place(&lt, KR_FLAG, paint_flag(p)); place(&lt, KR_TRAMSIDE, paint_tramside(p));
+    place(&lt, KR_CARCAB, lt2_carcab()); place(&lt, KR_T_BIRCH, lt2_birch(p)); place(&lt, KR_T_JUNGLE, lt2_jungle(p)); place(&lt, KR_T_DEAD, lt2_dead(p)); place(&lt, KR_CACTUS, lt2_cactus(p));
+    place(&lt, KR_SNOW, lt2_snow(p)); place(&lt, KR_ICE, lt2_ice(p)); place(&lt, KR_LAVA, lt2_lava(p)); place(&lt, KR_FALLS, lt2_falls(p));
+    place(&lt, KR_TANK, lt2_tank(p)); place(&lt, KR_ASPHALT, lt2_asphalt(p)); place(&lt, KR_FIELD, lt2_field(p)); place(&lt, KR_SPARK, lt2_spark());
+    place(&lt, KR_CANYON, lt2_canyon(p)); place(&lt, KR_HULL, lt2_hull(p)); place(&lt, KR_TRAIN, lt2_train(p)); place(&lt, KR_BARN, lt2_barn(p));
     if (loc->paint) loc->paint(&lt, p);
     for (int k = 0; k < KR_SHEET_N; k++) {
         /* the alpha cards must keep their transparent texels: only the opaque sheets are filled; pg_img_ps1 keeps alpha */

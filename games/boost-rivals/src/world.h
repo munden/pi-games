@@ -92,9 +92,9 @@ float w_tnoise(uint32_t seed, int x, int y, int w, int h, int cell);
 void  w_tex_env_init(void);
 
 /* ---------------------------------------------------------------- roadside walls, city canyon, gantries (world_walls.c) */
-enum { SC_KA0, SC_KA1, SC_KB0, SC_KB1, SC_KC0, SC_KC1,                                                    /* location kit sheets: structure, nature, street (world_kit.c) */
+enum { SC_KA0, SC_KA1, SC_KB0, SC_KB1, SC_KC0, SC_KC1, SC_KD0, SC_KD1,                                                 /* location kit sheets: structure, nature, street (world_kit.c) */
        SC_FA0, SC_FA1, SC_FA2, SC_SHOP, SC_TREE, SC_LOW, SC_OBJ, SC_PROP, SC_SGN, SC_POOL, SC_N };      /* scenery mesh categories, in paint order (far to near) */
-#define SC_K_COUNT 6
+#define SC_K_COUNT 8
 typedef struct { float s, o; int nf, var, shop, neon, tower, lot; } WBld;
 int  w_bld_get(int seg, int side, WBld *b);
 void w_bld_neon(int seg, int side, PG_V3 *centre, float *w, float *pw, PG_V3 *toroad, PG_V3 *across);
@@ -124,6 +124,7 @@ typedef struct {
     float weather_amt;                                       /* 0..1 density                                                      */
     float tun_pitch, tun_amp;                                /* tunnel lamp rhythm: metres between lamps (0 = 12), brightness swing (0 = 0.5) */
     PG_Color tun_wall;                                       /* tunnel wall tint (0,0,0 = none)                                   */
+    float shimmer;                                           /* 0..1 sun glitter on the water beside the road (world_atmo.c)      */
     PG_Color haze;                                           /* colour of far layers, 0 = fog colour                              */
 } WTheme;
 enum { WW_CLEAR, WW_RAIN, WW_SNOW, WW_DUST, WW_FOG };

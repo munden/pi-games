@@ -320,17 +320,34 @@ static void st_hoarding(KCtx *c)
     kwall(c, KR_SIGN0 + (c->var & 3), 0, w * 0.5f, 0, -w * 0.5f, y0, y0 + h, 0, 0, 1.15f, 0);
     kbox(c, KR_STEEL, KR_STEEL, 0.25f, 0, 0.12f, w * 0.5f + 0.1f, y0 - 0.2f, y0, 0, 0, 0.8f, 1 | 2 | 16);
 }
+static PG_Color tint6(int k)
+{
+    static const uint8_t T[6][3] = { { 200, 40, 36 }, { 40, 90, 190 }, { 232, 232, 236 }, { 36, 38, 44 }, { 220, 170, 40 }, { 60, 140, 80 } };
+    return pg_rgb(T[k][0], T[k][1], T[k][2]);
+}
 static void st_parked(KCtx *c)
 {
-    /* a small car: lower body, glass cabin, wheels; side texture shows windows and wheels, painted per variant */
-    float len = 4.2f, wd = 1.8f, hl = len * 0.5f, hw = wd * 0.5f;
-    int role = KR_CARBODY;
-    kwall(c, role, 0.0f, hl, 0.0f, -hl, 0.2f, 1.2f, 0, 0, 1.0f, 0);
-    kwall(c, role, wd, -hl, wd, hl, 0.2f, 1.2f, 0, 0, 0.9f, 0);
-    kroof_flat(c, KR_STEEL, wd * 0.5f, 0, hw, hl, 1.2f, 1.0f);
-    kwall(c, KR_STEEL, 0, -hl, wd, -hl, 0.2f, 1.2f, 0, 0, 0.8f, 0);
-    kwall(c, KR_STEEL, wd, hl, 0, hl, 0.2f, 1.2f, 0, 0, 0.85f, 0);
-    kroof_flat(c, KR_STEEL, wd * 0.5f, 0, hw, hl, 0.15f, 0.5f);
+    /* five body shapes (sedan, hatch, van, pickup, coupe) in six paints, wheels on the ground; the neutral texture is tinted */
+    static const float LEN[5] = { 4.5f, 4.0f, 4.9f, 5.2f, 4.2f }, CAB0[5] = { -0.9f, -0.7f, -1.9f, -0.5f, -0.6f }, CAB1[5] = { 1.0f, 1.9f, 2.4f, 0.6f, 0.9f }, TOP[5] = { 1.42f, 1.45f, 1.95f, 1.5f, 1.3f };
+    int shape = (int)(kr(c, 1) * 4.999f), col = (int)(kr(c, 2) * 5.999f);
+    PG_Color keep = c->base, t = tint6(col);
+    c->base = pg_rgb((uint8_t)((int)keep.r * t.r / 255), (uint8_t)((int)keep.g * t.g / 255), (uint8_t)((int)keep.b * t.b / 255));
+    float len = LEN[shape], wd = 1.8f, hl = len * 0.5f, hw = wd * 0.5f, ytop = 0.9f;
+    kwall(c, KR_CARBODY, 0.0f, hl, 0.0f, -hl, 0.14f, ytop, 0, 0, 1.0f, 0);                         /* road side: body + wheels */
+    kwall(c, KR_CARBODY, wd, -hl, wd, hl, 0.14f, ytop, 0, 0, 0.9f, 0);
+    kwall(c, KR_STEEL, 0.0f, -hl, wd, -hl, 0.2f, ytop, 0, 0, 0.8f, 0);
+    kwall(c, KR_STEEL, wd, hl, 0.0f, hl, 0.2f, ytop, 0, 0, 0.85f, 0);
+    kroof_flat(c, KR_STEEL, hw, 0, hw, hl, ytop, 1.0f);
+    float z0 = CAB0[shape], z1 = CAB1[shape], ct = TOP[shape], in = 0.1f;
+    if (shape == 3) z1 = 0.4f;
+    kwall(c, KR_CARCAB, in, z1, in, z0, ytop, ct, 0, 0, 1.0f, 0);                                  /* cabin glass band */
+    kwall(c, KR_CARCAB, wd - in, z0, wd - in, z1, ytop, ct, 0, 0, 0.9f, 0);
+    kroof_flat(c, KR_STEEL, hw, (z0 + z1) * 0.5f, hw - in, (z1 - z0) * 0.5f - 0.35f, ct, 1.05f);
+    PG_V3 hn = pg_v3(0, 1, 0);
+    kquad(c, KR_CARCAB, kp(c, in, ytop, z1), kp(c, wd - in, ytop, z1), kp(c, wd - in, ct, z1 - 0.35f), kp(c, in, ct, z1 - 0.35f), 0.8f, kp(c, 0, 0.4f, 1.0f), 0);   /* windscreen */
+    kquad(c, KR_CARCAB, kp(c, wd - in, ytop, z0), kp(c, in, ytop, z0), kp(c, in, ct, z0 + 0.35f), kp(c, wd - in, ct, z0 + 0.35f), 0.8f, kp(c, 0, 0.4f, -1.0f), 0);
+    (void)hn;
+    c->base = keep;
 }
 static void st_cones(KCtx *c)
 {
@@ -388,4 +405,50 @@ const KPropDef K_PROPS[KP_COUNT] = {
     [KP_PALM] = { "palm", kn_palm, 5, 0 }, [KP_PINE] = { "pine", kn_pine, 4, 0 }, [KP_BROAD] = { "broad", kn_broad, 6, 0 }, [KP_CYPRESS] = { "cypress", kn_cypress, 3, 0 },
     [KP_BUSH] = { "bush", kn_bush, 2, 0 }, [KP_ROCK] = { "rock", kn_rock, 3, 0 }, [KP_ROCKFACE] = { "rockface", kn_rockface, 12, 0 }, [KP_REEDS] = { "reeds", kn_reeds, 2, 0 },
     [KP_BOAT] = { "boat", kn_boat, 6, 0 }, [KP_PIER] = { "pier", kn_pier, 12, 0 }, [KP_BUOY] = { "buoy", kn_buoy, 1, 0 },
+
+    [KP_HANGAR] = { "hangar", kx_hangar, 30, 0 },
+    [KP_TANK] = { "tank", kx_tank, 24, 0 },
+    [KP_PIPERACK] = { "piperack", kx_piperack, 16, 0 },
+    [KP_COLUMN] = { "column", kx_column, 14, 0 },
+    [KP_FLARE] = { "flare", kx_flare, 3, 0 },
+    [KP_GRANDSTAND] = { "grandstand", kx_grandstand, 22, 0 },
+    [KP_PETROL] = { "petrol", kx_petrol, 14, 0 },
+    [KP_CHALET] = { "chalet", kx_chalet, 9, 0 },
+    [KP_BARN] = { "barn", kx_barn, 14, 0 },
+    [KP_GRAINELEV] = { "grainelev", kx_grainelev, 16, 0 },
+    [KP_CTOWER] = { "ctower", kx_ctower, 6, 0 },
+    [KP_MAST] = { "mast", kx_mast, 4, 0 },
+    [KP_FERRIS] = { "ferris", kx_ferris, 18, 0 },
+    [KP_TOLL] = { "toll", kx_toll, 12, 0 },
+    [KP_SHIP] = { "ship", kx_ship, 55, 0 },
+    [KP_DAMWALL] = { "damwall", kx_damwall, 60, 0 },
+    [KP_SUSPTOWER] = { "susptower", kx_susptower, 6, 0 },
+    [KP_INTERCHANGE] = { "interchange", kx_interchange, 55, 0 },
+    [KP_AIRCRAFT] = { "aircraft", kx_aircraft, 22, 0 },
+    [KP_RUNWAYLIGHTS] = { "runwaylights", kx_runwaylights, 8, 0 },
+    [KP_WINDSOCK] = { "windsock", kx_windsock, 3, 0 },
+    [KP_LIGHTTOWER] = { "lighttower", kx_lighttower, 2, 0 },
+    [KP_REEFERS] = { "reefers", kx_reefers, 16, 0 },
+    [KP_ARCHRIB] = { "archrib", kx_archrib, 30, 0 },
+    [KP_FARMFENCE] = { "farmfence", kx_farmfence, 6, 0 },
+    [KP_FIELD] = { "field", kx_field, 24, 0 },
+    [KP_RAILTRACK] = { "railtrack", kx_railtrack, 15, 0 },
+    [KP_BIRCH] = { "birch", kx_birch, 4, 0 },
+    [KP_JUNGLE] = { "jungle", kx_jungle, 8, 0 },
+    [KP_DEAD] = { "dead", kx_dead, 3, 0 },
+    [KP_CACTUS] = { "cactus", kx_cactus, 2, 0 },
+    [KP_SCREE] = { "scree", kx_scree, 8, 0 },
+    [KP_CANYONWALL] = { "canyonwall", kx_canyonwall, 26, 0 },
+    [KP_SNOWBANK] = { "snowbank", kx_snowbank, 6, 0 },
+    [KP_ICEWALL] = { "icewall", kx_icewall, 18, 0 },
+    [KP_WATERFALL] = { "waterfall", kx_waterfall, 14, 0 },
+    [KP_LAVA] = { "lava", kx_lava, 8, 0 },
+    [KP_CANOPY] = { "canopy", kx_canopy, 30, 0 },
+    [KP_PORTAL_ROCK] = { "portal_rock", kx_portal_rock, 14, 0 },
+    [KP_PORTAL_CONC] = { "portal_conc", kx_portal_conc, 14, 0 },
+    [KP_PORTAL_BRICK] = { "portal_brick", kx_portal_brick, 14, 0 },
+    [KP_GALLERY] = { "gallery", kx_gallery, 24, 0 },
+    [KP_RAILBRIDGE] = { "railbridge", kx_railbridge, 20, 0 },
+    [KP_TRAIN] = { "train", kx_train, 50, 0 },
+    [KP_TURBINE] = { "turbine", kx_turbine, 5, 0 },
 };

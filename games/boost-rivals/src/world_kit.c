@@ -134,7 +134,7 @@ static void gen_rules(const WLoc *l)
                 unsigned fl = r->flags;
                 if (r->side == RS_MEDIAN) {
                     BR_RoadXS xs; br_track_xs(rr, &xs);
-                    if (xs.med_half < 0.5f) continue;
+                    if (xs.med_half < 0.5f && !(fl & RF_ROAD)) continue;
                     BR_TrackPoint t; br_track_at(rr, &t);
                     if ((t.flags & (BR_TF_TUNNEL | BR_TF_UNDERPASS)) && !(fl & RF_INTUNNEL)) continue;
                     if (t.xflags & BR_XF_JUNC) continue;
@@ -217,15 +217,15 @@ static BR_MB *scratch[SC_N];
 int w_kit_cost(int prop, int lod)
 {
     if (prop <= KP_NONE || prop >= KP_COUNT || !K_PROPS[prop].build) return 0;
-    for (int c = SC_KA0; c <= SC_KC1; c++) { if (!scratch[c]) scratch[c] = br_mb_new(); br_mb_reset(scratch[c]); }
+    for (int c = SC_KA0; c <= SC_KD1; c++) { if (!scratch[c]) scratch[c] = br_mb_new(); br_mb_reset(scratch[c]); }
     KCtx k;
     memset(&k, 0, sizeof k);
-    for (int c = SC_KA0; c <= SC_KC1; c++) k.mb[c] = scratch[c];
+    for (int c = SC_KA0; c <= SC_KD1; c++) k.mb[c] = scratch[c];
     k.U = pg_v3(1, 0, 0); k.W = pg_v3(0, 0, 1); k.o = pg_v3(0, 0, 0); k.ylo = 0; k.lod = lod; k.seed = 12345u; k.base = pg_rgb(255, 255, 255); k.scale = 1.0f;
     k.p0 = prop == KP_TERRACE || prop == KP_SHOPROW || prop == KP_HOUSE ? 4.0f : prop == KP_TOWER ? 14.0f : prop == KP_HOTEL ? 7.0f : 0.0f;
     K_PROPS[prop].build(&k);
     int n = 0;
-    for (int c = SC_KA0; c <= SC_KC1; c++) n += br_mb_tris(scratch[c]);
+    for (int c = SC_KA0; c <= SC_KD1; c++) n += br_mb_tris(scratch[c]);
     return n;
 }
 
@@ -236,7 +236,7 @@ static void build_landmarks(const WLoc *l)
     if (l->nlandmarks <= 0) return;
     BR_MB *mbs[SC_N];
     memset(mbs, 0, sizeof mbs);
-    for (int c = SC_KA0; c <= SC_KC1; c++) mbs[c] = br_mb_new();
+    for (int c = SC_KA0; c <= SC_KD1; c++) mbs[c] = br_mb_new();
     for (int i = 0; i < l->nlandmarks; i++) {
         const WLandmark *m = &l->landmarks[i];
         float rr;
@@ -247,7 +247,7 @@ static void build_landmarks(const WLoc *l)
         float lat = rside * (fabsf(m->off));
         KCtx k;
         memset(&k, 0, sizeof k);
-        for (int c = SC_KA0; c <= SC_KC1; c++) k.mb[c] = mbs[c];
+        for (int c = SC_KA0; c <= SC_KD1; c++) k.mb[c] = mbs[c];
         k.o = pg_v3(t.pos.x + H.x * lat, t.pos.y + m->p1, t.pos.z + H.z * lat);
         k.ylo = k.o.y; k.s = rr; k.d = lat; k.side = rside; k.seed = w_hsh(loc_seed(l) + (uint32_t)i); k.var = m->var;
         k.U = pg_v3_scale(H, (float)rside); k.W = F;
@@ -258,7 +258,7 @@ static void build_landmarks(const WLoc *l)
         k.base = w_shade(rr, lat, 1.0f);
         K_PROPS[m->prop].build(&k);
     }
-    for (int c = SC_KA0; c <= SC_KC1; c++) {
+    for (int c = SC_KA0; c <= SC_KD1; c++) {
         if (br_mb_tris(mbs[c]) > 0) { br_mb_block(mbs[c]); lm_mesh[c] = br_mb_finish(mbs[c], pg_v3(0, 0, 0), 0); }
         br_mb_free(mbs[c]);
     }
@@ -268,7 +268,7 @@ void w_kit_backdrop(void)
 {
     PG_M4 id = pg_m4_identity();
     PG_Color white = pg_rgb(255, 255, 255);
-    for (int c = SC_KA0; c <= SC_KC1; c++)
+    for (int c = SC_KA0; c <= SC_KD1; c++)
         if (lm_mesh[c]) pg3d_mesh(lm_mesh[c], lt_tex(c), &id, white, PG3D_BG | PG3D_UNLIT | PG3D_TWOSIDED);
 }
 
@@ -358,11 +358,11 @@ void w_kit_segment(BR_MB *mbs[SC_N], int seg, int lod)
         KCtx c;
         memset(&c, 0, sizeof c);
         if (!ctx_of(p, &c)) continue;
-        for (int k = SC_KA0; k <= SC_KC1; k++) { c.mb[k] = mbs[k]; tris0[k] = br_mb_tris(mbs[k]); }
+        for (int k = SC_KA0; k <= SC_KD1; k++) { c.mb[k] = mbs[k]; tris0[k] = br_mb_tris(mbs[k]); }
         c.lod = lod; c.pal = &cur->pal;
         c.base = w_shade(c.s, c.d, 1.0f);
         d->build(&c);
-        for (int k = SC_KA0; k <= SC_KC1; k++)
+        for (int k = SC_KA0; k <= SC_KD1; k++)
             if (br_mb_tris(mbs[k]) > tris0[k]) {
                 if (kblocks[k] < 220) { br_mb_block(mbs[k]); kblocks[k]++; }
             }
@@ -378,14 +378,14 @@ int w_kit_lamp(BR_MB *mbs[SC_N], float s, int side, int deck, int lod)
     float lat = (float)side * ((side < 0 ? t.wall_l : t.wall_r) + 0.9f);
     KCtx c;
     memset(&c, 0, sizeof c);
-    for (int k = SC_KA0; k <= SC_KC1; k++) c.mb[k] = mbs[k];
+    for (int k = SC_KA0; k <= SC_KD1; k++) c.mb[k] = mbs[k];
     c.o = pg_v3(t.pos.x + H.x * lat, br_track_ground(s, side, 0.55f), t.pos.z + H.z * lat);
     c.U = pg_v3_scale(H, (float)side); c.W = fdir(&t);
     c.lod = lod; c.pal = &cur->pal; c.s = s; c.d = lat; c.seed = (uint32_t)(s * 7.0f); c.base = w_shade(s, lat, 1.0f);
     int tris0[SC_N];
-    for (int k = SC_KA0; k <= SC_KC1; k++) tris0[k] = br_mb_tris(mbs[k]);
+    for (int k = SC_KA0; k <= SC_KD1; k++) tris0[k] = br_mb_tris(mbs[k]);
     kit_lamp_style(&c, lamp_style == KP_LAMP_GLOBE ? 2 : lamp_style == KP_LAMP_DOUBLE ? 1 : 0, lamp_h);
-    for (int k = SC_KA0; k <= SC_KC1; k++) if (br_mb_tris(mbs[k]) > tris0[k]) br_mb_block(mbs[k]);
+    for (int k = SC_KA0; k <= SC_KD1; k++) if (br_mb_tris(mbs[k]) > tris0[k]) br_mb_block(mbs[k]);
     return 1;
 }
 
@@ -402,6 +402,21 @@ int w_kit_lights(int seg, PG_V3 *pos, int max)
         if (!ctx_of(&PL[i], &c)) continue;
         float h = PL[i].p > 4.0f ? PL[i].p : 9.0f;
         pos[n++] = kp(&c, -2.8f, h + 0.3f, 0);
+    }
+    return n;
+}
+
+/* the placements of one prop within `range` metres of s (animated props: turbine blades, waterfalls) */
+int w_kit_near(int prop, float s, float range, PG_V3 *pos, PG_V3 *U, PG_V3 *W, float *p0, int max)
+{
+    int n = 0;
+    if (!PL) return 0;
+    for (int i = lower_bound(s - range); i < NPL && PL[i].s < s + range && n < max; i++) {
+        if (PL[i].prop != prop) continue;
+        KCtx c;
+        memset(&c, 0, sizeof c);
+        if (!ctx_of(&PL[i], &c)) continue;
+        pos[n] = c.o; U[n] = c.U; W[n] = c.W; p0[n] = c.p0; n++;
     }
     return n;
 }
