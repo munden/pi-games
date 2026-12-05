@@ -1,361 +1,36 @@
-/* track.c - the circuits: six data-driven layouts, the query API of br.h, and the road meshes.
+/* track.c - the road meshes of the track engine, the lazily built segment cache, and the module entry points (load / render).
  *
- * Build (br_track_load): the layout's control polygon is a closed uniform cubic B-spline -> dense curve -> 1 m samples (length rounded
- * to a multiple of BR_SEG_LEN, s = 0 at the start line) -> tangents, curvature, bank, elevation (periodic cubic Hermite knots in s),
- * flags and side types.  The road is cut into 24 m segments; each gets three LOD meshes in "painter" block order (cells far to
- * near for either look direction), separately for the ground (sheet w2) and the road (sheet w1), plus the tunnel shell, and the
- * structures (bridge, viaduct, underpass, dam).  Meshes are vertex-baked in segment-local space.
- *
- * Road markings are real geometry (thin solid-colour quads over the asphalt), never painted into the asphalt texture: the affine
- * texture warp across a long near quad used to bend the lane lines near the camera, and quads cannot bend.
- *
- * Every segment is painted far to near in PG3D_BG order (no depth buffer), and scenery.c paints its own per-segment meshes from
- * inside br_track_render() through br_scenery_segment().
- */
-#include "world.h"
+ * The geometry itself lives elsewhere: track_build.c builds the strands (spine, branches, cross streets) and their per-metre road
+ * profile, track_query.c answers br.h's queries on them, track_junc.c owns forks, junctions and crossings, track_dev.c the developer
+ * tools, track_data.c the test tracks.  This file turns a dense segment (24 m of one strand) into meshes:
+ *   - ground beside the road (profile by side type, per side: barrier distances differ now), tunnel block and shell, portals;
+ *   - structures: bridge decks, towers, piers, underpass cross-road, dam tower, and the overhead tags (gantry, footbridge, rail bridge,
+ *     truss, pipe rack, canopy) with at least 6 m of clearance over the road surface and columns outside the barriers;
+ *   - the road itself through world_road.c (profile-driven asphalt, markings, kerbs, barriers, decals).
+ * Segments are built on demand when they come into view (about 6 ms per 24 m on a dev machine for everything, a few per frame at
+ * most) and evicted least-recently-used beyond CACHE_MAX, so memory is bounded by what can be seen, not by the length of the track.
+ * Every segment is painted far to near in PG3D_BG order (no depth buffer); scenery.c paints its own per-segment meshes from inside
+ * br_track_render() through br_scenery_segment(). */
+#include "track_priv.h"
 
 #include <stdio.h>
 
-#define MAXS    6144
-#define MAXCP   96
-#define DPS     128                       /* dense steps per control interval */
-
-/* ================================================================ samples */
-typedef struct {
-    float x, y, z;          /* centre line, y = surface at the centre */
-    float tx, tz;           /* unit plan tangent */
-    float curv, slope, bank, wall;
-    uint16_t flags; uint8_t sl, sr;
-} Smp;
-
-static Smp  S[MAXS];
-static int  NS, NSEG;
-static float Ltrue, DS;
-typedef struct { int flag; float s0, s1; } Feat;
-static Feat feats[48]; static int nfeats;
-static const WTrackDef *T;
+#define T TD                                    /* the loaded definition */
+#define CACHE_MAX 140                           /* built segments kept (the view needs about 60) */
+#define BUILD_PER_FRAME 3
 static int cur = -1;
-static BR_TrackRules rules;
-
-float br_track_length(void) { return (float)NS; }
-int   br_track_segments(void) { return NSEG; }
-/* A non-finite s (a car that carried NaN into a query) answers 0 instead of indexing outside the sample table. */
-float br_track_wrap(float s) { float L = (float)NS; if (!isfinite(s)) return 0.0f; s = fmodf(s, L); if (s < 0) s += L; return s >= L ? 0.0f : s; }
-float br_track_delta(float a, float b) { float L = (float)NS, d = fmodf(b - a, L); if (!isfinite(d)) return 0.0f; if (d > L * 0.5f) d -= L; if (d < -L * 0.5f) d += L; return d; }
-float br_track_seg_mid(int seg) { return ((float)seg + 0.5f) * BR_SEG_LEN; }
-float br_lane_centre(int lane) { static const float c[BR_LANES] = { 5.4f, 1.8f, -1.8f, -5.4f }; return c[lane < 0 ? 0 : lane >= BR_LANES ? BR_LANES - 1 : lane]; }
-int   br_lane_dir(int lane) { return lane < 2 ? 1 : -1; }
-int   br_lane_at(float d) { int l = (int)floorf((BR_ROAD_HALF - d) / BR_LANE_W); return l < 0 ? 0 : l >= BR_LANES ? BR_LANES - 1 : l; }
 
 int   br_track_count(void) { return W_NTRACKS; }
 int   br_track_index(void) { return cur; }
-const char *br_track_id(int i) { return W_TRACKS[i < 0 ? 0 : i >= W_NTRACKS ? W_NTRACKS - 1 : i].id; }
-int   br_track_region(int i) { return W_TRACKS[i < 0 ? 0 : i >= W_NTRACKS ? W_NTRACKS - 1 : i].region; }
+const WTrackDef *trk_def_of(int index);
+const char *br_track_id(int i) { return trk_def_of(i < 0 ? 0 : i)->id; }
+int   br_track_region(int i) { return trk_def_of(i < 0 ? 0 : i)->region; }
 int   w_track_theme(void) { return T ? T->theme : 0; }
 int   w_track_region(void) { return T ? T->region : 0; }
 float w_track_snow(void) { return T ? T->snow_y : 0.0f; }
 
 static inline float smooth01(float t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 - 2 * t); }
 static inline float wrap_pi(float a) { while (a > PG_PI) a -= PG_TAU; while (a < -PG_PI) a += PG_TAU; return a; }
-
-/* ---- spline */
-static void bspl(float u, float *x, float *y)
-{
-    int n = T->ncp;
-    float fl = floorf(u); int i = (int)fl; float t = u - fl;
-    int i0 = ((i - 1) % n + n) % n, i1 = ((i) % n + n) % n, i2 = ((i + 1) % n + n) % n, i3 = ((i + 2) % n + n) % n;
-    float b0 = (1 - t) * (1 - t) * (1 - t) / 6.0f, b1 = (3 * t * t * t - 6 * t * t + 4) / 6.0f;
-    float b2 = (-3 * t * t * t + 3 * t * t + 3 * t + 1) / 6.0f, b3 = t * t * t / 6.0f;
-    *x = b0 * T->cp[i0][0] + b1 * T->cp[i1][0] + b2 * T->cp[i2][0] + b3 * T->cp[i3][0];
-    *y = b0 * T->cp[i0][1] + b1 * T->cp[i1][1] + b2 * T->cp[i2][1] + b3 * T->cp[i3][1];
-}
-
-static void build_samples(void)
-{
-    static float dx_[MAXCP * DPS + 1], dz_[MAXCP * DPS + 1], cum[MAXCP * DPS + 1];
-    int nd = T->ncp * DPS;
-    for (int j = 0; j <= nd; j++) {
-        float x, y;
-        bspl((float)j / (float)DPS, &x, &y);
-        dx_[j] = x; dz_[j] = -y;
-        cum[j] = j == 0 ? 0 : cum[j - 1] + hypotf(dx_[j] - dx_[j - 1], dz_[j] - dz_[j - 1]);
-    }
-    Ltrue = cum[nd];
-    NSEG = (int)floorf(Ltrue / BR_SEG_LEN + 0.5f);
-    NS = NSEG * (int)BR_SEG_LEN;
-    if (NS > MAXS || NSEG > BR_MAX_SEGS) pg_fatal("track too long (%d samples)", NS);
-    DS = Ltrue / (float)NS;
-    int shift = (int)T->start_off;
-    for (int k = 0; k < NS; k++) {
-        float a = (float)((k + shift) % NS) * DS;
-        int lo = 0, hi = nd - 1;
-        while (lo < hi) { int mid = (lo + hi + 1) / 2; if (cum[mid] <= a) lo = mid; else hi = mid - 1; }
-        float seg = cum[lo + 1] - cum[lo], f = seg > 0 ? (a - cum[lo]) / seg : 0;
-        S[k].x = dx_[lo] + (dx_[lo + 1] - dx_[lo]) * f; S[k].z = dz_[lo] + (dz_[lo + 1] - dz_[lo]) * f;
-    }
-    static float ang[MAXS], cv[MAXS];
-    for (int k = 0; k < NS; k++) {
-        int a = (k + NS - 1) % NS, b = (k + 1) % NS;
-        float tx = S[b].x - S[a].x, tz = S[b].z - S[a].z, l = hypotf(tx, tz);
-        S[k].tx = tx / l; S[k].tz = tz / l;
-        ang[k] = atan2f(S[k].tx, -S[k].tz);
-    }
-    for (int k = 0; k < NS; k++) {
-        int a = (k + NS - 1) % NS, b = (k + 1) % NS;
-        cv[k] = wrap_pi(ang[b] - ang[a]) / (2.0f * DS);
-    }
-    for (int k = 0; k < NS; k++) {           /* smooth +-6 samples */
-        float sum = 0;
-        for (int o = -6; o <= 6; o++) sum += cv[(k + o + NS) % NS];
-        S[k].curv = sum / 13.0f;
-        float b = S[k].curv * 2.5f; b = b < -0.07f ? -0.07f : b > 0.07f ? 0.07f : b;
-        S[k].bank = b;
-    }
-}
-
-static void build_elevation(void)
-{
-    int n = T->nkn;
-    const WKnot *K = T->kn;
-    for (int k = 0; k < NS; k++) {
-        float s = (float)k;
-        const WKnot *a, *b; float sa, sb;
-        if (s < K[0].s) { a = &K[n - 1]; sa = K[n - 1].s - (float)NS; b = &K[0]; sb = K[0].s; }
-        else {
-            int i = 0;
-            while (i < n - 1 && s >= K[i + 1].s) i++;
-            a = &K[i]; sa = K[i].s;
-            if (i == n - 1) { b = &K[0]; sb = K[0].s + (float)NS; } else { b = &K[i + 1]; sb = K[i + 1].s; }
-        }
-        float h = sb - sa, t = (s - sa) / h, t2 = t * t, t3 = t2 * t;
-        float h00 = 2 * t3 - 3 * t2 + 1, h10 = t3 - 2 * t2 + t, h01 = -2 * t3 + 3 * t2, h11 = t3 - t2;
-        S[k].y = h00 * a->y + h10 * h * a->m + h01 * b->y + h11 * h * b->m;
-        float d00 = 6 * t2 - 6 * t, d10 = 3 * t2 - 4 * t + 1, d01 = -6 * t2 + 6 * t, d11 = 3 * t2 - 2 * t;
-        S[k].slope = (d00 * a->y + d10 * h * a->m + d01 * b->y + d11 * h * b->m) / h;
-    }
-}
-
-static void build_features(void)
-{
-    static float wraw[MAXS];
-    for (int k = 0; k < NS; k++) { S[k].flags = 0; S[k].sl = (uint8_t)T->side_l; S[k].sr = (uint8_t)T->side_r; wraw[k] = BR_WALL_HALF; }
-    nfeats = 0;
-    for (int i = 0; i < T->nft && nfeats < 48; i++) {
-        const WFeat *f = &T->ft[i];
-        feats[nfeats].flag = f->flag; feats[nfeats].s0 = f->s0; feats[nfeats].s1 = f->s1; nfeats++;
-        int a = (int)ceilf(f->s0), b = (int)floorf(f->s1);
-        if (b > NS - 1) b = NS - 1;
-        for (int k = a; k <= b; k++) {
-            S[k].flags |= (uint16_t)f->flag;
-            if (f->flag & BR_TF_BRIDGE) wraw[k] = 8.4f;
-            else if (f->flag == BR_TF_TUNNEL) wraw[k] = 8.5f;
-            else if (f->flag == BR_TF_UNDERPASS) wraw[k] = 9.0f;
-            else if (f->flag == BR_TF_WIDE) wraw[k] = 14.0f;
-        }
-    }
-    for (int i = 0; i < T->nsd; i++) {
-        int a = (int)ceilf(T->sd[i].s0), b = (int)floorf(T->sd[i].s1);
-        if (b > NS - 1) b = NS - 1;
-        for (int k = a; k <= b; k++) { S[k].sl = (uint8_t)T->sd[i].left; S[k].sr = (uint8_t)T->sd[i].right; }
-    }
-    for (int k = 0; k < NS; k++) {           /* soften wall width changes over +-12 samples */
-        float sum = 0;
-        for (int o = -12; o <= 12; o++) sum += wraw[(k + o + NS) % NS];
-        S[k].wall = sum / 25.0f;
-    }
-}
-
-int br_track_feature(int flag, int nth, float *s0, float *s1)
-{
-    for (int i = 0; i < nfeats; i++)
-        if ((feats[i].flag & flag) == flag && nth-- == 0) { if (s0) *s0 = feats[i].s0; if (s1) *s1 = feats[i].s1; return 1; }
-    return 0;
-}
-
-float br_track_tunnel(float s)
-{
-    float best = 0;
-    for (int i = 0; i < nfeats; i++) {
-        if (feats[i].flag != BR_TF_TUNNEL) continue;
-        float d = br_track_delta(feats[i].s0, s), l = feats[i].s1 - feats[i].s0;
-        float v = smooth01((d + 6.0f) / 16.0f) * (1.0f - smooth01((d - l - 6.0f) / 16.0f));
-        if (v > best) best = v;
-    }
-    return best;
-}
-
-/* ================================================================ queries */
-static inline void lerp_idx(float s, int *k0, int *k1, float *f)
-{
-    s = br_track_wrap(s);
-    int k = (int)s; if (k >= NS) k = NS - 1;
-    *k0 = k; *k1 = (k + 1) % NS; *f = s - (float)k;
-}
-
-void br_track_at(float s, BR_TrackPoint *o)
-{
-    int k0, k1; float f;
-    lerp_idx(s, &k0, &k1, &f);
-    const Smp *a = &S[k0], *b = &S[k1];
-    float tx = a->tx + (b->tx - a->tx) * f, tz = a->tz + (b->tz - a->tz) * f, l = hypotf(tx, tz);
-    tx /= l; tz /= l;
-    float slope = a->slope + (b->slope - a->slope) * f, bank = a->bank + (b->bank - a->bank) * f;
-    o->pos = pg_v3(a->x + (b->x - a->x) * f, a->y + (b->y - a->y) * f, a->z + (b->z - a->z) * f);
-    float cth = 1.0f / sqrtf(1 + slope * slope), sth = slope * cth;
-    o->tan = pg_v3(tx * cth, sth, tz * cth);
-    float cb = cosf(bank), sb = sinf(bank);
-    o->right = pg_v3(-tz * cb, -sb, tx * cb);
-    o->up = pg_v3_norm(pg_v3_cross(o->right, o->tan));
-    o->yaw = atan2f(tx, -tz);
-    o->curv = a->curv + (b->curv - a->curv) * f;
-    o->slope = slope; o->bank = bank;
-    o->wall = a->wall + (b->wall - a->wall) * f;
-    o->flags = a->flags; o->side_l = a->sl; o->side_r = a->sr;
-}
-
-float br_track_height(float s, float d)
-{
-    int k0, k1; float f;
-    lerp_idx(s, &k0, &k1, &f);
-    float y = S[k0].y + (S[k1].y - S[k0].y) * f, bank = S[k0].bank + (S[k1].bank - S[k0].bank) * f;
-    return y - d * sinf(bank);
-}
-
-PG_V3 br_track_world(float s, float d)
-{
-    BR_TrackPoint p;
-    br_track_at(s, &p);
-    return pg_v3_add(p.pos, pg_v3_scale(p.right, d));
-}
-
-float br_track_wall(float s) { int k0, k1; float f; lerp_idx(s, &k0, &k1, &f); return S[k0].wall + (S[k1].wall - S[k0].wall) * f; }
-
-int br_track_surface(float s, float d)
-{
-    float a = fabsf(d);
-    if (a <= BR_ROAD_HALF) return BR_SURF_ROAD;
-    if (a <= BR_ROAD_HALF + BR_KERB_W) return BR_SURF_KERB;
-    if (a <= br_track_wall(s)) return BR_SURF_VERGE;
-    return BR_SURF_WALL;
-}
-
-float br_track_nearest(float x, float z, float hint, float *dout)
-{
-    if (!isfinite(x) || !isfinite(z)) {                       /* never search with NaN: answer the hint (or 0) on the centre line */
-        if (dout) *dout = 0.0f;
-        return br_track_wrap(hint < 0 ? 0.0f : hint);
-    }
-    float s = hint;
-    if (hint < 0) {                           /* global search, coarse then local */
-        float best = 1e30f; int bk = 0;
-        for (int k = 0; k < NS; k += 4) {
-            float dx = x - S[k].x, dz = z - S[k].z, d2 = dx * dx + dz * dz;
-            if (d2 < best) { best = d2; bk = k; }
-        }
-        s = (float)bk;
-    }
-    for (int it = 0; it < 6; it++) {
-        int k0, k1; float f;
-        lerp_idx(s, &k0, &k1, &f);
-        const Smp *a = &S[k0], *b = &S[k1];
-        float px = a->x + (b->x - a->x) * f, pz = a->z + (b->z - a->z) * f;
-        float tx = a->tx + (b->tx - a->tx) * f, tz = a->tz + (b->tz - a->tz) * f, l = hypotf(tx, tz); tx /= l; tz /= l;
-        float curv = a->curv + (b->curv - a->curv) * f;
-        float dx = x - px, dz = z - pz;
-        float along = dx * tx + dz * tz, dd = -dx * tz + dz * tx;
-        float den = 1.0f - curv * dd; if (den < 0.3f) den = 0.3f;
-        float step = along / den;
-        if (step > 8) step = 8; else if (step < -8) step = -8;
-        s += step;
-        if (fabsf(step) < 0.005f) break;
-    }
-    if (dout) {
-        int k0, k1; float f;
-        lerp_idx(s, &k0, &k1, &f);
-        const Smp *a = &S[k0], *b = &S[k1];
-        float px = a->x + (b->x - a->x) * f, pz = a->z + (b->z - a->z) * f;
-        float tx = a->tx + (b->tx - a->tx) * f, tz = a->tz + (b->tz - a->tz) * f, l = hypotf(tx, tz); tx /= l; tz /= l;
-        *dout = -(x - px) * tz + (z - pz) * tx;
-    }
-    return br_track_wrap(s);
-}
-
-void br_track_visible(PG_V3 eye, float yaw, float fov_deg, float dist, BR_Vis *out)
-{
-    out->n = 0;
-    float fx = sinf(yaw), fz = -cosf(yaw);
-    float hf = atanf(tanf(fov_deg * 0.5f * PG_PI / 180.0f) * (float)PG_W / (float)PG_H) + 0.2f;   /* half horizontal fov + margin */
-    for (int i = 0; i < NSEG; i++) {
-        int k = (int)(((float)i + 0.5f) * BR_SEG_LEN);
-        float dx = S[k].x - eye.x, dz = S[k].z - eye.z, dd = hypotf(dx, dz);
-        if (dd > dist + 24) continue;
-        if (dd > 70.0f) {
-            float c = (dx * fx + dz * fz) / dd;
-            float widen = asinf(fminf(1.0f, 60.0f / dd));         /* apparent size of a 24 m segment plus its verges */
-            float ang = acosf(c > 1 ? 1 : c < -1 ? -1 : c);
-            if (ang > hf + widen) continue;
-        }
-        if (out->n < BR_MAX_VIS) { out->seg[out->n] = i; out->dist[out->n] = dd; out->n++; }
-    }
-    for (int i = 1; i < out->n; i++) {                            /* far to near (insertion sort: at most ~70 entries) */
-        int sg = out->seg[i]; float dd = out->dist[i]; int j = i - 1;
-        while (j >= 0 && out->dist[j] < dd) { out->seg[j + 1] = out->seg[j]; out->dist[j + 1] = out->dist[j]; j--; }
-        out->seg[j + 1] = sg; out->dist[j + 1] = dd;
-    }
-}
-
-/* ================================================================ rules, grid, respawn, lanes */
-const BR_TrackRules *br_track_rules(void) { return &rules; }
-
-static int in_feature(int flag, float s, float before, float after)
-{
-    for (int i = 0; i < nfeats; i++)
-        if (feats[i].flag & flag) {
-            float a = br_track_delta(feats[i].s0 - before, s), l = feats[i].s1 - feats[i].s0 + before + after;
-            if (a >= 0 && a <= l) return 1;
-        }
-    return 0;
-}
-
-int br_track_traffic_ok(float s)
-{
-    if (in_feature(BR_TF_JUMP, s, 30.0f, 70.0f)) return 0;
-    if (in_feature(BR_TF_UNDERPASS, s, 10.0f, 10.0f)) return 0;
-    return 1;
-}
-
-int br_track_grid(int n, BR_GridSlot *out)
-{
-    if (n > 6) n = 6;
-    for (int i = 0; i < n; i++) {
-        int row = i / 2, col = i % 2;
-        float s = -(6.0f + 9.0f * (float)row + 4.5f * (float)col);
-        out[i].s = br_track_wrap(s);
-        out[i].lane = col == 0 ? 1 : 0;
-        out[i].d = br_lane_centre(out[i].lane);
-        out[i].row = row;
-    }
-    return n;
-}
-
-void br_track_respawn(float s, BR_Respawn *out)
-{
-    s = br_track_wrap(s);
-    int safe = 1;
-    for (int i = 0; i < nfeats; i++) {
-        if (!(feats[i].flag & BR_TF_JUMP)) continue;
-        float a = br_track_delta(feats[i].s0 - 60.0f, s), l = feats[i].s1 - feats[i].s0 + 60.0f + 60.0f;
-        if (a >= 0 && a <= l) { s = br_track_wrap(feats[i].s0 - 70.0f); safe = 0; }      /* before the valley, never in the air */
-    }
-    BR_TrackPoint p; br_track_at(s, &p);
-    out->s = s; out->d = 3.6f; out->yaw = p.yaw; out->pos = br_track_world(s, 3.6f); out->safe = safe;
-}
-
-void br_track_lanes(float s, BR_Lanes *out)
-{
-    (void)s;
-    for (int i = 0; i < BR_LANES; i++) { out->d[i] = br_lane_centre(i); out->dir[i] = br_lane_dir(i); }
-}
 
 /* ================================================================ ground profile */
 typedef struct { float o, y; int mat; PG_Color tint; } GPt;
@@ -456,7 +131,7 @@ static int ground_profile(int side, float ye, GPt out[5])
 float br_track_ground(float s, int side, float o)
 {
     BR_TrackPoint p; br_track_at(s, &p);
-    PG_V3 e = pg_v3_add(p.pos, pg_v3_scale(p.right, side * p.wall));
+    PG_V3 e = pg_v3_add(p.pos, pg_v3_scale(p.right, side * (side < 0 ? p.wall_l : p.wall_r)));
     GPt g[5];
     int n = ground_profile(side < 0 ? p.side_l : p.side_r, e.y, g);
     if (n == 0) return BR_SEA_Y;
@@ -477,6 +152,7 @@ typedef struct {
     PG_Mesh *u_a, *u_b;                        /* structures under the road surface (deck underside, piers): drawn before the road */
     PG_Mesh *s_a, *s_b;                        /* structures over it (towers, cables, underpass cross-road, dam tower): drawn after */
     PG_V3 origin;
+    int built; uint32_t used;                  /* lazily built; frame of last use (LRU) */
 } SegMesh;
 static SegMesh *SM;
 static const float RLOD_D[3] = { 30.0f, 75.0f, 160.0f };   /* road level of detail by segment distance (cells: W_RCELL) */
@@ -534,7 +210,6 @@ static void ground_cell(BR_MB **mb, float s_a, float cell, int lod)
     float s_b = s_a + cell;
     br_track_at(s_a, &A); br_track_at(s_b, &B);
     int tun = (A.flags & BR_TF_TUNNEL) != 0 && (B.flags & BR_TF_TUNNEL) != 0;
-    float wA = A.wall, wB = B.wall;
     PG_V3 up = pg_v3(0, 1, 0);
     uint32_t seed = (uint32_t)(s_a * 7.0f) * 2654435761u;
     float jit = 0.92f + 0.16f * (float)((seed >> 8) & 255u) / 255.0f;
@@ -542,6 +217,9 @@ static void ground_cell(BR_MB **mb, float s_a, float cell, int lod)
     for (int side = -1; side <= 1; side += 2) {
         int type = side < 0 ? A.side_l : A.side_r, typeB = side < 0 ? B.side_l : B.side_r;
         if (type == BR_SIDE_NONE || typeB == BR_SIDE_NONE) continue;
+        int open = side < 0 ? BR_XF_OPEN_L : BR_XF_OPEN_R;
+        if ((A.xflags | B.xflags) & open) continue;            /* fork gore / junction opening: no ground on that side here */
+        float wA = side < 0 ? A.wall_l : A.wall_r, wB = side < 0 ? B.wall_l : B.wall_r;
         GPt ga[5], gb[5];
         float yeA = rowp(&A, side * wA).y, yeB = rowp(&B, side * wB).y;
         int na = ground_profile(type, yeA, ga), nb = ground_profile(typeB, yeB, gb);
@@ -672,6 +350,7 @@ static void emit_portal(BR_MB *mb, float s, int facing)
 /* ---- structures: bridge deck, towers and cables; viaduct piers; underpass cross-road; dam intake tower */
 static int feat_at(int flag, float s, float *s0, float *s1)
 {
+    if (strand_of(s) != 0) return 0;
     for (int i = 0; i < nfeats; i++)
         if (feats[i].flag == flag || ((feats[i].flag & flag) == flag && flag != BR_TF_BRIDGE)) {
             float a = br_track_delta(feats[i].s0, s);
@@ -689,9 +368,10 @@ static void structure_cell(BR_MB *mb, float s_a, float cell, int pass)
     PG_V3 down = pg_v3(0, -1, 0);
     BR_UV cu = w1_uv(W1_CONCRETE);
     float mid = s_a + cell * 0.5f;
+    if (pass == 1 && strand_of(s_a) == 0) trk_overhead_cell(mb, s_a, cell);
     if ((A.flags & BR_TF_BRIDGE) && pass == 0) {
         int viaduct = (A.flags & BR_TF_VIADUCT) != 0;
-        float hw = 9.2f, th = viaduct ? 2.2f : 1.7f;
+        float hw = fmaxf(A.wall, B.wall) + 0.8f, th = viaduct ? 2.2f : 1.7f;
         PG_Color cA = w_shade(s_a, 0, 0.8f), cB = w_shade(s_a + cell, 0, 0.8f);
         PG_Color cf[4] = { cA, cA, cB, cB };
         PG_V3 p[4] = { rowh(&A, -hw, -th), rowh(&A, hw, -th), rowh(&B, hw, -th), rowh(&B, -hw, -th) };
@@ -702,7 +382,7 @@ static void structure_cell(BR_MB *mb, float s_a, float cell, int pass)
             br_mb_quad_uv(mb, f, cu, cf, &out, 0);
         }
         float pitch = viaduct ? 60.0f : 48.0f;
-        if (fmodf(mid + 12.0f, pitch) < cell) {                                     /* pier */
+        if (fmodf(mid + 12.0f, pitch) < cell && !((A.xflags | B.xflags) & XF_OVER)) {      /* pier (none where the deck spans another road) */
             PG_V3 c = pg_v3_lerp(rowp(&A, 0), rowp(&B, 0), 0.5f);
             float top = c.y - th, bot = floor_y();
             PG_V3 ax = pg_v3_norm(pg_v3(-A.tan.z, 0, A.tan.x)), az = pg_v3_norm(pg_v3(A.tan.x, 0, A.tan.z));
@@ -798,111 +478,143 @@ static void structure_cell(BR_MB *mb, float s_a, float cell, int pass)
     }
 }
 
-static void build_meshes(void)
+/* ================================================================ module */
+static BR_MB *g_mb, *g_gb[4];
+static int nbuilt;
+static uint32_t frame_no;
+static int g_fresh;
+static int cur_route, cur_rev;
+
+static void build_seg(int i)
 {
-    SM = calloc((size_t)NSEG, sizeof *SM);
-    if (!SM) pg_fatal("out of memory (track meshes)");
-    BR_MB *mb = br_mb_new(), *gb[4];
-    for (int k = 0; k < 4; k++) gb[k] = br_mb_new();
-    for (int i = 0; i < NSEG; i++) {
-        SegMesh *sm = &SM[i];
-        float s0 = (float)i * BR_SEG_LEN;
-        BR_TrackPoint M; br_track_at(s0 + BR_SEG_LEN * 0.5f, &M);
-        sm->origin = M.pos;
-        for (int lod = 0; lod < 3; lod++) {
-            for (int k = 0; k < 4; k++) br_mb_reset(gb[k]);
-            int n = (int)(BR_SEG_LEN / GCELL[lod]);
-            for (int j = 0; j < n; j++) { ground_cell(gb, s0 + (float)j * GCELL[lod], GCELL[lod], lod); for (int k = 0; k < 4; k++) br_mb_block(gb[k]); }
-            for (int k = 0; k < 4; k++) if (br_mb_tris(gb[k]) > 0) sm->g_a[lod][k] = br_mb_finish_pair(gb[k], sm->origin, &sm->g_b[lod][k]);
-            br_mb_reset(mb);
-            br_mb_reset(mb);
-            float tc = TCELL[lod];
-            n = (int)(BR_SEG_LEN / tc);
-            for (int j = 0; j < n; j++) { tunnel_cell(mb, s0 + (float)j * tc, tc, lod); br_mb_block(mb); }
-            if (br_mb_tris(mb) > 0) sm->t_a[lod] = br_mb_finish_pair(mb, sm->origin, &sm->t_b[lod]);
-        }
-        for (int lod = 0; lod < 4; lod++) {
-            int n = (int)floorf(BR_SEG_LEN / W_RCELL[lod] + 0.5f);
-            float cell = BR_SEG_LEN / (float)n;
-            br_mb_reset(mb);
-            for (int j = 0; j < n; j++) { w_road_asphalt(mb, s0 + (float)j * cell, cell, lod); br_mb_block(mb); }
-            sm->ra_a[lod] = br_mb_finish_pair(mb, sm->origin, &sm->ra_b[lod]);
-            br_mb_reset(mb);
-            for (int j = 0; j < n; j++) { w_road_marks(mb, s0 + (float)j * cell, cell, lod); br_mb_block(mb); }
-            sm->r_a[lod] = br_mb_finish_pair(mb, sm->origin, &sm->r_b[lod]);
-            if (lod < 2) {
-                br_mb_reset(mb);
-                w_road_decals(mb, s0, s0 + BR_SEG_LEN); br_mb_block(mb);
-                if (br_mb_tris(mb) > 0) sm->rd_a[lod] = br_mb_finish_pair(mb, sm->origin, &sm->rd_b[lod]);
-            }
-        }
+    SegMesh *sm = &SM[i];
+    BR_MB *mb = g_mb, **gb = g_gb;
+    int strand = SEG_STR[i];
+    float s0 = br_track_seg_s0(i), sl0 = (float)SEG_K0[i];
+    BR_TrackPoint M; br_track_at(s0 + BR_SEG_LEN * 0.5f, &M);
+    sm->origin = M.pos;
+    for (int lod = 0; lod < 3; lod++) {
+        for (int k = 0; k < 4; k++) br_mb_reset(gb[k]);
+        int n = (int)(BR_SEG_LEN / GCELL[lod]);
+        for (int j = 0; j < n; j++) { ground_cell(gb, s0 + (float)j * GCELL[lod], GCELL[lod], lod); for (int k = 0; k < 4; k++) br_mb_block(gb[k]); }
+        for (int k = 0; k < 4; k++) if (br_mb_tris(gb[k]) > 0) sm->g_a[lod][k] = br_mb_finish_pair(gb[k], sm->origin, &sm->g_b[lod][k]);
         br_mb_reset(mb);
+        float tc = TCELL[lod];
+        n = (int)(BR_SEG_LEN / tc);
+        for (int j = 0; j < n; j++) { tunnel_cell(mb, s0 + (float)j * tc, tc, lod); br_mb_block(mb); }
+        if (br_mb_tris(mb) > 0) sm->t_a[lod] = br_mb_finish_pair(mb, sm->origin, &sm->t_b[lod]);
+    }
+    for (int lod = 0; lod < 4; lod++) {
+        int n = (int)floorf(BR_SEG_LEN / W_RCELL[lod] + 0.5f);
+        float cell = BR_SEG_LEN / (float)n;
+        br_mb_reset(mb);
+        for (int j = 0; j < n; j++) { w_road_asphalt(mb, s0 + (float)j * cell, cell, lod); br_mb_block(mb); }
+        sm->ra_a[lod] = br_mb_finish_pair(mb, sm->origin, &sm->ra_b[lod]);
+        br_mb_reset(mb);
+        for (int j = 0; j < n; j++) { w_road_marks(mb, s0 + (float)j * cell, cell, lod); br_mb_block(mb); }        sm->r_a[lod] = br_mb_finish_pair(mb, sm->origin, &sm->r_b[lod]);
+        if (lod < 2) {
+            br_mb_reset(mb);
+            w_road_decals(mb, s0, s0 + BR_SEG_LEN); br_mb_block(mb);
+            if (br_mb_tris(mb) > 0) sm->rd_a[lod] = br_mb_finish_pair(mb, sm->origin, &sm->rd_b[lod]);
+        }
+    }
+    br_mb_reset(mb);
+    if (strand == 0)
         for (int f = 0; f < nfeats; f++) {                                   /* portals belong to the first/last cell of a tunnel */
             if (feats[f].flag != BR_TF_TUNNEL) continue;
-            if (feats[f].s0 >= s0 && feats[f].s0 < s0 + BR_SEG_LEN) { emit_portal(mb, feats[f].s0, -1); br_mb_block(mb); }
-            if (feats[f].s1 >= s0 && feats[f].s1 < s0 + BR_SEG_LEN) { emit_portal(mb, feats[f].s1, +1); br_mb_block(mb); }
+            if (feats[f].s0 >= sl0 && feats[f].s0 < sl0 + BR_SEG_LEN) { emit_portal(mb, feats[f].s0, -1); br_mb_block(mb); }
+            if (feats[f].s1 >= sl0 && feats[f].s1 < sl0 + BR_SEG_LEN) { emit_portal(mb, feats[f].s1, +1); br_mb_block(mb); }
         }
-        if (br_mb_tris(mb) > 0) sm->po_a = br_mb_finish_pair(mb, sm->origin, &sm->po_b);
-        br_mb_reset(mb);
-        for (int j = 0; j < 4; j++) { structure_cell(mb, s0 + (float)j * 6.0f, 6.0f, 0); br_mb_block(mb); }
-        if (br_mb_tris(mb) > 0) sm->u_a = br_mb_finish_pair(mb, sm->origin, &sm->u_b);
-        br_mb_reset(mb);
-        for (int j = 0; j < 4; j++) { structure_cell(mb, s0 + (float)j * 6.0f, 6.0f, 1); br_mb_block(mb); }
-        if (br_mb_tris(mb) > 0) sm->s_a = br_mb_finish_pair(mb, sm->origin, &sm->s_b);
+    if (br_mb_tris(mb) > 0) sm->po_a = br_mb_finish_pair(mb, sm->origin, &sm->po_b);
+    br_mb_reset(mb);
+    for (int j = 0; j < 4; j++) { structure_cell(mb, s0 + (float)j * 6.0f, 6.0f, 0); br_mb_block(mb); }
+    if (br_mb_tris(mb) > 0) sm->u_a = br_mb_finish_pair(mb, sm->origin, &sm->u_b);
+    br_mb_reset(mb);
+    for (int j = 0; j < 4; j++) { structure_cell(mb, s0 + (float)j * 6.0f, 6.0f, 1); br_mb_block(mb); }
+    if (br_mb_tris(mb) > 0) sm->s_a = br_mb_finish_pair(mb, sm->origin, &sm->s_b);
+    br_scenery_build_seg(i);
+    sm->built = 1; sm->used = frame_no; nbuilt++;
+}
+
+static void free_seg(int i)
+{
+    SegMesh *sm = &SM[i];
+    for (int l = 0; l < 3; l++) {
+        for (int k = 0; k < 4; k++) br_mesh_free_pair(sm->g_a[l][k], sm->g_b[l][k]);
+        br_mesh_free_pair(sm->t_a[l], sm->t_b[l]);
     }
-    br_mb_free(mb);
-    for (int k = 0; k < 4; k++) br_mb_free(gb[k]);
+    for (int l = 0; l < 4; l++) { br_mesh_free_pair(sm->ra_a[l], sm->ra_b[l]); br_mesh_free_pair(sm->r_a[l], sm->r_b[l]); }
+    for (int l = 0; l < 2; l++) br_mesh_free_pair(sm->rd_a[l], sm->rd_b[l]);
+    br_mesh_free_pair(sm->po_a, sm->po_b);
+    br_mesh_free_pair(sm->s_a, sm->s_b);
+    br_mesh_free_pair(sm->u_a, sm->u_b);
+    if (sm->built) br_scenery_free_seg(i);
+    memset(sm, 0, sizeof *sm);
+    nbuilt--;
 }
 
 static void free_meshes(void)
 {
-    if (!SM) return;
-    for (int i = 0; i < NSEG; i++) {
-        for (int l = 0; l < 3; l++) {
-            for (int k = 0; k < 4; k++) br_mesh_free_pair(SM[i].g_a[l][k], SM[i].g_b[l][k]);
-            br_mesh_free_pair(SM[i].t_a[l], SM[i].t_b[l]);
-        }
-        for (int l = 0; l < 4; l++) { br_mesh_free_pair(SM[i].ra_a[l], SM[i].ra_b[l]); br_mesh_free_pair(SM[i].r_a[l], SM[i].r_b[l]); }
-        for (int l = 0; l < 2; l++) br_mesh_free_pair(SM[i].rd_a[l], SM[i].rd_b[l]);
-        br_mesh_free_pair(SM[i].po_a, SM[i].po_b);
-        br_mesh_free_pair(SM[i].s_a, SM[i].s_b);
-        br_mesh_free_pair(SM[i].u_a, SM[i].u_b);
+    if (SM) {
+        for (int i = 0; i < NSEGS; i++) if (SM[i].built) free_seg(i);
+        free(SM); SM = NULL;
     }
-    free(SM); SM = NULL;
+    nbuilt = 0;
+    if (g_mb) { br_mb_free(g_mb); g_mb = NULL; }
+    for (int k = 0; k < 4; k++) if (g_gb[k]) { br_mb_free(g_gb[k]); g_gb[k] = NULL; }
 }
 
-/* ================================================================ module */
-static void build_rules(void)
+const WTrackDef *trk_def_of(int index)
 {
-    memset(&rules, 0, sizeof rules);
-    rules.traffic_class = T->traffic_class;
-    rules.traffic_per_10s = T->traffic_class ? 4.0f : 2.0f;
-    rules.lanes = BR_LANES;
-    rules.start_speed = 80.0f / BR_KMH;
-    rules.length = (float)NS;
-    rules.lap_estimate = (float)NS / 54.7f;
-    rules.region = T->region;
-    rules.junction_free = 1;
+    static WTrackDef lng; static int have_long;
+    if (index == W_NTRACKS) return &W_TEST_TRACK;                 /* 6: the engine test location (dev only, not in the menu) */
+    if (index == W_NTRACKS + 1) {                                 /* 7: a synthetic 16 km loop */
+        if (!have_long) { const char *k = getenv("BR_LONGKM"); trk_make_long(&lng, k ? (float)atof(k) : 16.0f); have_long = 1; }
+        return &lng;
+    }
+    if (index == W_NTRACKS + 2) return trk_chain_test();         /* 8: a chained link route of two ranges */
+    if (index < 0 || index > W_NTRACKS + 2) index = 0;
+    return &W_TRACKS[index];
+}
+int br_track_route_count(int track) { const WTrackDef *d = trk_def_of(track); return 1 + (d->routes ? d->nroutes : 0); }
+const char *br_track_route_name(int track, int route)
+{
+    const WTrackDef *d = trk_def_of(track);
+    if (route <= 0 || !d->routes || route > d->nroutes) return "lap";
+    return d->routes[route - 1].name;
+}
+int br_track_route_index(void) { return cur_route; }
+
+int br_track_load_route(int index, int route, int reverse)
+{
+    if (index < 0 || index > W_NTRACKS + 2) index = 0;
+    int first = (cur < 0);
+    free_meshes();
+    trk_route_prefer_clear();
+    const WTrackDef *def = trk_def_of(index);
+    if (def->nlegs > 0 && route == 0) route = 1;        /* a composed (chained) definition is only its link route */
+    cur = index; cur_route = route; cur_rev = reverse;
+    w_tex_init();
+    trk_build_all(def, reverse, route);
+    w_theme_set(def->theme);
+    w_world_prepare();
+    SM = calloc((size_t)NSEGS, sizeof *SM);
+    if (!SM) pg_fatal("out of memory (track meshes)");
+    g_mb = br_mb_new();
+    for (int k = 0; k < 4; k++) g_gb[k] = br_mb_new();
+    g_fresh = 1; frame_no = 0;
+    pg_log("track %s%s%s: %.0f m, %d strands, %d segments", def->id, route ? " route " : "", route ? br_track_route_name(index, route) : "", (double)ST[0].n, NST, NSEGS);
+    if (!first) br_scenery_rebuild();
+    trk_dev_loaded();
+    if (getenv("BR_TAKEFORK")) for (int b = 0; b < br_track_branch_count(); b++) { BR_Branch bb; if (br_track_branch(b, &bb)) br_track_route_prefer(bb.strand, 1); }   /* dev: lookahead takes every fork */
+    return 0;
 }
 
 int br_track_load(int index)
 {
-    if (index < 0 || index >= W_NTRACKS) index = 0;
-    int first = (cur < 0);
-    free_meshes();
-    T = &W_TRACKS[index];
-    cur = index;
-    w_tex_init();
-    build_samples();
-    build_elevation();
-    build_features();
-    w_theme_set(T->theme);
-    w_world_prepare();
-    build_rules();
-    build_meshes();
-    pg_log("track %s: %.0f m in %d segments", T->id, (double)NS, NSEG);
-    if (!first) br_scenery_rebuild();
-    return 0;
+    const char *r = getenv("BR_ROUTE"), *v = getenv("BR_REVERSE"), *f = getenv("BR_TRACKFORCE");   /* dev: BR_TRACKFORCE=n loads layout n whatever the flow asks for */
+    if (f) index = atoi(f);
+    return br_track_load_route(index, r ? atoi(r) : 0, v ? atoi(v) : 0);
 }
 
 int br_track_init(void)
@@ -915,21 +627,30 @@ void br_track_update(void) {}
 static int wskip(const char *n) { const char *e = getenv("BR_WSKIP"); return e && strstr(e, n); }
 void br_track_render(SDL_Renderer *r, int phase)
 {
-    (void)r;
-    if (phase != BR_PH_WORLD) return;
+    if (phase == BR_PH_OVERLAY) { trk_dev_render_map(r); return; }
+    if (phase != BR_PH_WORLD || !SM) return;
     {   /* dev only: BR_TRACKSWAP=n loads the next layout after n frames (exercises the rebuild path under the sanitizers) */
         static int frames = 0, swap_at = -2;
         if (swap_at == -2) { const char *e = getenv("BR_TRACKSWAP"); swap_at = e ? atoi(e) : -1; }
-        if (swap_at > 0 && ++frames == swap_at) { br_track_load((cur + 1) % W_NTRACKS); return; }
+        if (swap_at > 0 && ++frames == swap_at) { br_track_load((cur + 1) % (W_NTRACKS + 3)); return; }
     }
+    if (trk_dev_map_active()) return;                    /* the top-down debug map replaces the 3D world */
     const BR_View *v = br_view();
     BR_Vis vis;
     br_track_visible(v->eye, v->yaw, v->fov, BR_DRAW_DIST, &vis);
     const WTex *tx = w_tex();
     PG_Color white = pg_rgb(255, 255, 255);
+    int budget = g_fresh ? 100000 : BUILD_PER_FRAME;
+    g_fresh = 0;
+    frame_no++;
     for (int i = 0; i < vis.n; i++) {
         int sg = vis.seg[i];
         SegMesh *sm = &SM[sg];
+        if (!sm->built) {
+            if (budget <= 0) continue;
+            budget--; build_seg(sg);
+        }
+        sm->used = frame_no;
         float d = vis.dist[i];
         int lod = d < 70.0f ? 0 : d < 200.0f ? 1 : 2;
         int rl = d < RLOD_D[0] ? 0 : d < RLOD_D[1] ? 1 : d < RLOD_D[2] ? 2 : 3;
@@ -947,13 +668,21 @@ void br_track_render(SDL_Renderer *r, int phase)
             pg3d_mesh(against ? sm->r_a[rl] : sm->r_b[rl], tx->wm, &m, white, PG3D_BG);
             if (sm->po_a) pg3d_mesh(against ? sm->po_a : sm->po_b, tx->w1, &m, white, PG3D_BG);
         }
-        if (sm->s_a && lod < 2) pg3d_mesh(against ? sm->s_a : sm->s_b, tx->w1, &m, white, PG3D_BG);
+        if (sm->s_a && lod < 2 && !wskip("struct")) pg3d_mesh(against ? sm->s_a : sm->s_b, tx->w1, &m, white, PG3D_BG);
         if (sm->t_a[lod]) pg3d_mesh(against ? sm->t_a[lod] : sm->t_b[lod], tx->w1, &m, white, PG3D_BG | PG3D_UNLIT);
-        br_scenery_segment(sg, lod, against);
+        if (!wskip("scen")) br_scenery_segment(sg, lod, against);
+    }
+    while (nbuilt > CACHE_MAX) {                          /* evict the least recently used segment that was not drawn this frame */
+        int worst = -1; uint32_t wu = frame_no;
+        for (int i = 0; i < NSEGS; i++) if (SM[i].built && SM[i].used < wu) { wu = SM[i].used; worst = i; }
+        if (worst < 0) break;
+        free_seg(worst);
     }
 }
 
 void br_track_shutdown(void)
 {
     free_meshes();
+    trk_free_all();
+    cur = -1;
 }
