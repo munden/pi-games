@@ -207,9 +207,9 @@ static const int LOC_MEDALS[BR_NLOC] = { 0, 3, 8, 14, 20,   0, 4, 9, 15, 21,   0
 static const int REG_MEDALS[BR_NREG] = { 0, 22, 24 };            /* medals needed in region g-1 */
 
 #ifndef DIFF_COAST
-#define DIFF_COAST (-0.35f)
-#define DIFF_IRON  (-0.12f)
-#define DIFF_FROST 0.0f
+#define DIFF_COAST (-0.60f)
+#define DIFF_IRON  0.40f
+#define DIFF_FROST 0.05f
 #endif
 static void resolve(void)
 {
@@ -235,7 +235,7 @@ static void resolve(void)
         int grand = EV[i].name && (strstr(EV[i].name, "GRAND") || strstr(EV[i].name, "CUP") || strstr(EV[i].name, "FINAL"));       /* class finals and the grand series are the hardest of their place */
         float k = 0.10f + 0.80f * pos + (EV[i].mode == EM_SERIES ? 0.03f : 0.0f) + (grand ? 0.06f : 0.0f);
         k += (l < 5 ? DIFF_COAST : l < 10 ? DIFF_IRON : DIFF_FROST);          /* the roads of a region are not equally hard to win on: a negative value handicaps the rivals (mistakes, shoving, pace) */
-        DIFF[i] = k > 0.95f ? 0.95f : k < -0.55f ? -0.55f : k;
+        DIFF[i] = k > 0.98f ? 0.98f : k < -0.6f ? -0.6f : k;
     }
 }
 int br_ev_count(void) { resolve(); return NEV_USED; }
@@ -512,10 +512,10 @@ void br_prog_reward_hint(int ev, char *b, int n)
 }
 
 /* ---------------------------------------------------------------------------------------------- medal targets */
-/* Rampage (reference 2.3: 1 / 3 / 5 and 3 / 7 / 10 per class): set to what the autopilots take down in 3 minutes after round 3 (novice 4, average 5, expert 7 on average): the novice earns bronze, the average silver, and the gold takes hunting. */
+/* Rampage (reference 2.3: 1 / 3 / 5 and 3 / 7 / 10 per class): round 3 set them from the autopilots with the rampage hunt (novice 11, average 15, expert 16 takedowns in 3 minutes; a good player 10-15): bronze 5, silver 10, gold 17. */
 int br_target_rampage(int cls, int medal)
 {
-    static const int t[3][3] = { { 3, 5, 8 }, { 3, 6, 9 }, { 4, 6, 9 } };
+    static const int t[3][3] = { { 5, 10, 17 }, { 5, 10, 17 }, { 5, 10, 17 } };
     return t[cls < 0 ? 0 : cls > 2 ? 2 : cls][medal < 1 ? 0 : medal > 3 ? 2 : medal - 1];
 }
 

@@ -499,46 +499,46 @@ cancels the rumble the crash module started in the same tick.
 
 ### The tour (36 events)
 Medal rules: Race / Elimination / Series: 1st gold, 2nd silver, 3rd bronze (Series by points over three races, 6 4 3 2 1 0 per race, ties by the last
-race); Duel: a win is gold; Rampage: wrecks in 3:00 (4 / 8 / 13 compact, 6 / 11 / 17 sport, 7 / 13 / 19 super); Hot Lap: lap time against three targets
+race); Duel: a win is gold; Rampage: wrecks in 3:00 (5 / 10 / 17 in every class); Hot Lap: lap time against three targets
 (gold, silver = gold x 1.10, bronze = gold x 1.22) in a loaned super car with unlimited boost after the first 4 s.  Elimination: the last car is out at every
 lap line from lap 2 on, 3 laps; a player in last place at a lap line is out (fail page, Retry).  Events unlock through medals (`Opens when`).
 
 | # | Event | Mode | Track | Class | Length | Medal targets | Opens when | Reward |
 |---|---|---|---|---|---|---|---|---|
 | 1 | OPENING RUN | Race | coast-a | compact | 2 laps | 1st / 2nd / 3rd | open from the start |  |
-| 2 | WRECK WARM-UP | Rampage | coast-a | compact | 3:00 | 1 / 3 / 5 wrecks (bronze / silver / gold) | any medal in #1 OPENING RUN |  |
+| 2 | WRECK WARM-UP | Rampage | coast-a | compact | 3:00 | 5 / 10 / 17 wrecks (bronze / silver / gold) | any medal in #1 OPENING RUN |  |
 | 3 | HEAD TO HEAD | Duel | coast-a | compact | 1 lap, 1 rival | win = gold | any medal in #1 OPENING RUN | car PICO |
 | 4 | CAPE CUP | Series | coast-a / coast-b / coast-a | compact | 2+1+2 laps | 1st / 2nd / 3rd overall | any medal in #2 WRECK WARM-UP | class sport |
 | 5 | KNOCKOUT | Elimination | coast-a | compact | 3 laps | 1st / 2nd / 3rd | win #3 HEAD TO HEAD |  |
 | 6 | ROCKET LOAN | Hot Lap | coast-a | loan Halcyon | 1 lap | lap time, see below | win #3 HEAD TO HEAD |  |
 | 7 | PIER DASH | Race | coast-b | compact | 2 laps | 1st / 2nd / 3rd | any medal in #2 WRECK WARM-UP |  |
-| 8 | SALT RAMPAGE | Rampage | coast-b | compact | 3:00 | 1 / 3 / 5 wrecks (bronze / silver / gold) | any medal in #7 PIER DASH |  |
+| 8 | SALT RAMPAGE | Rampage | coast-b | compact | 3:00 | 5 / 10 / 17 wrecks (bronze / silver / gold) | any medal in #7 PIER DASH |  |
 | 9 | LONG PIER | Race | coast-b | compact | 3 laps | 1st / 2nd / 3rd | any medal in #8 SALT RAMPAGE |  |
 | 10 | PIER KNOCKOUT | Elimination | coast-b | compact | 3 laps | 1st / 2nd / 3rd | any medal in #4 CAPE CUP |  |
 | 11 | SPORT DEBUT | Race | coast-b | sport | 2 laps | 1st / 2nd / 3rd | gold in #4 CAPE CUP |  |
 | 12 | ROCKET LOAN II | Hot Lap | coast-b | loan Halcyon | 1 lap | lap time, see below | any medal in #5 KNOCKOUT |  |
 | 13 | NEON OPENER | Race | city-a | compact | 2 laps | 1st / 2nd / 3rd | any medal in #4 CAPE CUP |  |
-| 14 | NIGHT RAMPAGE | Rampage | city-a | compact | 3:00 | 1 / 3 / 5 wrecks (bronze / silver / gold) | any medal in #13 NEON OPENER |  |
+| 14 | NIGHT RAMPAGE | Rampage | city-a | compact | 3:00 | 5 / 10 / 17 wrecks (bronze / silver / gold) | any medal in #13 NEON OPENER |  |
 | 15 | NEON SPORT | Race | city-a | sport | 2 laps | 1st / 2nd / 3rd | gold in #4 CAPE CUP |  |
-| 16 | NEON WRECKFEST | Rampage | city-a | sport | 3:00 | 3 / 7 / 10 wrecks (bronze / silver / gold) | any medal in #15 NEON SPORT |  |
+| 16 | NEON WRECKFEST | Rampage | city-a | sport | 3:00 | 5 / 10 / 17 wrecks (bronze / silver / gold) | any medal in #15 NEON SPORT |  |
 | 17 | NEON KNOCKOUT | Elimination | city-a | sport | 3 laps | 1st / 2nd / 3rd | any medal in #16 NEON WRECKFEST |  |
 | 18 | DOCK DUEL | Duel | city-b | sport | 1 lap, 1 rival | win = gold | any medal in #15 NEON SPORT | car ARGO |
 | 19 | DOCK CUP | Series | city-a / city-b / city-a | sport | 2+1+2 laps | 1st / 2nd / 3rd overall | any medal in #17 NEON KNOCKOUT | class super |
 | 20 | CHROME RUN | Race | city-b | sport | 2 laps | 1st / 2nd / 3rd | win #18 DOCK DUEL |  |
-| 21 | CHROME RAMPAGE | Rampage | city-b | sport | 3:00 | 3 / 7 / 10 wrecks (bronze / silver / gold) | any medal in #20 CHROME RUN |  |
+| 21 | CHROME RAMPAGE | Rampage | city-b | sport | 3:00 | 5 / 10 / 17 wrecks (bronze / silver / gold) | any medal in #20 CHROME RUN |  |
 | 22 | ROCKET LOAN III | Hot Lap | city-b | loan Halcyon | 1 lap | lap time, see below | win #18 DOCK DUEL |  |
 | 23 | RIDGE RUN | Race | mountain-a | sport | 2 laps | 1st / 2nd / 3rd | any medal in #19 DOCK CUP |  |
 | 24 | SUPER DEBUT | Race | mountain-a | super | 2 laps | 1st / 2nd / 3rd | gold in #19 DOCK CUP |  |
-| 25 | RIDGE RAMPAGE | Rampage | mountain-a | super | 3:00 | 5 / 10 / 15 wrecks (bronze / silver / gold) | any medal in #24 SUPER DEBUT |  |
+| 25 | RIDGE RAMPAGE | Rampage | mountain-a | super | 3:00 | 5 / 10 / 17 wrecks (bronze / silver / gold) | any medal in #24 SUPER DEBUT |  |
 | 26 | RIDGE KNOCKOUT | Elimination | mountain-a | super | 3 laps | 1st / 2nd / 3rd | any medal in #25 RIDGE RAMPAGE |  |
 | 27 | SUMMIT DUEL | Duel | mountain-a | super | 1 lap, 1 rival | win = gold | any medal in #24 SUPER DEBUT | car NIMBUS |
 | 28 | ROCKET LOAN IV | Hot Lap | mountain-a | loan Nimbus | 1 lap | lap time, see below | win #27 SUMMIT DUEL |  |
 | 29 | DAM DASH | Race | mountain-b | super | 2 laps | 1st / 2nd / 3rd | any medal in #24 SUPER DEBUT |  |
-| 30 | DAM RAMPAGE | Rampage | mountain-b | super | 3:00 | 5 / 10 / 15 wrecks (bronze / silver / gold) | any medal in #29 DAM DASH |  |
+| 30 | DAM RAMPAGE | Rampage | mountain-b | super | 3:00 | 5 / 10 / 17 wrecks (bronze / silver / gold) | any medal in #29 DAM DASH |  |
 | 31 | PASS CUP | Series | mountain-a / mountain-b / mountain-a | super | 2+1+2 laps | 1st / 2nd / 3rd overall | any medal in #29 DAM DASH |  |
 | 32 | DAM KNOCKOUT | Elimination | mountain-b | super | 3 laps | 1st / 2nd / 3rd | any medal in #31 PASS CUP |  |
 | 33 | DAM MARATHON | Race | mountain-b | super | 3 laps | 1st / 2nd / 3rd | any medal in #30 DAM RAMPAGE |  |
-| 34 | CHAMPION RAMPAGE | Rampage | mountain-b | super | 3:00 | 5 / 10 / 15 wrecks (bronze / silver / gold) | any medal in #32 DAM KNOCKOUT |  |
+| 34 | CHAMPION RAMPAGE | Rampage | mountain-b | super | 3:00 | 5 / 10 / 17 wrecks (bronze / silver / gold) | any medal in #32 DAM KNOCKOUT |  |
 | 35 | FINAL DUEL | Duel | mountain-b | super | 1 lap, 1 rival | win = gold | gold in #31 PASS CUP |  |
 | 36 | GRAND CUP | Series | mountain-b / mountain-a / mountain-b | super | 2+2+2 laps | 1st / 2nd / 3rd overall | win #35 FINAL DUEL |  |
 
@@ -866,46 +866,46 @@ cancels the rumble the crash module started in the same tick.
 
 ### The tour (36 events)
 Medal rules: Race / Elimination / Series: 1st gold, 2nd silver, 3rd bronze (Series by points over three races, 6 4 3 2 1 0 per race, ties by the last
-race); Duel: a win is gold; Rampage: wrecks in 3:00 (1 / 3 / 5 compact, 3 / 7 / 10 sport, 5 / 10 / 15 super); Hot Lap: lap time against three targets
+race); Duel: a win is gold; Rampage: wrecks in 3:00 (5 / 10 / 17 in every class); Hot Lap: lap time against three targets
 (gold, silver = gold x 1.10, bronze = gold x 1.22) in a loaned super car with unlimited boost after the first 4 s.  Elimination: the last car is out at every
 lap line from lap 2 on, 3 laps; a player in last place at a lap line is out (fail page, Retry).  Events unlock through medals (`Opens when`).
 
 | # | Event | Mode | Track | Class | Length | Medal targets | Opens when | Reward |
 |---|---|---|---|---|---|---|---|---|
 | 1 | OPENING RUN | Race | coast-a | compact | 2 laps | 1st / 2nd / 3rd | open from the start |  |
-| 2 | WRECK WARM-UP | Rampage | coast-a | compact | 3:00 | 1 / 3 / 5 wrecks (bronze / silver / gold) | any medal in #1 OPENING RUN |  |
+| 2 | WRECK WARM-UP | Rampage | coast-a | compact | 3:00 | 5 / 10 / 17 wrecks (bronze / silver / gold) | any medal in #1 OPENING RUN |  |
 | 3 | HEAD TO HEAD | Duel | coast-a | compact | 1 lap, 1 rival | win = gold | any medal in #1 OPENING RUN | car PICO |
 | 4 | CAPE CUP | Series | coast-a / coast-b / coast-a | compact | 2+1+2 laps | 1st / 2nd / 3rd overall | any medal in #2 WRECK WARM-UP | class sport |
 | 5 | KNOCKOUT | Elimination | coast-a | compact | 3 laps | 1st / 2nd / 3rd | win #3 HEAD TO HEAD |  |
 | 6 | ROCKET LOAN | Hot Lap | coast-a | loan Halcyon | 1 lap | lap time, see below | win #3 HEAD TO HEAD |  |
 | 7 | PIER DASH | Race | coast-b | compact | 2 laps | 1st / 2nd / 3rd | any medal in #2 WRECK WARM-UP |  |
-| 8 | SALT RAMPAGE | Rampage | coast-b | compact | 3:00 | 1 / 3 / 5 wrecks (bronze / silver / gold) | any medal in #7 PIER DASH |  |
+| 8 | SALT RAMPAGE | Rampage | coast-b | compact | 3:00 | 5 / 10 / 17 wrecks (bronze / silver / gold) | any medal in #7 PIER DASH |  |
 | 9 | LONG PIER | Race | coast-b | compact | 3 laps | 1st / 2nd / 3rd | any medal in #8 SALT RAMPAGE |  |
 | 10 | PIER KNOCKOUT | Elimination | coast-b | compact | 3 laps | 1st / 2nd / 3rd | any medal in #4 CAPE CUP |  |
 | 11 | SPORT DEBUT | Race | coast-b | sport | 2 laps | 1st / 2nd / 3rd | gold in #4 CAPE CUP |  |
 | 12 | ROCKET LOAN II | Hot Lap | coast-b | loan Halcyon | 1 lap | lap time, see below | any medal in #5 KNOCKOUT |  |
 | 13 | NEON OPENER | Race | city-a | compact | 2 laps | 1st / 2nd / 3rd | any medal in #4 CAPE CUP |  |
-| 14 | NIGHT RAMPAGE | Rampage | city-a | compact | 3:00 | 1 / 3 / 5 wrecks (bronze / silver / gold) | any medal in #13 NEON OPENER |  |
+| 14 | NIGHT RAMPAGE | Rampage | city-a | compact | 3:00 | 5 / 10 / 17 wrecks (bronze / silver / gold) | any medal in #13 NEON OPENER |  |
 | 15 | NEON SPORT | Race | city-a | sport | 2 laps | 1st / 2nd / 3rd | gold in #4 CAPE CUP |  |
-| 16 | NEON WRECKFEST | Rampage | city-a | sport | 3:00 | 3 / 7 / 10 wrecks (bronze / silver / gold) | any medal in #15 NEON SPORT |  |
+| 16 | NEON WRECKFEST | Rampage | city-a | sport | 3:00 | 5 / 10 / 17 wrecks (bronze / silver / gold) | any medal in #15 NEON SPORT |  |
 | 17 | NEON KNOCKOUT | Elimination | city-a | sport | 3 laps | 1st / 2nd / 3rd | any medal in #16 NEON WRECKFEST |  |
 | 18 | DOCK DUEL | Duel | city-b | sport | 1 lap, 1 rival | win = gold | any medal in #15 NEON SPORT | car ARGO |
 | 19 | DOCK CUP | Series | city-a / city-b / city-a | sport | 2+1+2 laps | 1st / 2nd / 3rd overall | any medal in #17 NEON KNOCKOUT | class super |
 | 20 | CHROME RUN | Race | city-b | sport | 2 laps | 1st / 2nd / 3rd | win #18 DOCK DUEL |  |
-| 21 | CHROME RAMPAGE | Rampage | city-b | sport | 3:00 | 3 / 7 / 10 wrecks (bronze / silver / gold) | any medal in #20 CHROME RUN |  |
+| 21 | CHROME RAMPAGE | Rampage | city-b | sport | 3:00 | 5 / 10 / 17 wrecks (bronze / silver / gold) | any medal in #20 CHROME RUN |  |
 | 22 | ROCKET LOAN III | Hot Lap | city-b | loan Halcyon | 1 lap | lap time, see below | win #18 DOCK DUEL |  |
 | 23 | RIDGE RUN | Race | mountain-a | sport | 2 laps | 1st / 2nd / 3rd | any medal in #19 DOCK CUP |  |
 | 24 | SUPER DEBUT | Race | mountain-a | super | 2 laps | 1st / 2nd / 3rd | gold in #19 DOCK CUP |  |
-| 25 | RIDGE RAMPAGE | Rampage | mountain-a | super | 3:00 | 5 / 10 / 15 wrecks (bronze / silver / gold) | any medal in #24 SUPER DEBUT |  |
+| 25 | RIDGE RAMPAGE | Rampage | mountain-a | super | 3:00 | 5 / 10 / 17 wrecks (bronze / silver / gold) | any medal in #24 SUPER DEBUT |  |
 | 26 | RIDGE KNOCKOUT | Elimination | mountain-a | super | 3 laps | 1st / 2nd / 3rd | any medal in #25 RIDGE RAMPAGE |  |
 | 27 | SUMMIT DUEL | Duel | mountain-a | super | 1 lap, 1 rival | win = gold | any medal in #24 SUPER DEBUT | car NIMBUS |
 | 28 | ROCKET LOAN IV | Hot Lap | mountain-a | loan Nimbus | 1 lap | lap time, see below | win #27 SUMMIT DUEL |  |
 | 29 | DAM DASH | Race | mountain-b | super | 2 laps | 1st / 2nd / 3rd | any medal in #24 SUPER DEBUT |  |
-| 30 | DAM RAMPAGE | Rampage | mountain-b | super | 3:00 | 5 / 10 / 15 wrecks (bronze / silver / gold) | any medal in #29 DAM DASH |  |
+| 30 | DAM RAMPAGE | Rampage | mountain-b | super | 3:00 | 5 / 10 / 17 wrecks (bronze / silver / gold) | any medal in #29 DAM DASH |  |
 | 31 | PASS CUP | Series | mountain-a / mountain-b / mountain-a | super | 2+1+2 laps | 1st / 2nd / 3rd overall | any medal in #29 DAM DASH |  |
 | 32 | DAM KNOCKOUT | Elimination | mountain-b | super | 3 laps | 1st / 2nd / 3rd | any medal in #31 PASS CUP |  |
 | 33 | DAM MARATHON | Race | mountain-b | super | 3 laps | 1st / 2nd / 3rd | any medal in #30 DAM RAMPAGE |  |
-| 34 | CHAMPION RAMPAGE | Rampage | mountain-b | super | 3:00 | 5 / 10 / 15 wrecks (bronze / silver / gold) | any medal in #32 DAM KNOCKOUT |  |
+| 34 | CHAMPION RAMPAGE | Rampage | mountain-b | super | 3:00 | 5 / 10 / 17 wrecks (bronze / silver / gold) | any medal in #32 DAM KNOCKOUT |  |
 | 35 | FINAL DUEL | Duel | mountain-b | super | 1 lap, 1 rival | win = gold | gold in #31 PASS CUP |  |
 | 36 | GRAND CUP | Series | mountain-b / mountain-a / mountain-b | super | 2+2+2 laps | 1st / 2nd / 3rd overall | win #35 FINAL DUEL |  |
 

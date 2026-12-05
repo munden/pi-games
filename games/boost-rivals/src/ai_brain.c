@@ -47,8 +47,8 @@ void ai_driver_setup(AiDriver *d, int ch, float dd, int is_rival)
     d->pace = k->pace; d->aggr = k->aggr; d->risk = k->risk; d->cons = k->cons; d->defend = k->defend; d->grudge_k = k->grudge; d->drift_p = k->drift; d->boost_k = k->boost;
     d->pace_f = 0.885f + 0.062f * k->pace + AI_TUNE("PACED", 0.08f) * dd + env_pace_adj();
     d->notice_m = 115.0f + 95.0f * k->cons + 45.0f * dd;
-    d->lapse_rate = AI_TUNE("LAPSE", 1.0f) * (1.0f - AI_TUNE("LAPSED", 0.6f) * dd) * (0.003f + (1.0f - k->cons) * 0.026f * (1.15f - 0.7f * dd));
-    d->mistake_rate = AI_TUNE("MIST", 1.0f) * (1.0f - AI_TUNE("MISTD", 0.7f) * dd) * (0.0020f + (1.0f - k->cons) * 0.018f * (1.2f - 0.8f * dd));
+    d->lapse_rate = AI_TUNE("LAPSE", 1.0f) * (1.0f - AI_TUNE("LAPSED", 0.8f) * dd) * (0.003f + (1.0f - k->cons) * 0.026f * (1.15f - 0.7f * dd));
+    d->mistake_rate = AI_TUNE("MIST", 1.0f) * (1.0f - AI_TUNE("MISTD", 0.9f) * dd) * (0.0020f + (1.0f - k->cons) * 0.018f * (1.2f - 0.8f * dd));
     d->lat_margin = 1.15f - 0.75f * k->risk;
     d->head_t = 0.85f - 0.50f * k->risk;
     d->allow_oncoming = k->risk >= 0.30f;
@@ -224,7 +224,7 @@ void ai_drive(BR_Car *c, AiDriver *d, BR_Controls *o, float dt)
         if (!(c->flags & (BR_CF_AIRBORNE | BR_CF_DRIFTING)) && !d->no_boost) {
             float thr = 0.62f - 0.36f * d->boost_k;
             if (d->far_behind && free_road && !limited) { want = 1; if (c->boost < 0.3f) c->boost = 0.3f; }     /* a rival well behind the pack boosts as long as it needs (never past the class cap) */
-            else if (d->force_boost && c->boost > 0.02f && gentle && free_road && !limited) want = 1;
+            else if (d->force_boost && c->boost > 0.02f && gentle && ((free_road && !limited) || (ai_race_mode() == BR_AIMODE_RAMPAGE && AI_TUNE("RAMPB", 1.0f) > 0.5f))) want = 1;     /* a rampage hunt boosts into the pack whatever is on the road (wrecks cost nothing there) */
             else if (boosting) want = c->boost > 0.01f && free_road && (straight || (gentle && (d->catching || attack)));
             else if (free_road && straight && frac > thr) want = 1;
             else if (free_road && gentle && frac > 0.97f) want = 1;
