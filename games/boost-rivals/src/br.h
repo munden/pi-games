@@ -386,4 +386,44 @@ float    br_dev_start_speed(void);                /* BR_SPEED env (km/h), < 0 wh
 int      br_dev_log(void);                        /* BR_LOG env: 0 off, 1 lap summaries, 2 per-second telemetry                */
 void     br_auto_controls(BR_Car *c, BR_Controls *out);   /* what the autopilot would do now (also usable as a driver)       */
 
+/* =============================================================== T2 additions (world: track.c scenery.c)
+ * Phase 2: this block belongs to T2. Append new shared declarations HERE and nowhere else in this file.
+ * Everything above the phase-2 blocks is frozen. */
+
+/* end of T2 additions */
+
+
+
+/* =============================================================== T3 additions (traffic, rivals, car model: traffic.c ai.c car.c auto.c)
+ * Phase 2: this block belongs to T3. Append new shared declarations HERE and nowhere else in this file.
+ * Everything above the phase-2 blocks is frozen. */
+
+/* end of T3 additions */
+
+
+
+/* =============================================================== T4 additions (crashes: crash.c debris.c camera.c)
+ * Phase 2: this block belongs to T4. Append new shared declarations HERE and nowhere else in this file.
+ * Everything above the phase-2 blocks is frozen. */
+
+/* end of T4 additions */
+
+
+
+/* =============================================================== T5 additions (art and effects: cars.c paint.c fx.c)
+ * Phase 2: this block belongs to T5. Append new shared declarations HERE and nowhere else in this file.
+ * Everything above the phase-2 blocks is frozen. */
+
+/* end of T5 additions */
+
+
+
+/* =============================================================== T6 additions (audio: audio.c music.c)
+ * Phase 2: this block belongs to T6. Append new shared declarations HERE and nowhere else in this file.
+ * Everything above the phase-2 blocks is frozen. */
+
+/* end of T6 additions */
+
+
+
 #endif /* BR_H */

@@ -157,3 +157,38 @@ T4 (crash camera), which are the two things that decide whether the game is fun.
 
 Handling feel with a real controller, Bluetooth latency, frame time on the Pi, sound levels through the
 TV. The first on-device report from the maintainer after T1 matters more than any headless number.
+
+## 10. Decisions after the plan was written (these override anything above)
+
+- The maintainer approved an original game on these terms. It is **a normal game for adults**, not for the
+  4-year-old, and **controller only: no touch mode**. Decisions 1 to 5 are settled accordingly.
+- The maintainer will not test between phases. Phases run straight through; tuning comes after the first play.
+  Handling values therefore live in one table per module.
+- **The video study `docs/plans/boost-rivals-reference.md` is the primary reference for how the game plays.**
+  Where this plan and the reference disagree about rules, numbers, pacing or structure, the reference wins.
+  Where the reference is silent, say so and choose; never fill a gap from memory of any existing game.
+  The originality line is unchanged: no names, tracks, cars, HUD art, wording or music are copied.
+- All 22 deltas in section 12 of the reference are adopted as proposed, with these choices:
+  - D6: hitting traffic always wrecks the player (as in the reference); no shoving of small vehicles.
+  - D7: the junction pile-up mode is not in the reference and is dropped from version 1 (`pileup.c` stays a stub).
+  - D8: follow the reference: laps of about 100 to 120 s for a mid-class car, races of 3 to 4.5 minutes.
+  - D9: Rampage has a 3:00 clock only, no damage limit.
+  - D10: add Elimination and a three-race points Series; Hot Lap uses a loaned faster car with unlimited boost.
+  - D11: cars come from two career counters (points and wrecks) and from duels.
+- Phase 1 landed as version 0.1.0. Measured against the reference it needs: boost top speed 1.30x (not 1.26x of a
+  too-high base), mid-class top speed about 190 to 200 km/h without boost and about 255 with it, stronger
+  mid-range acceleration, a rolling start at 80 km/h, a longer lap, a nearly constant field of view, and the
+  four-step boost bar. These are assigned to the phase 2 tasks below.
+
+### Phase 2 ownership (final)
+
+| Task | Files | Extra duties from the reference |
+|---|---|---|
+| T2 World | `track.c`, `scenery.c` | several tracks from data tables; laps of 100 to 120 s; lights both sides for the speed effect; no minimap |
+| T3 Traffic, rivals, car model | `traffic.c`, `ai.c`, `car.c`, `auto.c` | handling retune; car-to-car contact; the four-step boost bar and its rules; risk rewards measured as distance; rubber-band targets |
+| T4 Crashes | `crash.c`, `debris.c`, `camera.c` | crash and wreck cameras with letterbox, timings from the reference, steer-the-wreck, respawn |
+| T5 Art and effects | `cars.c`, `paint.c`, `fx.c` | better cars; edge blur, light streaks and sparks as the main speed effect |
+| T6 Audio | `audio.c`, `music.c` | ducking during crash and wreck cameras; original music on the music bus |
+
+`br.h` is frozen except for one marked block per task at its end. `main.c`, `hud.c`, `flow.c`, `save.c` belong to
+T7 (phase 3). Each phase 2 agent works in its own git worktree and commits there; the main session merges.
