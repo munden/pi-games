@@ -1,33 +1,31 @@
-/* loc_marina_mile.c - MARINA MILE, Sunward Coast.  The first complete location of the world pipeline and the worked example for the
- * other fourteen.  Dusk over a resort harbour: stucco hotels and palms, trams on a boulevard, a neon arcade, a causeway between
- * boat pontoons, a swing bridge, a lighthouse headland, an old-town tunnel, back streets with a shortcut, and a dockside viaduct that
- * flies over the road you will drive a minute later.
+/* loc_marina_mile.c - MARINA MILE, Sunward Coast.  The first complete location of the world pipeline, the worked example for the
+ * other fourteen and the quality bar of the pipeline (README: "Quality bar").  Dusk over a resort harbour: stucco hotels and palms,
+ * trams on a boulevard, a neon arcade, a causeway between boat pontoons, a swing bridge, a lighthouse headland, a container dock, a
+ * viaduct that flies over the road you will drive a minute later, a cliff road, an old-town tunnel and back streets with a shortcut.
  *
- * SHAPE: a figure eight, 7,548 m.  Lobe A (clockwise, north east): promenade, plaza bend, boulevard, arcade, causeway, swing bridge,
- * lighthouse corner.  The crossing: the dockside VIADUCT (s = 4,453, 10.5 m up) passes over the back streets (s = 7,110).  Lobe B
- * (counter-clockwise, south west): dockside, cliff road, tunnel, back streets with a fork.  Route 1 "Cliff loop" is lobe B alone.
- * The turtle path below was solved numerically so that it closes (see the README: "closing a loop").
+ * SHAPE: an irregular figure eight, 8,466 m, no straight longer than 1,100 m and no two bends alike.  The crossing is at about 75
+ * degrees: the dockside VIADUCT (s = 4,655) passes over the back streets (s = 8,180).  Route 1 "Cliff loop" (s = 4,855 to 7,960,
+ * closed by a 150 m connector) is the second lobe alone.  The turtle path was solved numerically so that it closes with free
+ * crossing offsets (see the README: "closing a loop").
  *
- *   s       set piece                                                          cross-section
- *   0       start line, Sol Promenade, 3 + 3 with a tram median, quay on the left     0
- *   60      lane gantry;  250 hotel with porte-cochere;  380 footbridge;  520 tram level crossing (junction, signals)
- *   720     Fountain Circle: a 90 degree plaza bend with planters and palms            1
- *   877     boulevard (3 + 3, tree median), towers
- *   1163    Terrace Lane, a gentle S-bend between terraced houses and cypresses        2
- *   1461    Neon Arcade: narrow 2 + 2 street, shop rows, awnings, neon, parked cars    3
- *   1828    Hotel Corner: towers and a petrol canopy                                   1
- *   2032    Marina Causeway: water both sides, pontoons, boats, a crane far off        4
- *   2870    Swing Bridge: truss over a raised deck (viaduct piers)                     5 (4 either side)
- *   3087    Lighthouse Point: sea left, rocks and beach grass right; the lighthouse stands on its islet 230 m off
- *   3322    Dockside: containers, warehouses, cranes; harbour on the left               11
- *   4290    Dockside Viaduct: elevated 3 + 3, flies over the back streets at s = 4,453 9
- *   4990    Cliff Road: sea on the right (cliff), hillside villas on the left, cypresses 6
- *   5920    Old Town Tunnel, 340 m with an amber lamp rhythm                           7
- *   6494    Back Streets: terraces, a fork (6,600 to 7,000) as a one-way shortcut      2 (branch: 8)
- *   7110    the road under the viaduct, then the promenade again to the start line     0
+ *   s       set piece
+ *   0       start line, Sol Promenade: 3 + 3, tram median, quay and harbour on the left, hotel, footbridge, tram level crossing (s = 406)
+ *   563     two long sweeping bends (R300, R170) into the boulevard (200 m, tree median, towers)
+ *   1000    S1 (R250, -20 / +20 degrees) through Terrace Lane, a street of terraces with parking lanes (profile 12)
+ *   1370    Neon Arcade: narrow street, shop rows, awnings, neon
+ *   1595    the bay bend: R380, 95 degrees, a long accelerating curve with the bay on the outside, crest at s = 1,900
+ *   2223    Marina Causeway (water both sides, pontoons, boats, a crane far off) with the swing bridge (s = 2,560 to 2,800) and S2
+ *   2806    Lighthouse Point: sea left, rocks and beach grass right, the lighthouse on its islet (landmark s = 2,971)
+ *   3255    Dockside: the SE corner tightens (R420, R230, R130), then 1,080 m of container yard, warehouses, gantry cranes, a ship
+ *   4532    Dockside Viaduct (elevated, over the crossing at s = 4,655), then S3
+ *   4842    the coast road: warehouses, yards, a long downhill to the cliffs
+ *   5449    Cliff Road: hillside left, sea right; cliff S (+22 / -22), R150 -70 hairpin-like bend
+ *   6460    Old Town Tunnel, 340 m (amber lamp rhythm)
+ *   7060    Back Streets with a fork (7,060 to 7,390): the branch is a one-way shortcut; terraces, cypresses, hedges
+ *   8180    under the viaduct, the chicane (+30, 35 m straight, -50), then the promenade again to the start line
  *
- * KIT CHANGES per lap (the rule table swaps props section by section): promenade, plaza, boulevard towers, terraces, arcade, hotel
- * corner, causeway marina, headland, dockside, cliff, old town: eleven different roadsides.  Textures: one set for the lap. */
+ * KIT CHANGES per lap (the rule table swaps props section by section): promenade, plaza, boulevard towers, terraces, arcade, bay,
+ * causeway marina, headland, dockside, viaduct yard, cliff, old town: twelve different roadsides.  Textures: one set for the lap. */
 #include "loc.h"
 
 static const TCmd path[] = {
@@ -178,7 +176,8 @@ static const WRule rules[] = {
     RULE(7040, 7410, KP_CYPRESS, RS_RIGHT, 14, 47.0f, 3, 1.0f, 0.3f, 0.9f, 1.3f, -1, 0),
 
     /* ---- Marina Causeway 2032..3087: boats and pontoons both sides, reeds, a crane across the basin */
-    RULE(2223, 2802, KP_BOAT, RS_BOTH, 26, 12.0f, 6, 8.0f, 0.2f, 0.8f, 1.7f, -1, RF_WATER),
+    RULE(2223, 2555, KP_BOAT, RS_BOTH, 26, 12.0f, 6, 8.0f, 0.2f, 0.8f, 1.7f, -1, RF_WATER),
+    RULE(2555, 2802, KP_BOAT, RS_BOTH, 30, 24.0f, 6, 5.0f, 0.2f, 0.8f, 1.7f, -1, RF_WATER),
     RULE(2223, 2802, KP_PIER, RS_BOTH, 90, 3.9f, 8, 0, 0.1f, 22, 30, 0, RF_WATER),
     RULE(2223, 2802, KP_BUOY, RS_BOTH, 30, 38.0f, 6, 12.0f, 0.3f, 1.0f, 1.5f, 0, RF_WATER),
     RULE(2223, 2802, KP_PALM, RS_ALT, 40, -1.2f, 4, 0.2f, 0.2f, 1.0f, 1.3f, -1, RF_ANYSIDE),
@@ -213,18 +212,18 @@ static const WRule rules[] = {
     RULE(6806, 7047, KP_ROCKFACE, RS_LEFT, 36, 2.0f, 5, 0.5f, 0.3f, 1.0f, 1.4f, 0, 0),
 
     /* ---- Dockside 3380..4290 and 4640..4990: containers, warehouses, cranes, harbour on the left */
-    RULE(3255, 3560, KP_WAREHOUSE, RS_RIGHT, 104, 6.0f, 3, 1.0f, 0.0f, 7, 9, -1, 0),
+    RULE(3255, 3560, KP_WAREHOUSE, RS_RIGHT, 130, 6.0f, 3, 1.0f, 0.0f, 7, 9, -1, 0),
     RULE(3560, 3880, KP_REEFERS, RS_RIGHT, 56, 3.0f, 1, 0.4f, 0.0f, 3, 5, -1, 0),
     RULE(3880, 4200, KP_WAREHOUSE, RS_RIGHT, 104, 6.0f, 3, 1.0f, 0.0f, 7, 9, -1, 0),
     RULE(4200, 4492, KP_REEFERS, RS_RIGHT, 56, 3.0f, 1, 0.4f, 0.0f, 3, 5, -1, 0),
-    RULE(3255, 4492, KP_CONTAINERS, RS_RIGHT, 36, 24.0f, 3, 3.0f, 0.1f, 0, 0, 0, 0),
-    RULE(3255, 4492, KP_PIPERACK, RS_RIGHT, 90, 16.0f, 4, 0.5f, 0.2f, 30, 30, 0, 0),
+    RULE(3255, 4492, KP_CONTAINERS, RS_RIGHT, 44, 24.0f, 3, 3.0f, 0.1f, 0, 0, 0, 0),
+    RULE(3255, 4492, KP_PIPERACK, RS_RIGHT, 120, 16.0f, 4, 0.5f, 0.2f, 30, 30, 0, 0),
     RULE(3255, 4492, KP_LIGHTTOWER, RS_RIGHT, 110, 8.0f, 6, 0.5f, 0.0f, 20, 26, 0, 0),
     RULE(3255, 4492, KP_LIGHTTOWER, RS_LEFT, 90, 1.5f, 6, 0.3f, 0.0f, 16, 18, 0, 0),
     RULE(3255, 4492, KP_RAILTRACK, RS_RIGHT, 15, 6.0f, 0, 0, 0.0f, 15, 15, 0, 0),
     RULE(3255, 4492, KP_BOLLARDS, RS_LEFT, 18, -0.4f, 1, 0, 0.1f, 0, 0, 0, 0),
     RULE(3255, 4492, KP_CRANE, RS_LEFT, 220, 6.0f, 8, 2.0f, 0.0f, 26, 32, 0, RF_WATER | RF_ANYSIDE),
-    RULE(3255, 4492, KP_BOAT, RS_LEFT, 56, 28.0f, 5, 6.0f, 0.4f, 1.6f, 2.4f, -1, RF_WATER),
+    RULE(3255, 4492, KP_BOAT, RS_LEFT, 70, 28.0f, 5, 6.0f, 0.4f, 1.6f, 2.4f, -1, RF_WATER),
     RULE(3300, 4420, KP_SHIP, RS_LEFT, 380, 10.0f, 30, 0, 0.0f, 85, 110, 0, RF_WATER),
     RULE(3255, 4492, KP_FENCE, RS_RIGHT, 16, 1.2f, 0, 0, 0.0f, 16, 16, 0, 0),
     RULE(4842, 5449, KP_WAREHOUSE, RS_RIGHT, 92, 6.0f, 4, 1.5f, 0.1f, 7, 9, -1, 0),
@@ -251,9 +250,9 @@ static const WRule rules[] = {
     RULE(7047, 8466, KP_TERRACE, RS_BOTH, 30, 4.2f, 0, 0.5f, 0.1f, 2, 4, -1, 0),
     RULE(7047, 8466, KP_CYPRESS, RS_BOTH, 26, 1.8f, 2, 0.5f, 0.35f, 0.9f, 1.3f, -1, 0),
     RULE(7047, 8466, KP_HEDGE, RS_ALT, 16, 2.6f, 1, 0.2f, 0.5f, 14, 16, 0, 0),
-    RULE(8200, 8466, KP_TOWER, RS_RIGHT, 56, 10.0f, 3, 1.0f, 0.1f, 8, 12, -1, 0),
+    RULE(8200, 8466, KP_TOWER, RS_RIGHT, 70, 10.0f, 3, 1.0f, 0.1f, 8, 12, -1, 0),
     RULE(8304, 8466, KP_PALM, RS_LEFT, 17, -3.2f, 2, 0.6f, 0.12f, 1.0f, 1.3f, -1, 0),
-    RULE(8324, 8466, KP_SHOPROW, RS_RIGHT, 36, 3.5f, 0, 0.4f, 0.08f, 3, 5, -1, 0),
+    RULE(8324, 8466, KP_SHOPROW, RS_RIGHT, 46, 3.5f, 0, 0.4f, 0.08f, 3, 5, -1, 0),
 };
 
 static const WLandmark landmarks[] = {

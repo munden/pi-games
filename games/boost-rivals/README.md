@@ -701,9 +701,317 @@ Locations are modules. One file `src/loc_<name>.c` holds everything a location n
 |---|---|
 | 0..5 | the six legacy tracks (`BR_NTRACKS` in flow.h, untouched) |
 | 6..8 | engine test location (dev), synthetic long loop, chained link test |
-| 9 | kit showroom slot (`LOC_kitshow`, currently falls back to the engine test) |
+| 9 | the kit showroom (`LOC_kitshow`, `loc_kitshow.c`): every prop of the kit once, 40 m apart, in the order `BR_KITCOST=1` prints (dev only) |
 | 10..24 | the 15 locations in registry order (`BR_LOC_FIRST`, `BR_LOC_N`) |
-| 25..34 | link routes between neighbouring locations (`BR_LINK_FIRST`, `BR_LINK_N`) |
+| 25..34 | link routes between neighbouring locations (`BR_LINK_FIRST`, `BR_LINK_N`); link 2 (layout 27, `BR_TRACKFORCE=27`) is Marina Mile into a stretch of the legacy coast track, see "Link routes" |
+
+Registry order: Sunward Coast (Gull Head, Terracotta Hills, Marina Mile, Quarry Run, Old Canal Town), Iron Basin (Skyline Loop,
+Stack Interchange, Refinery Mile, Airfield Run, Silo Plains), Frost and Wild (Glacier Pass, Fjord Shelf, Redrock Canyon, Rainforest
+Spur, Cinder Rim). A location that is not built (`built = 0`) loads a legacy layout of its region, so the menu never breaks.
+Flow and HUD read `br_loc_count/id/name/region/built/layout/landmark/lap_estimate/length/map` and
+`br_loc_link_count/link_layout/link_ends` (block "World pipeline additions" in `br.h`); `br_track_loc(layout)` gives the location of a layout.
+
+### Authoring a location
+
+1. Delete `src/loc_stub_<name>.c` (a weak stub). Create `src/loc_<name>.c` with `const WLoc LOC_<name> = {...}` (copy `loc_marina_mile.c`).
+2. Path: a turtle list `T_STRAIGHT(len)`, `T_ARC(radius, deg)` (deg > 0 turns right), `T_END`. The engine spreads the closure error, but
+   close the loop yourself first: any 2-parameter solver works (adjust the free straight lengths until position and heading return).
+3. Fill the engine tables: elevation knots `kn`, features `ft` (BRIDGE, VIADUCT, TUNNEL, JUMP, HAIRPIN, UNDERPASS, WIDE), side types `sd`,
+   cross-section profiles `prof` with sections `ps` (at least 4 profiles), forks `br`, junctions `jn` (flat, unbanked), crossings `xg`,
+   overheads `ov`, kit sections `kit`, routes (`ROUTE_RANGE_LOOP` for a short loop, closed by a Hermite connector).
+   Kit sections set the sides themselves and override `sd`: only use entries whose sides match what you want.
+4. Theme (`WTheme`: sky, fog, sun/moon, grade, lamps, tunnel pitch/amp/wall colour, wet, weather, haze) and palette (`WPal`: wall, roof, trim, glass,
+   lit windows, neon, awnings, paints, leaves, bark, rock, sand, water, `lit_frac`, `dusk`). The palette repaints the six shared kit sheets.
+5. Placement rules, one line each: `RULE(s0, s1, prop, side, spacing, setback, jit_s, jit_o, skip, p0, p1, var, flags)`. `s` is metres on the spine
+   in the forward frame (the reverse route is mapped for you). `setback` is metres beyond the barrier. `p0..p1` is the size parameter
+   (floors for buildings, height for lamps, scale for nature). Flags: `RF_DECK`, `RF_INTUNNEL`, `RF_ANYSIDE`, `RF_FLIP`, `RF_ROAD`, `RF_WATER`.
+   The first lamp rule picks the lamp style and height only; the theme's lamp table places the poles.
+6. Landmark: `WLandmark{prop, s, off, scale, yaw_deg, p0, p1, var}`, built big once and drawn with the backdrop.
+7. `link_out` / `link_in`: the spine ranges used when the location is the start or the end of a link route (`s1 = 0`: unavailable).
+8. Fill `traffic_per_10s`, `lap_estimate` (seconds), `landmark_name`, optional `map` polyline (default: from the path every 25 m).
+9. Verify with the dev tools below. Edit only your own `loc_*.c`; the shared kit (`world_kit*.c`, `world_ltex.c`) is a request to the pipeline owner.
+
+### Kit catalogue (triangles per instance, LOD0 / LOD1 / LOD2, measured with `BR_KITCOST=1`)
+
+Placements are stored sorted by s (24 bytes each, max 30,000) and emitted per 24 m segment by binary search. The LOD of a segment
+follows its distance (LOD0 under 42 m, LOD1 under 110 m, LOD2 beyond); tiny props are dropped at distance (radius < 1.8 m at LOD1,
+< 3.2 m at LOD2). Cost is per instance, so the triangle budget is spent by spacing: a prop that costs 150 is a rule spaced 80 m or more.
+
+| Group | Props (`KP_*`) | Tris LOD0 / 1 / 2 |
+|---|---|---|
+| Street buildings | terrace 124/86/36 (pitched roof, balconies, plinth, cornice, recessed lit windows, roof clutter), shoprow 120/118/44 (awnings, fascia signs, blade neon), tower 166/142/84, hotel 214/180/114, house 58/56/28, villa 92/40/36 | each building has non-uniform window states, set-back fronts and a roof shape |
+| Industry | warehouse 176/176/114, containers 60/60/24, reefers 92/12/6, crane 114/108/108, silo 150/150/102, piperack 122/42/42, tank 242/48/48, column 158/36/36, flare, hangar, chimney, pylon, watertower, lighttower 32/18/18, railtrack 54/14/14, ship 190/127/127 | |
+| Leisure and farm | umbrellas 120/32/32, ferris 290/110/110, grandstand, petrol, chalet, barn, grainelev, turbine, farmfence, field | |
+| Street furniture | lamp-cobra 18, lamp-double 24, lamp-globe 36, trafficlight 30, busstop 22, tramstop 60, bollards 48/24/24, bench, bin, kiosk, hoarding, cones, fence (two rails, posts) 46/34/28, hedge, planter, flags, catenary | |
+| Vehicles | parked 20 (five low-poly body shapes in six paints with cabin glass, wheels on the road, parallel to the kerb, only in parking lanes; the traffic system parks its own cars there as well) | |
+| Nature | palm, pine, broad, cypress, birch, jungle, dead, cactus (crossed alpha cards, 8 each, 4 at LOD2), bush, rock 33/12/12, rockface, scree 108/60/24, canyonwall, snowbank, icewall, reeds, waterfall (animated), lava | |
+| Water | boat 24/24/8, pier 152/134/38, buoy 18, ship (`RF_WATER`) | |
+| Structures | parkdeck 390/198/198, toll, damwall, susptower, interchange, archrib, railbridge, gallery, aircraft, runwaylights, windsock, mast, ctower, canopy, train | |
+| Tunnel portals | portal_rock 112, portal_conc 90, portal_brick 114 (`RF_ROAD`, placed on the road centre before the mouth) | |
+
+Nothing is left on the "not built" list. The showroom (`BR_TRACKFORCE=9`) shows every prop; `BR_START=<115 + 40 i - 24>` frames prop i.
+
+### Link routes
+
+`trk_compose` (track_data.c) builds a link route from ranges of two or more definitions: path, knots, features, side sections, profile
+sections and kit sections of each leg are carried over, heights are shifted so the road is continuous, and the second leg starts with
+the heading the first one ends with. A leg may be a legacy control-polygon track: `trk_cp_to_path` cuts its range into 20 m arcs.
+The default sides and the profile in force at the start of each leg are set at the join, so a legacy leg does not inherit the
+roadside of the first. Branches, junctions and crossings of the source are not carried over (they stay in the location's own loop).
+
+Both legs keep their look. The first leg's kit stands only on its own range (`w_kit_load_leg`, `w_kit_active_at(s)`; engine roadside
+props, tree walls and ground take over elsewhere), and the theme blends across 340 m around the join: light, fog, sky dome (the
+vertex colours are recoloured in place), sun, haze, weather and the baked brightness of the vertices (`w_theme_link`, `w_theme_follow`,
+`w_theme_now` for render-time reads). The join works in both directions. `link_out` / `link_in` choose the ranges; a neighbour that is not
+built yet stands in with a stretch of the legacy coast track (`world_loc.c`, `w_link_def`). Verified: Marina Mile into coast-a,
+`BR_TRACKFORCE=27`, 3,120 m, 0 track errors, an autopilot run start to finish with no wall contact, forward and reverse.
+
+### Budgets seen (dev machine)
+
+Six real layouts: `tris_max` 3.3k to 4.3k, `cpu3d` about 0.4 ms (coast-a unchanged against the old engine: 3.6k, 0.45 ms). Synthetic
+16 km loop (`BR_TRACKFORCE=7`): `tris_max` 3.9k to 4.1k, `cpu3d` 0.36 ms, resident 55 MB (52 MB on a 6 km layout, 57 MB for
+32 km). Engine test track: `tris_max` 6.5k at the worst spot (the figure eight lets the camera see three stretches of road
+at once plus a truss and a boulevard; a real layout has no reason to be that dense), 5.7k to 6.3k on its routes.
+Autopilot laps (2 laps, both directions, every layout, the test track, its routes and a chained link route) pass under
+ASan/UBSan with no non-finite state, no fall through the ground and no car on a wrong branch. Reverse of coast-b has one
+wall contact in the autopilot's first lap (the autopilot was tuned for the forward direction).
+
+### Not verified
+
+Nothing was run on the Pi or the touch frame; every figure above is a dev machine figure. Frame time on the device is unknown.
+A reversed fork is a left exit: the stock autopilot keeps its spine lane offset when asked to take it and drives on the verge
+(`BR_TAKEFORK=1 BR_REVERSE=1`); consumers must re-snap with `br_track_snap_lane` after `br_track_route_prefer`.
+
+## Flow, menus, HUD and save (T7)
+
+Files: `flow.c` (state machine, event modes, per-tick rules), `flow_data.c` (the 36 events, cars, milestones, progress rules, medal targets), `flow.h`
+(internal header), `menu_title.c` (no-controller picture, title with the live attract flyby), `menu_map.c`, `menu_car.c`, `menu_card.c`, `menu_results.c`,
+`menu_pause.c`, `menu_nav.c` (controller input for menus), `hud.c` (race HUD), `hud_gfx.[ch]` (own italic display font painted at init from stroke glyphs,
+slanted panels, medals, pins, controller button icons, the animated flame bar), `save.c`.  `br.h` has a "T7 additions" block at its very end.
+
+### Screens
+NOPAD (drawn controller with a link symbol, "CONNECT A CONTROLLER"; the game starts when a pad connects; a pad lost in a race pauses it and shows the same
+picture) -> TITLE (logo over the coast track on autopilot, four camera shots, SFX bus muted, press Start / A) -> MAP (painted three-region map with six
+place pins, the events of the selected place with medals and padlocks; a locked event says what opens it; Y opens the garage) -> CAR (3D turntable with the
+real meshes, locked cars as dark silhouettes with the unlock condition, four paints, stat bars) -> CARD (event, place, laps, class, goal, medal targets, one
+mechanic tip; A starts, or it starts by itself after 4.6 s) -> RACE (rolling start, the player 4th of 6 at the track's start speed, READY / GO cue, no
+countdown) -> finish camera (the car drives itself while the camera pulls round it, 3.4 s, A skips) -> RESULTS (pages: finish with placing and medal; points
+counting up with the wreck tally and records; series standings; one page per unlocked car on the turntable; class unlock; other unlocks; career totals with
+the next thresholds; end menu Continue / Retry). Holding A for 0.9 s jumps to the end menu. An elimination shows the fail page (Retry / Quit to map).
+Pause (Start): Resume, Restart, Music on/off, Rumble on/off, Quit to map; the game clock stops completely (checked: race clock and car state identical
+after 300 paused ticks). Music and rumble settings are saved the moment they change.
+
+Controls are unchanged (RT gas, LT brake, A boost, X look back, left stick / d-pad steer, B / RB handbrake, Start pause); in menus left stick / d-pad
+move (repeat 0.42 s then 0.11 s), A selects, B backs out, Y / X opens the garage on the map. Rumble on impacts is on by default; when it is off the flow
+cancels the rumble the crash module started in the same tick.
+
+### The tour (36 events)
+Medal rules: Race / Elimination / Series: 1st gold, 2nd silver, 3rd bronze (Series by points over three races, 6 4 3 2 1 0 per race, ties by the last
+race); Duel: a win is gold; Rampage: wrecks in 3:00 (1 / 3 / 5 compact, 3 / 7 / 10 sport, 5 / 10 / 15 super); Hot Lap: lap time against three targets
+(gold, silver = gold x 1.10, bronze = gold x 1.22) in a loaned super car with unlimited boost after the first 4 s.  Elimination: the last car is out at every
+lap line from lap 2 on, 3 laps; a player in last place at a lap line is out (fail page, Retry).  Events unlock through medals (`Opens when`).
+
+| # | Event | Mode | Track | Class | Length | Medal targets | Opens when | Reward |
+|---|---|---|---|---|---|---|---|---|
+| 1 | OPENING RUN | Race | coast-a | compact | 2 laps | 1st / 2nd / 3rd | open from the start |  |
+| 2 | WRECK WARM-UP | Rampage | coast-a | compact | 3:00 | 1 / 3 / 5 wrecks (bronze / silver / gold) | any medal in #1 OPENING RUN |  |
+| 3 | HEAD TO HEAD | Duel | coast-a | compact | 1 lap, 1 rival | win = gold | any medal in #1 OPENING RUN | car PICO |
+| 4 | CAPE CUP | Series | coast-a / coast-b / coast-a | compact | 2+1+2 laps | 1st / 2nd / 3rd overall | any medal in #2 WRECK WARM-UP | class sport |
+| 5 | KNOCKOUT | Elimination | coast-a | compact | 3 laps | 1st / 2nd / 3rd | win #3 HEAD TO HEAD |  |
+| 6 | ROCKET LOAN | Hot Lap | coast-a | loan Halcyon | 1 lap | lap time, see below | win #3 HEAD TO HEAD |  |
+| 7 | PIER DASH | Race | coast-b | compact | 2 laps | 1st / 2nd / 3rd | any medal in #2 WRECK WARM-UP |  |
+| 8 | SALT RAMPAGE | Rampage | coast-b | compact | 3:00 | 1 / 3 / 5 wrecks (bronze / silver / gold) | any medal in #7 PIER DASH |  |
+| 9 | LONG PIER | Race | coast-b | compact | 3 laps | 1st / 2nd / 3rd | any medal in #8 SALT RAMPAGE |  |
+| 10 | PIER KNOCKOUT | Elimination | coast-b | compact | 3 laps | 1st / 2nd / 3rd | any medal in #4 CAPE CUP |  |
+| 11 | SPORT DEBUT | Race | coast-b | sport | 2 laps | 1st / 2nd / 3rd | gold in #4 CAPE CUP |  |
+| 12 | ROCKET LOAN II | Hot Lap | coast-b | loan Halcyon | 1 lap | lap time, see below | any medal in #5 KNOCKOUT |  |
+| 13 | NEON OPENER | Race | city-a | compact | 2 laps | 1st / 2nd / 3rd | any medal in #4 CAPE CUP |  |
+| 14 | NIGHT RAMPAGE | Rampage | city-a | compact | 3:00 | 1 / 3 / 5 wrecks (bronze / silver / gold) | any medal in #13 NEON OPENER |  |
+| 15 | NEON SPORT | Race | city-a | sport | 2 laps | 1st / 2nd / 3rd | gold in #4 CAPE CUP |  |
+| 16 | NEON WRECKFEST | Rampage | city-a | sport | 3:00 | 3 / 7 / 10 wrecks (bronze / silver / gold) | any medal in #15 NEON SPORT |  |
+| 17 | NEON KNOCKOUT | Elimination | city-a | sport | 3 laps | 1st / 2nd / 3rd | any medal in #16 NEON WRECKFEST |  |
+| 18 | DOCK DUEL | Duel | city-b | sport | 1 lap, 1 rival | win = gold | any medal in #15 NEON SPORT | car ARGO |
+| 19 | DOCK CUP | Series | city-a / city-b / city-a | sport | 2+1+2 laps | 1st / 2nd / 3rd overall | any medal in #17 NEON KNOCKOUT | class super |
+| 20 | CHROME RUN | Race | city-b | sport | 2 laps | 1st / 2nd / 3rd | win #18 DOCK DUEL |  |
+| 21 | CHROME RAMPAGE | Rampage | city-b | sport | 3:00 | 3 / 7 / 10 wrecks (bronze / silver / gold) | any medal in #20 CHROME RUN |  |
+| 22 | ROCKET LOAN III | Hot Lap | city-b | loan Halcyon | 1 lap | lap time, see below | win #18 DOCK DUEL |  |
+| 23 | RIDGE RUN | Race | mountain-a | sport | 2 laps | 1st / 2nd / 3rd | any medal in #19 DOCK CUP |  |
+| 24 | SUPER DEBUT | Race | mountain-a | super | 2 laps | 1st / 2nd / 3rd | gold in #19 DOCK CUP |  |
+| 25 | RIDGE RAMPAGE | Rampage | mountain-a | super | 3:00 | 5 / 10 / 15 wrecks (bronze / silver / gold) | any medal in #24 SUPER DEBUT |  |
+| 26 | RIDGE KNOCKOUT | Elimination | mountain-a | super | 3 laps | 1st / 2nd / 3rd | any medal in #25 RIDGE RAMPAGE |  |
+| 27 | SUMMIT DUEL | Duel | mountain-a | super | 1 lap, 1 rival | win = gold | any medal in #24 SUPER DEBUT | car NIMBUS |
+| 28 | ROCKET LOAN IV | Hot Lap | mountain-a | loan Nimbus | 1 lap | lap time, see below | win #27 SUMMIT DUEL |  |
+| 29 | DAM DASH | Race | mountain-b | super | 2 laps | 1st / 2nd / 3rd | any medal in #24 SUPER DEBUT |  |
+| 30 | DAM RAMPAGE | Rampage | mountain-b | super | 3:00 | 5 / 10 / 15 wrecks (bronze / silver / gold) | any medal in #29 DAM DASH |  |
+| 31 | PASS CUP | Series | mountain-a / mountain-b / mountain-a | super | 2+1+2 laps | 1st / 2nd / 3rd overall | any medal in #29 DAM DASH |  |
+| 32 | DAM KNOCKOUT | Elimination | mountain-b | super | 3 laps | 1st / 2nd / 3rd | any medal in #31 PASS CUP |  |
+| 33 | DAM MARATHON | Race | mountain-b | super | 3 laps | 1st / 2nd / 3rd | any medal in #30 DAM RAMPAGE |  |
+| 34 | CHAMPION RAMPAGE | Rampage | mountain-b | super | 3:00 | 5 / 10 / 15 wrecks (bronze / silver / gold) | any medal in #32 DAM KNOCKOUT |  |
+| 35 | FINAL DUEL | Duel | mountain-b | super | 1 lap, 1 rival | win = gold | gold in #31 PASS CUP |  |
+| 36 | GRAND CUP | Series | mountain-b / mountain-a / mountain-b | super | 2+2+2 laps | 1st / 2nd / 3rd overall | win #35 FINAL DUEL |  |
+
+Hot lap gold times (seconds): coast-a 81.4, coast-b 81.0, city-b 115.5, mountain-a (Nimbus) 87.3 (silver x 1.10, bronze x 1.22).  They are calibrated on the
+dev autopilot's lap in the loaned car (coast-a 83.89 s with 0 crashes, coast-b 83.55 s with 0, city-b 127.13 s with 2 crashes, mountain-a 94.06 s with 1)
+times 0.97 with about 4 s per crash taken out, so the autopilot lands on silver and a clean human lap can reach gold.  These are estimates from one
+measurement per track, not a tuned difficulty: they need a human with a pad.
+
+### Unlocks
+Cars (class): ROOK start; PICO win Head to Head; WASP 15 career wrecks; VESPER (sport) gold in Cape Cup; ARGO win Dock Duel; TALON 25,000 career points;
+HALCYON (super) gold in Dock Cup; NIMBUS win Summit Duel.  Classes: sport opens with gold in Cape Cup, super with gold in Dock Cup (their events and cars follow).
+Paints: 1 at the start, 2 at 10,000 career points, 3 at 30 career wrecks, 4 at 50,000 career points.  Ranks (name by milestones reached): ROOKIE, DRIVER,
+CONTENDER, RIVAL, ACE, WRECKER, HOTSHOT, LEGEND, CHAMPION at 10,000 points / 15 wrecks / 25,000 / 30 wrecks / 50,000 / 60 wrecks / 100,000 / 100 wrecks.
+The stat bars in the garage (speed, boost, grip, weight) are presentation ratings; the class decides the real handling.
+
+### Save format (`pg_save("progress")`, one fixed-size record, 316 bytes)
+`magic "BRS1"`, `version 1`, `size`, medals per event (40 x u8: 0 none .. 3 gold), best hot lap ms per event, best lap ms per track, career points and
+wrecks, longest drift / oncoming metres, seen-masks (cars, milestones, events, classes: they decide what is announced as newly unlocked), selected car and
+paint per car, music and rumble switches, hint flags, last region / event, padding, and an FNV-1a checksum of everything before it.  Written only after a
+result and when a setting changes.  `pg_load` wants the exact size, so a missing or truncated file and a wrong magic, version, size or checksum all mean a
+fresh start (logged), never a crash.  In headless runs the SDK writes nothing unless `$PG_SAVE_DIR` is set.
+
+### Developer switches (T7)
+`BR_SCREEN=nopad|title|map|events|regions|car|card|race|pause|finish|results|medal|points|unlock|class|end|standings|fail` shows a screen without a pad (with `BR_EVENT=n`
+for the event, `BR_SAVE_PRESET=fresh|mid|all` for progress, `BR_CAR`, `BR_PAINT`); `BR_EVENT=n` alone goes to that event's card; `BR_AUTO=1` plays: every screen
+confirms itself after a short dwell and the autopilot drives; `BR_AUTO_EVENTS=a,b,c` plays these events one after the other; `BR_AUTO_ONCE=1` quits when the map is
+reached; `BR_ELIM_ME=1` makes the player the one eliminated at the first lap line; `BR_FAIL_PICK=0|1` picks Retry / Quit on the fail page for the auto player.
+
+### Budgets seen (dev machine, `make check`)
+smoke (test.touch, 300 ticks, front end to the start of a race): update 0.03 ms, cpu3d 0.12 ms, tris_avg 1107, tris_max 2580.  Menus draw with `SDL_RenderGeometry`
+(a few hundred vertices); the three font atlases and the 128 x 20 flame texture are SDL textures made at init (no pg3d atlas use).  Nothing is allocated per frame.
+
+### Not verified
+Nothing here was run on the Pi or with a real controller: frame time, the feel of the menus with a stick, rumble, the music and stings in the menus, and the lost-controller
+pause (no pad disconnect exists in the touch script; the code path is written and read, not run).  The map outlines per place are stylised, not the real circuits.
+
+## AI: rivals, traffic, autopilot
+
+Files: `ai_road.c` (lanes as the drivers see them), `drive_line.c` (curvature speed profile, racing line, pursuit), `ai_plan.c` (perception and the
+candidate planner), `ai_brain.c` (one driver per tick), `ai_race.c` (characters, intents, pack management, modes), `ai.c` (lifecycle, API, rival loop),
+`traffic.c` and `traffic_cross.c` (traffic), `auto.c` (the autopilot player model), `ai_stats.c` (the headless measurement batch), `ai_priv.h`.
+
+### Design
+* One driver brain (`ai_drive`) is shared by the rivals and the autopilot.  A driver sees objects (traffic, racers, wrecks) with positions and
+  speeds in both directions, inside a notice distance that depends on its consistency.  Perception lapses (0.5 to 1 s without re-planning) and
+  driving mistakes (late braking into a bend, a swerve) happen at rates set by character and difficulty.
+* The planner scores candidate lateral paths (every lane centre it may use, the racing line, the intent offset, the previous goal): predicted
+  overlap with each object over 4.6 s (analytic intervals, no tunnelling at 100 m/s closing), progress lost to a leader (braking envelope
+  `v = vo + sqrt(2 a (gap - gmin))`), distance from the line, lateral effort, hysteresis, the oncoming half (costly, only for risk takers).
+  While a lane change is under way the speed is also limited by whatever is still ahead in the lane the car is leaving (this single rule
+  removed most of the old traffic wrecks).
+* Lanes are never assumed: `ai_road_at` / `ai_extent` ask `br_track_lanes` and `br_track_wall` per position (any count up to 8, one-way, a divided
+  stub).  The one adapter block in `ai_road.c` is the only place that must change when the track engine describes lanes differently.
+* Speed comes from the curvature profile per class (`drive_line.c`, rebuilt by `br_line_sync()` whenever another track is loaded: the old tables
+  were stale after `br_track_load`, which is fixed), times the character's pace and the pack factor, capped at the class's boosted top speed.
+* Racecraft intents: FOLLOW (slipstream, then pull out and PASS with boost), DEFEND, SHOVE (aim inside the other car so that its flank is pushed
+  toward a wall or traffic), REVENGE (a grudge, decays in about 20 s), RECOVER (after a scrape or respawn).  Characters differ in pace,
+  aggression, risk, consistency, defending, grudge, drift and boost taste.
+* Pack management ("rubber band"), pace only: a rival more than 1.2 s ahead of the player eases by up to 30 percent (full at 4.2 s, held under
+  0.88 x the player's speed beyond 6.5 s); a rival behind speeds up by up to 15 percent and boosts freely, never beyond the class's boosted top
+  speed.  Nothing teleports.  Duel and rampage use their own numbers.  Difficulty 0..1 scales pace, aggression and mistakes
+  (`br_ai_set_difficulty`; flow sets it from the event number, so a retry is the same race).
+* Modes (`br_ai_set_mode`, set by flow before `br_race_setup`): race, rampage (rivals respawn 45 to 80 m ahead of the player at 0.55 of its
+  speed and are held under 0.88 of its speed when more than about 50 m ahead, so there are always some within reach; they attack much more),
+  duel (one of the strongest characters), elimination (the last two near the lap line speed up and shove more), series, hot lap (no rivals).
+  Rolling start: rivals hold the grid speed for 1 s and their lane for 2.5 s, no aggression for 8 s.
+
+### Takedowns (round two)
+The contact rules live in `drive_contact.c`.  The car pushing harder toward the other (a boosting car counts for more) is the aggressor: it
+keeps its line (a third of the impulse, little scrub), the other car gets the rest, a yaw kick, a one-off lateral throw of 3.5 m/s on a fresh
+sideways shove and a continuing push while the contact lasts.  A car shoved sideways loses its steering for a second (the AI drivers honour
+this; the human player only feels the yaw kick).  For 2.5 s after a shove the victim wrecks, credited to the shover, on the slightest wall touch
+(1 m/s into the wall, about 1 degree), when it is pinned against a wall while pushed, when it is pushed onto the verge at speed, and on a traffic
+hit above 4.5 m/s.  Rear-end bumps and side contacts are no crash; mutual wrecks are head-on only, plus the car that hits a nearly stopped one at
+14 m/s or more.  The player's own wall thresholds are unchanged.  The rules are the same for rivals attacking the player and each other.
+The attack (SHOVE): approach the target with boost on a clear line beside it (hull width plus half a metre), then steer in to overlap by about
+a metre, towards the wall or traffic side (the side is re-chosen while approaching).  The autopilot hunts any rival ahead or alongside; in
+rampage it hunts all the time.
+* Traffic: lane discipline on the nearest lane centre of its direction (heavy vehicles use the outermost lane), braking envelope behind anything
+  in its lane, a 1 s signal (`br_traffic_signal`) and a 2.2 s smooth lane change only into a lane free of racers (220 m) and traffic (35 m),
+  late small reactions to a fast car from behind (0.5 to 0.9 s, brake light and at most 0.55 m of swerve), wrecks noticed at 70 m after a
+  reaction delay with a limited braking rate, so a wreck that appears close ahead is hit (a pile-up, `br_traffic_pileups`).  A traffic wreck that
+  crash.c retires while the player could see it (from 12 m behind to the draw distance ahead) stays parked as an obstacle until it is out of
+  view (at most six are kept; the oldest far-ahead one goes first; a jam the player has stood in front of for 30 s is cleared).  Spawns only beyond
+  the draw distance and ahead of the front-most racer, and only where a racer could still avoid them (the fairness test, 5.5 s); the first
+  batch keeps 160 m from every racer.  Cross traffic is a boundary only (`traffic_cross.c`, no junctions exist).
+* Autopilot (`BR_AUTO`, dev only): the same brain with a skill profile, `BR_AUTO_SKILL=0|1|2` or `br_auto_set_skill` (novice, average, expert):
+  pace share, notice distance, lapses, mistakes, appetite for takedowns, drift and boost taste.  `BR_AUTO=3|4` are the old risk-taker levels
+  (oncoming lane, more shoving).
+
+### Characters (original; names for the HUD through `br_ai_name(car)`)
+| name | pace | aggr | risk | cons | defend | grudge | drift | boost | note |
+|---|---|---|---|---|---|---|---|---|---|
+| MARA VOSS | .95 | .45 | .35 | .95 | .60 | .30 | .60 | .80 | the ace: fast, tidy, hard to pass |
+| DEX KOMA | .78 | .95 | .60 | .60 | .50 | .90 | .40 | .50 | the bruiser: leans on everyone |
+| JUNO BRAND | .85 | .55 | .95 | .50 | .30 | .40 | .55 | .70 | the daredevil: lives in the oncoming lane |
+| OTTO LINDQVIST | .80 | .50 | .25 | .85 | .95 | .50 | .50 | .40 | the wall: sits in the line and does not move |
+| SABLE REYES | .85 | .65 | .50 | .70 | .50 | .60 | .50 | .90 | the shadow: tows behind you, then boosts past |
+| KIT HALLORAN | .70 | .40 | .40 | .35 | .30 | .20 | .45 | .40 | the rookie: quick on a good day, errors on a bad one |
+| BRUNO TEAGUE | .80 | .80 | .50 | .65 | .60 | 1.0 | .40 | .50 | the grudge: never forgets a bump |
+| NELL OKAFOR | .88 | .30 | .45 | .90 | .55 | .20 | .90 | .60 | the drifter: sideways through every bend |
+
+### Measuring (dev only)
+`BR_AUTO=1 BR_AISTATS=1 build/.../boost-rivals --headless --frames 1` plays a batch from `br_auto_init` and prints the `AIT` tables.  Variables:
+`BR_AIS_TRACKS=0,1`, `BR_AIS_CLASSES=tour|0,1,2`, `BR_AIS_MODES=race,rampage,duel,elim`, `BR_AIS_SKILLS=0,1,2`, `BR_AIS_SEEDS=n`, `BR_AIS_LAPS`,
+`BR_AIS_FULL=1` (the full tick with camera, fx, audio, hud: use it under the sanitizers), `BR_AIS_ROWS=1` (a line per race and the faults),
+`BR_AIS_WRECKS=1` (every wreck with the brain state), `BR_AIS_TRACE=n` (the last 2.5 s before n rival traffic wrecks), `BR_AIS_SHOVES=1`,
+`BR_AIS_MAXMIN`, `BR_AIS_DIFF`.  `BR_AI_PACE` adds to every rival's pace share.  A lean headless tick costs about 35 us, so a 5 minute race runs in
+half a second.  The rivals' think costs about 5 us per tick and the traffic movement about 4 us per tick on the dev machine (5 rivals, full traffic).
+
+Measured after round two (dev machine, 8 seeds, every track with the tour's class, means; autopilot novice / average / expert; takedowns are the
+player's):
+
+| mode | place | player wins % | spread (s) | takedowns | taken down by rivals | player crashes | rival-rival wrecks |
+|---|---|---|---|---|---|---|---|
+| race | 3.9 / 2.2 / 1.7 | 7 / 40 / 61 | 12.8 / 15.5 / 18.0 | 1.6 / 1.4 / 1.5 | 1.0 / 0.9 / 0.8 | 2.6 / 2.2 / 2.4 | 3.5 / 2.9 / 2.7 |
+| rampage (3:00) | 4.0 / 3.1 / 2.8 | 12 / 19 / 25 | n/a | 1.6 / 1.8 / 2.1 | 0.7 / 0.8 / 1.0 | 2.2 / 2.7 / 2.9 | 3.7 / 3.5 / 2.9 |
+| elimination | 1.8 / 1.6 / 1.4 | 7 / 50 / 68 | 6.3 / 11.9 / 16.1 | 1.6 / 1.5 / 1.6 | 1.1 / 1.0 / 0.9 | 2.8 / 2.8 / 2.7 | 3.2 / 2.9 / 2.6 |
+| duel | 1.8 / 1.2 / 1.2 | 24 / 81 / 83 | n/a | 0.1 / 0.05 / 0.05 | 0.1 / 0.05 / 0.05 | 0.15 / 0.2 / 0.2 | n/a |
+
+Takedown type mix (average autopilot, race and rampage): about 17 percent into a wall, 40 percent into traffic, 43 percent other (a rival that
+crashes under pressure, a rival into another wreck); mutual wrecks under 1 percent.  Duel finish gap 3.7 / 4.8 / 6.3 s.  Faults per race:
+stuck 0.03 to 0.11, wrong way 0.01, unfair spawn 0, traffic wrecks retired in view 0.  The rivals' think costs about 4 us per tick and the
+traffic about 4 us per tick (dev machine).
+
+### Not met
+* Takedowns by the average player are 1.4 to 2 per race or rampage; the target is 4 to 10 per race and 7 to 12 per rampage.  About one shove
+  in eight ends in a wreck: the target usually matches speed and leaves before it can be pinned.  Wall takedowns are rare because few shoves
+  produce a lateral overlap long enough to push the car into a wall.
+* The field spread at the finish is 13 to 18 s in races: wrecked rivals respawn and fall behind, and the rubber band is limited to +15 percent
+  and the class cap.  The duel finish gap is 3.7 to 6.3 s (the autopilot's own crashes dominate it).
+* Over the class cap: a driven car never exceeds it any more (the contact code clamps it), but a car that is already wrecked can: crash.c
+  `wreck_sync()` (line 626) copies the tumbling body's velocity into `c->speed`, and the body keeps the speed it had when it wrecked and takes
+  impulses from other cars.  The fix is one line there: clamp the copied speed to `hd->top_speed * hd->boost_speed`.
+* Several wrecked rivals respawning in the same tick: real (a pile-up retires together).  `br_drive_respawn` now counts ghost cars when it looks
+  for a free place, so they no longer stack on one spot.
+Nothing was run on the Pi or with a real controller: frame time, feel and audio are unverified there.
+
+## Effects polish
+
+- Speed (`fx_blur.c`): a true radial edge blur by feedback, no line particles. The finished scene is copied into a 480x270 texture, the previous blurred result is blended in magnified about the focus (so smears accumulate over frames), and the result is drawn back over the canvas as one ring whose alpha ramps from 0 at the sharp centre to the frame edge. Strength: none below 120 km/h, about half at the no-boost top speed, full on boost; none in menus. Boost warms the ring colour. It runs inside `br_fx_render` in `BR_PH_OVERLAY`, before `hud` in the module order of `main.c`, so the HUD stays sharp (and the crash overlay is drawn last). Blended fill, worst case: copy 0.25 + feedback 0.25 + ring 0.58..0.80 of a screen = about 1.3 full-screen equivalents.
+- Boost (`br_fx_flames`): afterburner flames at the real exhaust tips (`exh_x`, last section), white-hot core, orange falloff, length follows the boost, a soft warm bloom on the road behind; only the shape wobbles (below 3 Hz), never the brightness.
+- Lights (`cars.c`): glow size follows the painted lamp (`lamp_w`, `lamp_h`), tail glows only when seen from behind, head glows only from the front (never through the body), brake lights brighter; the halo grows with distance so rivals read from far; night head lamp pools on the road.
+- Grounding: three-layer contact shadows following the road normal and the car footprint (from `br_cars_dims`), plus wheel spots; wrecks keep one. `BR_SHOWROOM=...` now draws these shadows too, to check every model.
+- Road: thick lit drift smoke from many sprites that lingers, skid marks (12 s), verge dust and gravel, kerb puffs, wall-scrape sparks as bouncing streaks.
+- Crashes: layered dust and smoke (`br_fx_wreck_cloud`), glass glints, scrape decals and stains (`fx_crash.c`). Puffs fade by their apparent size so a cloud never walls off the wreck. Close A now follows the wreck (lag compensated) and the wide shot sits 12.5 m back.
+- Crash overlay (`crash_ui.c`): letterbox, slide-in banner, description line, popup and a warning icon on gradient panels.
+- Safety: no full-screen flashes (impact flash is small and 0.15 s), nothing large flickers above 3 Hz. All pools are fixed size.
+- Dev: BR_FX_BLUR=0..1, BR_FX_DEMO=smoke|scrape|land|impact, BR_RIVALS=0 BR_TRAFFIC=0 for clean demo frames.
+- Not tested on the real Pi; frame time is unverified on the device.
+
+## World pipeline
+
+Locations are modules. One file `src/loc_<name>.c` holds everything a location needs and exports one `const WLoc LOC_<name>`
+(contract in `src/loc.h`). `src/world_loc.c` lists all 15 planned locations by extern descriptor, so a builder never edits a shared file.
+
+### Index space and registry
+
+| Layout index | What |
+|---|---|
+| 0..5 | the six legacy tracks (`BR_NTRACKS` in flow.h, untouched) |
+| 6..8 | engine test location (dev), synthetic long loop, chained link test |
+| 9 | the kit showroom (`LOC_kitshow`, `loc_kitshow.c`): every prop of the kit once, 40 m apart, in the order `BR_KITCOST=1` prints (dev only) |
+| 10..24 | the 15 locations in registry order (`BR_LOC_FIRST`, `BR_LOC_N`) |
+| 25..34 | link routes between neighbouring locations (`BR_LINK_FIRST`, `BR_LINK_N`); link 2 (layout 27, `BR_TRACKFORCE=27`) is Marina Mile into a stretch of the legacy coast track, see "Link routes" |
 
 Registry order: Sunward Coast (Gull Head, Terracotta Hills, Marina Mile, Quarry Run, Old Canal Town), Iron Basin (Skyline Loop,
 Stack Interchange, Refinery Mile, Airfield Run, Silo Plains), Frost and Wild (Glacier Pass, Fjord Shelf, Redrock Canyon, Rainforest
@@ -765,7 +1073,16 @@ waterfall, lava glow, snow bank, tunnel portal styles, train consist, water shim
 Frame <= 6,000 triangles typical, <= 10,000 peak, including about 2,000 for cars and effects. World <= 4,000 typical, <= 5,500 worst.
 Update + cpu3d <= 1.5 ms for the game, world cpu3d <= 0.5 ms (dev machine; the Pi is about 8x slower). Kit textures: six fixed 128x128 sheets
 (98,304 texels, budget 8 sheets) painted from the palette in about 3 ms on load, after `pg3d_atlas_restore()`; the log prints
-`kit textures: ... painted in X ms, atlas used N` and `loaded in N ms`. No malloc per frame.
+`kit textures: ... painted in X ms, atlas used N` and `loaded in N ms`.
+
+Measured on the dev machine with `BR_SWEEP=50` (the player's car is about 360 of every count): Marina Mile forward worst 5,715 / typical 3,986,
+reverse worst 5,821 / typical 4,001, i.e. world only about 5,460 worst and 3,640 typical; the engine test location peaks at 5,795 (world about 5,440).
+
+No malloc per frame, and why that holds for the kit: the builders in `world_kit*.c` allocate nothing (they write into the shared mesh builders
+`sc_mbs[]`, which are created once and only grow to a high-water mark); placements are one `malloc(30,000 * 24)` at load; a segment's scenery is
+built when it first comes into view, at most a few segments per frame, from the segment cache of fixed size (`CACHE_MAX` in track.c, least recently used
+out), so the mesh memory is bounded by the cache and nothing is built twice. The one-off allocations at a load are the placements, the kit sheets and
+the sky meshes.
 
 ### Dev tools
 
@@ -777,7 +1094,12 @@ Update + cpu3d <= 1.5 ms for the game, world cpu3d <= 0.5 ms (dev machine; the P
 | `BR_TRACKMAP=1` (`BR_MAPZOOM=n`) | top-down map instead of the 3D world |
 | `BR_TRACKDUMP=step` | the lap as a table (radius, slope, bank, widths, flags, kit) |
 | `BR_KITCOST=1` | triangle cost of every prop and placement counts |
-| `BR_SWEEP=step` | teleport the player every 4 frames, log tris and cpu per stop and the max/avg |
+| `BR_SWEEP=step` | teleport the player every 4 frames, log tris and cpu per stop and the max/avg (`BR_AUTO=1 BR_TRAFFIC=0 BR_RIVALS=0` for the world alone) |
+| `BR_WSKIP=ground,road,scen,struct` | leave out a layer of the world (find what costs triangles, see holes under props) |
+| `BR_GRADE=day|dusk|night|dawn` | force a time of day on any location (the presets `WG_*`; a descriptor uses `.grade = WG_NIGHT`) |
+| `BR_WEATHER=rain|snow|dust|fog`, `BR_WEATHER_AMT`, `BR_WET` | force weather and a wet road for screenshots (the descriptor fields are `weather`, `weather_amt`, `wet`) |
+| `BR_CHAINDBG=1` | log the legs and the build of a link route |
+| (always on) | `kit audit:` at load: any 150 m of the spine without a prop of radius >= 3.5 m within 25 m of the road is printed as `EMPTY s=a..b`; `N empty stretch(es)` must be 0 or a decision |
 | `BR_TRACKSWAP=n` | load the next layout every n frames; logs peak RSS and atlas level (`load cycle:`) |
 | `BR_START=s`, `BR_AUTO=1` | start at s with the autopilot (dev screenshots) |
 | `BR_SIMX=n` | n simulation ticks per rendered tick (a lap takes seconds) |
@@ -791,9 +1113,60 @@ Dev screenshots, one position per run (a headless run writes the last canvas onl
 
 - `track check: 0 errors, 0 warnings` in the log; the map looks like a loop with a believable crossing.
 - `make check GAME=boost-rivals` and `SAN=1`; autopilot laps forward, reverse, short route, fork taken and not, under SAN.
-- `BR_SWEEP=100`: no stop above 6,000 triangles.
+- `BR_SWEEP=50` forward and `BR_REVERSE=1`: world only (subtract the car, about 360) typical <= 4,000, worst <= 5,500.
+- `kit audit:` prints 0 empty stretches (Marina: 0 forward and reverse; the short route reports its 150 m connector, route s 3,100 to 3,400, which has no source placements: a known gap).
+- If the location is a link end, `BR_TRACKFORCE=<layout>` drives the link start to finish with `BR_AUTO=1`.
 - Screenshots every 300 m, looked at: no holes, floating props, z-fighting or empty stretch longer than about 6 s without a feature.
 - Something new every 4 to 6 s (kit change, set piece, profile change); at least 8 signature set pieces, 4 profiles, 5 kit changes per lap.
+
+### Quality bar: Marina Mile
+
+Marina Mile is the sample every other location is measured against. A location is not done when it builds; it is done when frames taken
+every 100 m of its lap (`BR_START=s BR_AUTO=1 BR_TRAFFIC=0 BR_RIVALS=0 BR_SPEED=60 --frames 90`, look at the full-size PNG, moving, not at a stopped start
+frame, which can show the near road cell clipped) look like these. Check forward, reverse, the short route and the fork.
+
+The bar, in the order a reviewer looks:
+
+1. No holes: no black or sky-coloured gaps in ground, road or walls, no floating or road-cutting walls, no prop on asphalt, no prop inside a barrier, no
+   ground over the other road at a fork. Scan every 100 m in both directions plus fork and short route; zero tolerance.
+2. Never empty: on both sides, every 100 m has near-field structure (buildings, yard, planting, quay) or is a deliberate open vista with a strong focal
+   landmark (the lighthouse). `kit audit:` must print 0 empty stretches or only the vistas you chose.
+3. Buildings have depth: recessed windows in several states (dark glass with a sky reflection, warm light, curtains, blinds, shutters, a screen), light spill on the wall,
+   awnings, signs, balconies, cornice and plinth, roof shapes and roof clutter, varied heights and set-backs, a darker dusk than the stock look.
+4. Vehicles are real meshes: parked cars stand in parking lanes, wheels on the road, parallel to the kerb, inside the lane.
+5. The layout is not a rectangle: bends of different radius, an S-section, a long accelerating bend, a tightening corner, a chicane, crests and a downhill, banking
+   in the fast bend; the crossing, fork, junction, tunnel and bridge are kept; autopilot laps are clean (no wall contact) forward, reverse, short route, fork taken.
+6. The kit is complete for the location: props, tunnel portals and lit interiors, weather (rain, wet road with glow decals, snow, dust and fog banks, shimmer) where it belongs,
+   and a time-of-day grade (`.grade`) chosen on purpose.
+7. Budgets: world only typical <= 4,000 and worst <= 5,500 triangles in both directions; no allocation in the frame.
+
+The Marina sample list (forward frame s; each is checked in the reverse direction as well):
+
+| s | What the frame shows |
+|---|---|
+| 0 | the start line on the promenade: tram median, quay, palms, a stepped tower, gantry sign |
+| 300 | promenade: a terraced hotel with awnings and a balcony on the right, street lamps with glow, skyline across the harbour on the left |
+| 520 | the tram level crossing (junction, signals, tram rails) |
+| 760 | the boulevard: brick terraces and round trees on the left over a grass strip, towers right |
+| 1000 | Terrace Lane: brick terraces with balconies, lit windows, cypresses, parked cars in the lanes |
+| 1400 | Neon Arcade: shop rows with awnings, blade signs and neon, a gantry sign, parked cars at the kerb |
+| 1900 | the bay bend: palm median on a grass strip, skyline over the bay, trees and a tower on the right |
+| 2300 | the causeway: arch ribs over the deck, a warehouse and crane on the left, water and a hoarding right |
+| 2680 | the swing bridge: steel truss over the deck, the lighthouse far ahead |
+| 2971 | Lighthouse Point: the lighthouse on its islet, sea left, beach grass and umbrellas right |
+| 3400 | dockside: warehouse, gantry crane on the quay, a ship, bollards |
+| 3900 | the container yard: stacked containers, pipe rack, light towers, the harbour |
+| 4350 | the end of the dock: stacked containers right, the gantry sign and crane ahead |
+| 4655 | the viaduct yard: container walls on both sides, light towers |
+| 5200 | the coast road: warehouses, yards, the long downhill |
+| 5800 | the cliff road: hillside villas left, a bus shelter, rocks, guard rail and sea right |
+| 6600 | the old-town tunnel interior: amber ribs, lamp rhythm |
+| 7200 | back streets before the fork (frames k7000..k7420 take the branch) |
+| 7800 | back streets: stucco terraces, hedges, cypresses, the setting sun |
+| 8200 | brick terraces with lit windows and balconies towards the viaduct underpass |
+
+The same list in the other grades (`BR_GRADE=day|night|dawn`) and with weather (`BR_WEATHER=rain BR_WET=0.9`, `snow`, `fog`, `dust`) must read: nothing becomes
+unreadable, lit windows and lamps stay the brightest things at night, the haze never covers the road.
 
 ### Common mistakes
 
