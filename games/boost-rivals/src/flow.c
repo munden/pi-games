@@ -660,7 +660,7 @@ void br_flow_start(void)
     int ev = evs ? atoi(evs) - 1 : -1;
     if (ev >= br_ev_count()) ev = br_ev_count() - 1;
     if (scr) dev_screen_hold = 1;
-    if (!scr && !evs) {
+    if (!scr && ev < 0) {                                /* also BR_EVENT=0 or garbage (events are numbered from 1) */
         /* normal start: with no controller the "connect a controller" picture, otherwise straight to the title */
         if (br_nav_connected()) { enter_title_world(); br_music_play(BR_TRK_MENU); menu_title_enter(); flow_goto(SC_TITLE); }
         else flow_goto(SC_NOPAD);
