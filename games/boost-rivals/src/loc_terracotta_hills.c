@@ -80,6 +80,8 @@ static const WPSec ps[] = {
     { 0, 0, 0 }, { 759, 3, 40 }, { 1290, 2, 70 }, { 2557, 4, 70 }, { 3336, 2, 60 }, { 3664, 8, 90 }, { 4860, 1, 60 }, { 5150, 9, 60 },
     { 5300, 5, 30 }, { 5560, 9, 30 }, { 5741, 1, 70 }, { 6600, 1, 40 }, { 7978, 0, 80 },
 };
+static const WKnotF fk_offs[] = { { 0.12f, 9.0f }, { 0.5f, 30.0f }, { 0.88f, 9.0f } };
+static const WBranch br[] = { { 4300, 4750, 7, fk_offs, 3, NULL, 0, BR_SIDE_HILL, BR_SIDE_HILL, 0, 1, 0 } };
 static const WJunc t_jn[] = { { 3150, 90.0f, 6, 200.0f, 22.0f, 7.0f } };
 static const WXing xg[] = { { 1083, 4028 } };
 static const WOver ov[] = {
@@ -230,6 +232,13 @@ static const WRule rules[] = {
     RULE(8000, 8512, KP_BUSH, RS_BOTH, 11, 4.0f, 3, 1.5f, 0.3f, 0.9f, 1.3f, 0, 0),
     RULE(8100, 8512, KP_FLAGS, RS_BOTH, 28, 0.6f, 1, 0, 0.1f, 6, 7, -1, 0),
     RULE(8300, 8512, KP_TERRACE, RS_RIGHT, 40, 8.0f, 0, 0.3f, 0.05f, 2, 3, -1, 0),
+    /* ---- the route connectors (RF_CONN): vineyard, cypress rows and a farm hedge */
+    RULE(0, 230, KP_CYPRESS, RS_BOTH, 12, 3.0f, 2, 1.0f, 0.15f, 1.2f, 1.7f, -1, RF_CONN),
+    RULE(0, 230, KP_BUSH, RS_BOTH, 9, 4.0f, 3, 1.5f, 0.3f, 0.9f, 1.3f, 0, RF_CONN),
+    RULE(0, 230, KP_HEDGE, RS_BOTH, 16, 1.8f, 1, 0.2f, 0.3f, 12, 14, 0, RF_CONN),
+    RULE(0, 230, KP_FIELD, RS_BOTH, 38, 6.0f, 4, 1.0f, 0.1f, 0, 0, -1, RF_CONN),
+    RULE(0, 230, KP_HOUSE, RS_RIGHT, 60, 14.0f, 6, 3.0f, 0.2f, 1, 2, -1, RF_CONN),
+    RULE(0, 230, KP_ROCK, RS_BOTH, 30, 4.0f, 3, 1.5f, 0.3f, 0.8f, 1.5f, 0, RF_CONN),
 };
 
 static const WLandmark landmarks[] = {
@@ -239,12 +248,12 @@ static const WLandmark landmarks[] = {
 const WLoc LOC_terracotta_hills = {
     .id = "terracotta-hills", .name = "Terracotta Hills", .region = BR_REGION_COAST, .built = 1,
     .track = {
-        .id = "terracotta-hills", .region = BR_REGION_COAST, .theme = 3, .traffic_class = 0,
+        .id = "terracotta-hills", .region = BR_REGION_COAST, .theme = 3, .traffic_class = 0, .inland = 1,
         .nkn = (int)(sizeof t_kn / sizeof t_kn[0]), .kn = t_kn, .nft = (int)(sizeof ft / sizeof ft[0]), .ft = ft,
         .nsd = (int)(sizeof sd / sizeof sd[0]), .sd = sd, .side_l = BR_SIDE_FLAT, .side_r = BR_SIDE_FLAT, .start_off = 0, .snow_y = 0,
         .path = path, .npath = (int)(sizeof path / sizeof path[0]),
         .prof = prof, .nprof = (int)(sizeof prof / sizeof prof[0]), .ps = ps, .nps = (int)(sizeof ps / sizeof ps[0]),
-        .br = NULL, .nbr = 0, .jn = t_jn, .njn = 1, .xg = xg, .nxg = 1,
+        .br = br, .nbr = 1, .jn = t_jn, .njn = 1, .xg = xg, .nxg = 1,
         .routes = routes, .nroutes = 2, .kit = NULL, .nkit = 0,
         .ov = ov, .nov = (int)(sizeof ov / sizeof ov[0]),
         .bank_gain = 1.0f, .bank_max = 0.04f, .traffic_per_10s = 1.8f, .lap_estimate = 158.0f,

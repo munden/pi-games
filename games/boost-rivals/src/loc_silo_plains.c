@@ -138,6 +138,15 @@ static const WRule rules[] = {
     RULE(8100, 8130, KP_TRAIN, RS_MEDIAN, 40, 0, 0, 0, 0.0f, 0, 0, -1, RF_ROAD | RF_INTUNNEL | RF_ANYSIDE),
     RULE(7900, 8700, KP_REEFERS, RS_LEFT, 60, 14.0f, 3, 1.0f, 0.0f, 0, 0, -1, 0),
     RULE(7900, 8700, KP_LIGHTTOWER, RS_BOTH, 120, 6.0f, 4, 0, 0.0f, 20, 24, 0, 0),
+    /* ---- the dog-leg cut's long connector (RF_CONN): fields, barns, a silo, pylons, turbines and a tree belt */
+    RULE(0, 570, KP_BARN, RS_BOTH, 130, 24.0f, 8, 3.0f, 0.0f, 0, 0, -1, RF_CONN),
+    RULE(0, 570, KP_SILO, RS_RIGHT, 90, 22.0f, 6, 2.0f, 0.0f, 0, 0, -1, RF_CONN),
+    RULE(0, 570, KP_PYLON, RS_LEFT, 170, 24.0f, 10, 3.0f, 0.0f, 0, 0, 0, RF_CONN),
+    RULE(0, 570, KP_TURBINE, RS_ALT, 150, 46.0f, 12, 8.0f, 0.0f, 44, 52, 0, RF_CONN),
+    RULE(0, 570, KP_BROAD, RS_BOTH, 40, 10.0f, 6, 3.0f, 0.2f, 1.0f, 1.4f, -1, RF_CONN),
+    RULE(0, 570, KP_BUSH, RS_BOTH, 30, 8.0f, 4, 2.0f, 0.3f, 1.0f, 1.3f, 0, RF_CONN),
+    RULE(0, 570, KP_REEFERS, RS_RIGHT, 80, 14.0f, 3, 1.0f, 0.3f, 0, 0, -1, RF_CONN),
+    RULE(0, 570, KP_LIGHTTOWER, RS_BOTH, 130, 8.0f, 4, 0, 0.0f, 20, 24, 0, RF_CONN),
 };
 
 /* the grain elevator and the water tower: far-visible landmarks */
@@ -150,7 +159,7 @@ static const WLandmark landmarks[] = {
 const WLoc LOC_silo_plains = {
     .id = "silo-plains", .name = "Silo Plains", .region = BR_REGION_CITY, .built = 1,
     .track = {
-        .id = "silo-plains", .region = BR_REGION_CITY, .theme = 3, .traffic_class = 1,
+        .id = "silo-plains", .region = BR_REGION_CITY, .theme = 3, .traffic_class = 1, .inland = 1,
         .nkn = (int)(sizeof kn / sizeof kn[0]), .kn = kn, .nft = (int)(sizeof ft / sizeof ft[0]), .ft = ft,
         .nsd = (int)(sizeof sd / sizeof sd[0]), .sd = sd, .side_l = BR_SIDE_FLAT, .side_r = BR_SIDE_FLAT, .start_off = 0, .snow_y = 0,
         .path = path, .npath = (int)(sizeof path / sizeof path[0]),

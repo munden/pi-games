@@ -145,7 +145,7 @@ static const WLandmark landmarks[] = {
 const WLoc LOC_rainforest_spur = {
     .id = "rainforest-spur", .name = "Rainforest Spur", .region = BR_REGION_MOUNTAIN, .built = 1,
     .track = {
-        .id = "rainforest-spur", .region = BR_REGION_MOUNTAIN, .theme = 4, .traffic_class = 1,
+        .id = "rainforest-spur", .region = BR_REGION_MOUNTAIN, .theme = 4, .traffic_class = 1, .inland = 1,
         .nkn = (int)(sizeof j_kn / sizeof j_kn[0]), .kn = j_kn, .nft = (int)(sizeof ft / sizeof ft[0]), .ft = ft,
         .nsd = (int)(sizeof sd / sizeof sd[0]), .sd = sd, .side_l = BR_SIDE_FOREST, .side_r = BR_SIDE_FOREST, .start_off = 0, .snow_y = 0,
         .path = path, .npath = (int)(sizeof path / sizeof path[0]),

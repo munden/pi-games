@@ -72,6 +72,8 @@ static const WPSec ps[] = {
     { 1770, 6, 20 }, { 1950, 1, 60 }, { 2551, 4, 60 }, { 2891, 6, 60 }, { 3926, 0, 60 }, { 4950, 1, 60 }, { 5514, 7, 60 }, { 5695, 3, 15 },
     { 5795, 7, 15 }, { 6000, 7, 0 },
 };
+static const WKnotF fk_offs[] = { { 0.12f, 9.0f }, { 0.5f, 26.0f }, { 0.88f, 9.0f } };
+static const WBranch br[] = { { 3050, 3500, 5, fk_offs, 3, NULL, 0, BR_SIDE_CITY, BR_SIDE_CITY, 0, 1, 0 } };
 static const WJunc c_jn[] = { { 2700, 90.0f, 4, 200.0f, 22.0f, 7.0f } };
 static const WOver ov[] = {
     { 47, 50, OV_GANTRY }, { 1050, 1054, OV_FOOTBRIDGE }, { 2080, 2112, OV_CANOPY }, { 2600, 2604, OV_FOOTBRIDGE }, { 4150, 4154, OV_FOOTBRIDGE },
@@ -208,12 +210,12 @@ static const WLandmark landmarks[] = {
 const WLoc LOC_old_canal_town = {
     .id = "old-canal-town", .name = "Old Canal Town", .region = BR_REGION_COAST, .built = 1,
     .track = {
-        .id = "old-canal-town", .region = BR_REGION_COAST, .theme = 3, .traffic_class = 1,
+        .id = "old-canal-town", .region = BR_REGION_COAST, .theme = 3, .traffic_class = 1, .inland = 1,
         .nkn = (int)(sizeof c_kn / sizeof c_kn[0]), .kn = c_kn, .nft = (int)(sizeof ft / sizeof ft[0]), .ft = ft,
         .nsd = (int)(sizeof sd / sizeof sd[0]), .sd = sd, .side_l = BR_SIDE_CITY, .side_r = BR_SIDE_CITY, .start_off = 0, .snow_y = 0,
         .path = path, .npath = (int)(sizeof path / sizeof path[0]),
         .prof = prof, .nprof = (int)(sizeof prof / sizeof prof[0]), .ps = ps, .nps = (int)(sizeof ps / sizeof ps[0]),
-        .br = NULL, .nbr = 0, .jn = c_jn, .njn = 1, .xg = NULL, .nxg = 0,
+        .br = br, .nbr = 1, .jn = c_jn, .njn = 1, .xg = NULL, .nxg = 0,
         .routes = NULL, .nroutes = 0, .kit = NULL, .nkit = 0,
         .ov = ov, .nov = (int)(sizeof ov / sizeof ov[0]),
         .bank_gain = 1.0f, .bank_max = 0.03f, .traffic_per_10s = 2.6f, .lap_estimate = 135.0f,

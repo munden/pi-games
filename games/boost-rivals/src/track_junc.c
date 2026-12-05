@@ -198,7 +198,8 @@ static void build_one_branch(const WTrackDef *T, int bi, const float *er0)
             s->wr += wlane * w;
         }
     }
-    for (int k = 0; k < 2; k++) (void)k;
+    for (int k = ia; k <= ib; k++)                                  /* the whole fork zone is flagged: track.c lays the ground between and beside the two roads */
+        if (k >= 0 && k < sp->n) sp->S[k].flags |= BR_TF_FORK;
 }
 
 void trk_build_branches(const WTrackDef *T)

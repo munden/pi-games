@@ -43,6 +43,7 @@ typedef struct WTrackDefS {
     const struct WLoc *loc;                                 /* the location this definition belongs to (kit rules, textures, theme)  */
     float traffic_per_10s;                                  /* 0 = 2 rural / 4 city                                              */
     float lap_estimate;                                     /* seconds, 0 = length / 54.7                                         */
+    int   inland;                                           /* 1: land to the horizon (no sea plane, no drop at the end of the ground profile) */
 } WTrackDef;
 extern const WTrackDef W_TRACKS[];
 extern const int W_NTRACKS;
@@ -154,6 +155,7 @@ void br_scenery_free_seg(int seg);
 int  w_track_theme(void);
 int  w_track_region(void);
 float w_track_snow(void);
+int   w_track_inland(void);                                   /* the loaded definition is an inland location (track.c) */
 int  w_track_ground_mat(int side_type, float y_avg, int base_mat);   /* snow substitution */
 
 #endif

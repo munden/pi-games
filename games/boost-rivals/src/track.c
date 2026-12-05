@@ -34,8 +34,9 @@ static inline float smooth01(float t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return t 
 static inline float wrap_pi(float a) { while (a > PG_PI) a -= PG_TAU; while (a < -PG_PI) a += PG_TAU; return a; }
 
 /* ================================================================ ground profile */
-typedef struct { float o, y; int mat; PG_Color tint; } GPt;
-#define GT(o_, y_, m_, r, g, b) (GPt){ (o_), (y_), (m_), { (r), (g), (b), 255 } }
+typedef struct { float o, y; int mat; PG_Color tint; int far; } GPt;      /* far: the strip that ends here is a distant shelf (one quad, never subdivided) */
+#define GT(o_, y_, m_, r, g, b) (GPt){ (o_), (y_), (m_), { (r), (g), (b), 255 }, 0 }
+int w_track_inland(void) { return T ? T->inland : 0; }
 
 int w_track_ground_mat(int type, float y_avg, int base)
 {
@@ -49,7 +50,24 @@ int w_track_ground_mat(int type, float y_avg, int base)
 
 /* points from the barrier outward; strip i (between points i and i+1) is painted with out[i].mat */
 static float g_gs;                                           /* route s of the ground cell being built (kit mode can differ along a link route) */
-static int ground_profile(int side, float ye, GPt out[5])
+static int ground_profile0(int side, float ye, GPt out[5]);
+#define GP_MAX 8
+/* an inland location: the profile does not end where the terrain stops being interesting but runs on to the horizon (two far shelves that
+ * sink towards the plain), so no sea plane and no drop shows behind a hill or a field */
+static int ground_profile(int side, float ye, GPt out[GP_MAX])
+{
+    int n = ground_profile0(side, ye, out);
+    if (n < 2 || !T || !T->inland || side == BR_SIDE_WATER || side == BR_SIDE_CLIFF || side == BR_SIDE_DAMFACE) return n;
+    GPt last = out[n - 1];
+    if (last.mat == 0) last.mat = out[n - 2].mat;
+    out[n - 1].mat = last.mat;
+    float plain = BR_SEA_Y + 2.5f;
+    float y1 = last.y > plain ? last.y + (plain - last.y) * 0.3f : last.y, y2 = last.y > plain ? plain : last.y;
+    out[n] = last; out[n].o = last.o + 180.0f; out[n].y = y1; out[n].tint = pg_rgb((uint8_t)(last.tint.r * 0.92f), (uint8_t)(last.tint.g * 0.92f), (uint8_t)(last.tint.b * 0.95f)); out[n].far = 1;
+    out[n + 1] = last; out[n + 1].o = last.o + 1300.0f; out[n + 1].y = y2; out[n + 1].tint = pg_rgb((uint8_t)(last.tint.r * 0.85f), (uint8_t)(last.tint.g * 0.85f), (uint8_t)(last.tint.b * 0.9f)); out[n + 1].far = 1;
+    return n + 2;
+}
+static int ground_profile0(int side, float ye, GPt out[5])
 {
     int region = T->region;
     switch (side) {
@@ -135,19 +153,6 @@ static int ground_profile(int side, float ye, GPt out[5])
     }
 }
 
-float br_track_ground(float s, int side, float o)
-{
-    BR_TrackPoint p; br_track_at(s, &p);
-    PG_V3 e = pg_v3_add(p.pos, pg_v3_scale(p.right, side * (side < 0 ? p.wall_l : p.wall_r)));
-    GPt g[5];
-    int n = ground_profile(side < 0 ? p.side_l : p.side_r, e.y, g);
-    if (n == 0) return BR_SEA_Y;
-    if (o <= 0) return g[0].y;
-    for (int i = 0; i + 1 < n; i++)
-        if (o <= g[i + 1].o) { float f = (o - g[i].o) / (g[i + 1].o - g[i].o); return g[i].y + (g[i + 1].y - g[i].y) * f; }
-    return g[n - 1].y;
-}
-
 /* ================================================================ road meshes */
 typedef struct {
     PG_Mesh *g_a[3][4], *g_b[3][4];            /* ground [lod][sheet]: as built (ascending s) / blocks reversed (descending s) */
@@ -192,12 +197,12 @@ static PG_Color lerpc(PG_Color a, PG_Color b, float t)
 }
 
 /* one profile strip (p0 p1 = inner / outer at A, p2 p3 = outer / inner at B), split across its width so wide slopes keep their texel density */
-static void ground_strip(BR_MB **mb, const PG_V3 p[4], const PG_Color c[4], int mat, int lod, int phase)
+static void ground_strip(BR_MB **mb, const PG_V3 p[4], const PG_Color c[4], int mat, int lod, int phase, int far)
 {
     PG_V3 up = pg_v3(0, 1, 0);
     float width = 0.5f * (pg_v3_len(pg_v3_sub(p[1], p[0])) + pg_v3_len(pg_v3_sub(p[2], p[3])));
     int n = lod == 0 ? (int)ceilf(width / 8.0f) : lod == 1 ? (int)ceilf(width / 16.0f) : 1;
-    if (n < 1) n = 1;
+    if (n < 1 || far) n = 1;
     if (n > 5) n = 5;
     BR_UV uv0 = w2_uv(mat);
     int sh = w2_sheet(mat);
@@ -213,38 +218,112 @@ static void ground_strip(BR_MB **mb, const PG_V3 p[4], const PG_Color c[4], int 
     }
 }
 
-/* Beside a fork the ground of one road must not run under (and, with the painter's order, over) the other road: distance from the cell
- * point A, along the side's lateral direction, to the nearest surface of any other strand of the fork (1e9 when none is near).  Build time only. */
-static float other_road_gap(const BR_TrackPoint *A, int side, float s_a)
+/* ---- forks.  The ground of a fork belongs to the spine alone.  Between the roads a level bench runs from the spine's barrier to the
+ * branch's near edge (heights follow the two road edges, so the hill beside the spine can never rise over the branch), under the branch
+ * there is no ground at all (the painter's order has no depth test), and the terrain beside the branch (its own side type) continues from the branch's far barrier.
+ * The branch strand itself builds no ground.  Where the fork begins and ends the bench and the branch strip shrink to nothing, so the
+ * spine's ordinary profile and the composite one meet without a hole.  Build time only (a probe walks the branch). */
+typedef struct { int found, inside; float near, far, y_near, y_far; int type; } FkEnd;
+
+static int fork_probe(const BR_TrackPoint *A, float s_a, int side, FkEnd *o)
 {
-    float best = 1e9f;
-    int nbr = br_track_branch_count();
+    memset(o, 0, sizeof *o);
+    if (A->strand != 0 || !(A->flags & BR_TF_FORK)) return 0;
     PG_V3 hA = hright(A), tA = pg_v3_norm(pg_v3(A->tan.x, 0, A->tan.z));
+    int nbr = br_track_branch_count();
     for (int i = 0; i < nbr; i++) {
         BR_Branch bb;
         if (!br_track_branch(i, &bb)) continue;
-        float base, from, to;
-        if (A->strand == 0) {
-            if (s_a < bb.s_from - 90.0f || s_a > bb.s_to + 90.0f) continue;
-            base = bb.s_enter; from = 0.0f; to = bb.len;
-        } else if (A->strand == bb.strand) {
-            base = 0.0f; from = bb.s_from - 90.0f; to = bb.s_to + 90.0f;
-            if (from < 0.0f) from = 0.0f;
-        } else continue;
-        for (float u = from; u <= to; u += 8.0f) {
-            BR_TrackPoint Q;
-            br_track_at(base + u, &Q);
-            PG_V3 hQ = hright(&Q);
-            PG_V3 e[2] = { pg_v3_add(Q.pos, pg_v3_scale(hQ, Q.el)), pg_v3_add(Q.pos, pg_v3_scale(hQ, Q.er)) };
-            for (int k = 0; k < 2; k++) {
-                PG_V3 dlt = pg_v3_sub(e[k], A->pos);
-                if (fabsf(pg_v3_dot(dlt, tA)) > 36.0f) continue;
-                float lat = pg_v3_dot(dlt, hA) * (float)side;
-                if (lat > 0.2f && lat < best) best = lat;
+        if (s_a < bb.s_from - 26.0f || s_a > bb.s_to + 26.0f) continue;        /* a cell that straddles an end of the fork is composite at both ends */
+        float bu = -1.0f, bd = 1e9f;
+        if (s_a <= bb.s_from) { bu = 0.0f; bd = 0.0f; }
+        else if (s_a >= bb.s_to) { bu = bb.len; bd = 0.0f; }
+        else
+            for (int pass = 0; pass < 3; pass++) {
+                float step = pass == 0 ? 8.0f : pass == 1 ? 1.0f : 0.125f;
+                float u0 = pass == 0 ? 0.0f : bu - (pass == 1 ? 8.0f : 1.0f), u1 = pass == 0 ? bb.len : bu + (pass == 1 ? 8.0f : 1.0f);
+                if (pass > 0 && bu < 0.0f) break;
+                for (float u = u0; u <= u1 + 0.001f; u += step) {
+                    float uu = u < 0.0f ? 0.0f : u > bb.len ? bb.len : u;
+                    BR_TrackPoint Q; br_track_at(bb.s_enter + uu, &Q);
+                    PG_V3 d = pg_v3_sub(Q.pos, A->pos);
+                    float lat = pg_v3_dot(d, hA) * (float)side, al = fabsf(pg_v3_dot(d, tA));
+                    if (lat < 0.2f || lat > 90.0f) continue;
+                    if (al < bd) { bd = al; bu = uu; }
+                }
             }
-        }
+        if (bu < 0.0f || bd > 1.5f) continue;
+        BR_TrackPoint Q; br_track_at(bb.s_enter + bu, &Q);
+        PG_V3 e[4] = { rowp(&Q, Q.el), rowp(&Q, Q.er), rowp(&Q, -Q.wall_l), rowp(&Q, Q.wall_r) };
+        float lat[4];
+        for (int k = 0; k < 4; k++) lat[k] = pg_v3_dot(pg_v3_sub(e[k], A->pos), hA) * (float)side;
+        int kn = lat[0] < lat[1] ? 0 : 1, kf = lat[2] > lat[3] ? 2 : 3;
+        o->found = 1; o->inside = s_a > bb.s_from && s_a < bb.s_to; o->near = lat[kn]; o->far = lat[kf]; o->y_near = e[kn].y; o->y_far = e[kf].y;
+        o->type = kf == 3 ? Q.side_r : Q.side_l;
+        if (o->type == BR_SIDE_NONE) o->type = side < 0 ? A->side_l : A->side_r;
+        return 1;
     }
-    return best;
+    return 0;
+}
+
+/* the profile of one side at one cell end: the spine's ordinary one, or (fork) bench + branch strip + the branch's terrain.  Points are
+ * offsets from the outer face of the spine's barrier (+0.35).  `f` may be a not-found end of a cell that is a fork elsewhere: zero widths. */
+static int side_profile(const BR_TrackPoint *A, int side, int type, float wall, int fork, const FkEnd *f, int tout, GPt out[GP_MAX + 4])
+{
+    float ye = rowp(A, side * wall).y;
+    GPt base[GP_MAX];
+    int nb = ground_profile(type, ye, base);
+    if (!fork) { for (int i = 0; i < nb; i++) out[i] = base[i]; return nb; }
+    float sa = wall + 0.35f;
+    int in = f->found && f->inside;                                 /* outside the fork proper (the cells next to its ends) the widths are zero */
+    float near_o = in ? f->near - sa : 0.0f, far_o = in ? f->far + 0.35f - sa : 0.0f;
+    if (near_o < 0.0f) near_o = 0.0f;
+    if (far_o < near_o) far_o = near_o;
+    float yf = in ? f->y_far : ye;
+    GPt outer[GP_MAX];
+    int no = ground_profile(f->found ? f->type : tout, yf, outer);
+    if (no < 2) no = 0;
+    int n = 0;
+    out[n] = base[0]; out[n].o = -0.5f; n++;                          /* tucked under the spine's barrier or kerb: no crack of sea between them */
+    out[n] = base[0]; out[n].o = near_o; out[n].y = in ? f->y_near - 0.25f : base[0].y; n++;
+    out[n] = base[0]; out[n].o = far_o; out[n].y = outer[0].y; if (no) out[n].mat = outer[0].mat; n++;
+    for (int i = 1; i < no; i++) { out[n] = outer[i]; out[n].o += far_o; n++; }
+    return n;
+}
+
+/* for the prop kit: is there a fork's other road beside the spine at s on `side`?  The band between the barrier-face offsets near_o .. far_o
+ * (measured like a prop setback, from the spine's barrier + 0.35) is the branch's asphalt and barriers; props must not stand in it. */
+int trk_fork_band(float s, int side, float *near_o, float *far_o)
+{
+    BR_TrackPoint p; br_track_at(s, &p);
+    if (p.strand != 0 || !(p.flags & BR_TF_FORK)) return 0;
+    FkEnd f;
+    if (!fork_probe(&p, s, side, &f) || !f.inside) return 0;
+    float wall = side < 0 ? p.wall_l : p.wall_r;
+    *near_o = f.near - (wall + 0.35f); *far_o = f.far + 0.35f - (wall + 0.35f);
+    if (*near_o < 0.0f) *near_o = 0.0f;
+    if (*far_o < *near_o) *far_o = *near_o;
+    return 1;
+}
+
+float br_track_ground(float s, int side, float o)
+{
+    BR_TrackPoint p; br_track_at(s, &p);
+    int type = side < 0 ? p.side_l : p.side_r;
+    float wall = side < 0 ? p.wall_l : p.wall_r;
+    FkEnd f; int fork = 0;
+    if (p.strand == 0 && (p.flags & BR_TF_FORK)) {
+        fork_probe(&p, s, side, &f);
+        fork = f.found;
+        if (fork && (p.xflags & (side < 0 ? BR_XF_OPEN_L : BR_XF_OPEN_R)) && wall > 30.0f) wall -= 30.0f;
+    }
+    GPt g[GP_MAX + 4];
+    int n = side_profile(&p, side, type, wall, fork, &f, 0, g);
+    if (n == 0) return BR_SEA_Y;
+    if (o <= 0) return g[0].y;
+    for (int i = 0; i + 1 < n; i++)
+        if (o <= g[i + 1].o) { float d = g[i + 1].o - g[i].o; float t = d > 1e-4f ? (o - g[i].o) / d : 1.0f; return g[i].y + (g[i + 1].y - g[i].y) * t; }
+    return g[n - 1].y;
 }
 
 static void ground_cell(BR_MB **mb, float s_a, float cell, int lod)
@@ -257,31 +336,26 @@ static void ground_cell(BR_MB **mb, float s_a, float cell, int lod)
     PG_V3 up = pg_v3(0, 1, 0);
     uint32_t seed = (uint32_t)(s_a * 7.0f) * 2654435761u;
     float jit = 0.92f + 0.16f * (float)((seed >> 8) & 255u) / 255.0f;
-
+    (void)up; (void)jit;
+    int on_branch = A.strand != 0 && br_track_strand_kind(A.strand) == BR_STRAND_BRANCH;
+    if (on_branch && !tun) goto tunnel_part;                   /* a branch's ground is built by the spine (see fork_probe) */
     for (int side = -1; side <= 1; side += 2) {
         int type = side < 0 ? A.side_l : A.side_r, typeB = side < 0 ? B.side_l : B.side_r;
         if (type == BR_SIDE_NONE || typeB == BR_SIDE_NONE) continue;
         int open = side < 0 ? BR_XF_OPEN_L : BR_XF_OPEN_R;
-        int gore = 0;
-        if ((A.xflags | B.xflags) & open) {                    /* fork gore / junction opening: no ground on that side here ... */
-            gore = w_kit_active_at(s_a) && ((A.flags & B.flags) & BR_TF_FORK) && !((A.xflags | B.xflags) & BR_XF_JUNC);
-            if (!gore) continue;                               /* ... except in a kit location's fork: the gore is filled from the road edge so no void shows between the roads */
-        }
+        FkEnd fa, fb;
+        memset(&fa, 0, sizeof fa); memset(&fb, 0, sizeof fb);
+        if (!tun && ((A.flags | B.flags) & BR_TF_FORK)) { fork_probe(&A, s_a, side, &fa); fork_probe(&B, s_b, side, &fb); }
+        int fork = fa.found || fb.found;
+        int tout = fa.found ? fa.type : fb.found ? fb.type : 0;
         float wA = side < 0 ? A.wall_l : A.wall_r, wB = side < 0 ? B.wall_l : B.wall_r;
-        if (gore) { wA = wA > 30.0f ? wA - 30.0f : wA; wB = wB > 30.0f ? wB - 30.0f : wB; }
-        GPt ga[5], gb[5];
-        float yeA = rowp(&A, side * wA).y, yeB = rowp(&B, side * wB).y;
-        int na = ground_profile(type, yeA, ga), nb = ground_profile(typeB, yeB, gb);
-        int n = na < nb ? na : nb;
-        if (w_kit_active_at(s_a) && !tun) {                     /* a kit location's fork: stop the ground at the other road's edge */
-            float capA = other_road_gap(&A, side, s_a) - (wA + 0.35f) - 0.8f, capB = other_road_gap(&B, side, s_b) - (wB + 0.35f) - 0.8f;
-            if (capA < 1e8f || capB < 1e8f) {
-                if (capA < 0.4f && capB < 0.4f) continue;
-                if (capA < 0.4f) capA = 0.4f;
-                if (capB < 0.4f) capB = 0.4f;
-                for (int i = 0; i < n; i++) { if (ga[i].o > capA) ga[i].o = capA; if (gb[i].o > capB) gb[i].o = capB; }
-            }
+        if ((A.xflags | B.xflags) & open) {                    /* fork gore / junction opening */
+            if (!fork || ((A.xflags | B.xflags) & BR_XF_JUNC)) continue;
+            wA = wA > 30.0f ? wA - 30.0f : wA; wB = wB > 30.0f ? wB - 30.0f : wB;
         }
+        GPt ga[GP_MAX + 4], gb[GP_MAX + 4];
+        int na = side_profile(&A, side, type, wA, fork, &fa, tout, ga), nb = side_profile(&B, side, typeB, wB, fork, &fb, tout, gb);
+        int n = na < nb ? na : nb;
         PG_V3 hA = hright(&A), hB = hright(&B);
         PG_V3 sa = pg_v3_add(pg_v3(A.pos.x, 0, A.pos.z), pg_v3_scale(hA, side * (wA + 0.35f))), sb = pg_v3_add(pg_v3(B.pos.x, 0, B.pos.z), pg_v3_scale(hB, side * (wB + 0.35f)));
         for (int i = 0; i + 1 < n; i++) {
@@ -290,6 +364,8 @@ static void ground_cell(BR_MB **mb, float s_a, float cell, int lod)
             p[1] = pg_v3_add(sa, pg_v3_scale(hA, side * ga[i + 1].o)); p[1].y = ga[i + 1].y;
             p[2] = pg_v3_add(sb, pg_v3_scale(hB, side * gb[i + 1].o)); p[2].y = gb[i + 1].y;
             p[3] = pg_v3_add(sb, pg_v3_scale(hB, side * gb[i].o)); p[3].y = gb[i].y;
+            if (fork && i == 1 && fa.inside && fb.inside) continue;                      /* under the branch's asphalt: no ground (the painter's order would lay it over the road) */
+            if (fork && fabsf(ga[i + 1].o - ga[i].o) < 0.05f && fabsf(gb[i + 1].o - gb[i].o) < 0.05f) continue;   /* a collapsed strip at the ends of a fork */
             float yavg = 0.25f * (p[0].y + p[1].y + p[2].y + p[3].y);
             int mat = w_track_ground_mat(type, yavg, ga[i].mat);
             int snow = mat == W2_SNOW || mat == W2_SNOWROCK;
@@ -302,9 +378,10 @@ static void ground_cell(BR_MB **mb, float s_a, float cell, int lod)
                 float sk = k < 2 ? s_a : s_b;
                 c[k] = mulc(w_shade(sk, so, jit), t, 1.0f);
             }
-            ground_strip(mb, p, c, mat, lod, (int)(s_a / cell) * 5 + i + (side > 0 ? 3 : 0));
+            ground_strip(mb, p, c, mat, lod, (int)(s_a / cell) * 5 + i + (side > 0 ? 3 : 0), ga[i + 1].far || gb[i + 1].far);
         }
     }
+tunnel_part:
     if (!tun) return;
     /* the block over the tunnel (lit, drawn over the ground) */
     static const float prof_hill[7][2] = { { -30, -1.5f }, { -23, 6 }, { -12, 10.5f }, { 0, 12 }, { 12, 10.5f }, { 23, 6 }, { 30, -1.5f } };

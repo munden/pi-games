@@ -96,7 +96,8 @@ enum { RF_DECK = 1,       /* stands on the road deck at the barrier line (bridge
        RF_ANYSIDE = 4,    /* ignore the terrain side type: stand even where the engine has no ground                                       */
        RF_FLIP = 8,       /* face away from the road                                                                                       */
        RF_ROAD = 16,      /* centred on the road (overheads): setback ignored                                                              */
-       RF_WATER = 32 };   /* stands in water (setback is measured from the quay): boats, buoys, piers                                      */
+       RF_WATER = 32,     /* stands in water (setback is measured from the quay): boats, buoys, piers                                      */
+       RF_CONN = 64 };    /* CONNECTOR rule: s0..s1 are metres along the route connector (0 = where the range ends), only on routes that have one */
 
 /* one placement rule: from s0 to s1 (metres on the SPINE of this definition) one instance every `spacing` metres.
  * p0..p1: size parameter (floors, height or scale; see the catalogue).  var: variant / palette (-1 = random per instance) */

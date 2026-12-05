@@ -273,6 +273,12 @@ static const WRule rules[] = {
     RULE(8200, 8466, KP_TOWER, RS_RIGHT, 70, 10.0f, 3, 1.0f, 0.1f, 8, 12, -1, 0),
     RULE(8304, 8466, KP_PALM, RS_LEFT, 17, -3.2f, 2, 0.6f, 0.12f, 1.0f, 1.3f, -1, 0),
     RULE(8324, 8466, KP_SHOPROW, RS_RIGHT, 46, 3.5f, 0, 0.4f, 0.08f, 3, 5, -1, 0),
+    /* ---- the short route's connector (RF_CONN): back-street terraces, cypresses and hedges like the streets it joins */
+    RULE(0, 310, KP_TERRACE, RS_BOTH, 30, 4.2f, 0, 0.5f, 0.1f, 2, 4, -1, RF_CONN),
+    RULE(0, 310, KP_CYPRESS, RS_BOTH, 26, 1.8f, 2, 0.5f, 0.35f, 0.9f, 1.3f, -1, RF_CONN),
+    RULE(0, 310, KP_HEDGE, RS_ALT, 16, 2.6f, 1, 0.2f, 0.5f, 14, 16, 0, RF_CONN),
+    RULE(0, 310, KP_PLANTER, RS_BOTH, 28, 1.2f, 2, 0.2f, 0.3f, 0, 0, 0, RF_CONN),
+    RULE(120, 310, KP_TOWER, RS_RIGHT, 70, 10.0f, 3, 1.0f, 0.1f, 8, 12, -1, RF_CONN),
 };
 
 static const WLandmark landmarks[] = {

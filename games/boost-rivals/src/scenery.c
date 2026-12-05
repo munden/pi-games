@@ -102,7 +102,7 @@ static PG_Mesh *build_stars(void)
 static PG_Mesh *build_floor(void)
 {
     const WTheme *th = w_theme();
-    int mat = th->backdrop == 0 ? W2_SEA : th->backdrop == 1 ? W2_CITY : W2_VALLEY;
+    int mat = th->backdrop == 0 && !w_track_inland() ? W2_SEA : th->backdrop == 1 ? W2_CITY : W2_VALLEY;      /* an inland location has land, not sea, to the horizon */
     floor_mat = mat;
     BR_UV uv0 = w2_uv(mat);
     BR_MB *mb = br_mb_new();
@@ -794,8 +794,8 @@ void br_scenery_render(SDL_Renderer *r, int phase)
     }
     if (m_cloud) pg3d_mesh(m_cloud, wk_tex(WK_CLOUD), &mc, pg_rgb(255, 255, 255), fl);
     PG_M4 ms = pg_m4_translate(v->eye.x, BR_SEA_Y, v->eye.z);
-    unsigned ffl = PG3D_BG | (th->backdrop == 0 ? PG3D_UNLIT : 0);
-    pg3d_mesh(m_floor, w2_tex(floor_mat), &ms, th->backdrop == 0 ? mixc(th->base_tint, pg_rgb(255, 255, 255), 0.3f) : pg_rgb(255, 255, 255), ffl);
+    unsigned ffl = PG3D_BG | (th->backdrop == 0 && !w_track_inland() ? PG3D_UNLIT : 0);
+    pg3d_mesh(m_floor, w2_tex(floor_mat), &ms, th->backdrop == 0 && !w_track_inland() ? mixc(th->base_tint, pg_rgb(255, 255, 255), 0.3f) : pg_rgb(255, 255, 255), ffl);
     for (int r = 0; r < 3; r++)
         if (m_ridge[r]) pg3d_mesh(m_ridge[r], wk_tex(ring_tex_id(r)), &ms, pg_rgb(255, 255, 255), PG3D_BG | PG3D_UNLIT | PG3D_NOFOG | PG3D_TWOSIDED);
     w_kit_backdrop();                                           /* the location's landmarks */

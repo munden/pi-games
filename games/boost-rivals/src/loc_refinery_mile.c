@@ -188,7 +188,7 @@ static const WLandmark landmarks[] = {
 const WLoc LOC_refinery_mile = {
     .id = "refinery-mile", .name = "Refinery Mile", .region = BR_REGION_CITY, .built = 1,
     .track = {
-        .id = "refinery-mile", .region = BR_REGION_CITY, .theme = 3, .traffic_class = 1,
+        .id = "refinery-mile", .region = BR_REGION_CITY, .theme = 3, .traffic_class = 1, .inland = 1,
         .nkn = (int)(sizeof kn / sizeof kn[0]), .kn = kn, .nft = (int)(sizeof ft / sizeof ft[0]), .ft = ft,
         .nsd = 0, .sd = NULL, .side_l = BR_SIDE_CITY, .side_r = BR_SIDE_CITY, .start_off = 0, .snow_y = 0,
         .path = path, .npath = (int)(sizeof path / sizeof path[0]),

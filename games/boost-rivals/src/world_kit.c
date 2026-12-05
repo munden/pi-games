@@ -53,6 +53,14 @@ static PG_V3 fdir(const BR_TrackPoint *t) { return pg_v3_norm(pg_v3(t->tan.x, 0,
 
 static void kit_audit(void);
 static int is_tree(int p) { return p == KP_PALM || p == KP_PINE || p == KP_BROAD || p == KP_CYPRESS; }
+static int is_small(int p)
+{
+    switch (p) {
+    case KP_PALM: case KP_PINE: case KP_BROAD: case KP_CYPRESS: case KP_BUSH: case KP_ROCK: case KP_HEDGE: case KP_BIN: case KP_BENCH:
+    case KP_PLANTER: case KP_FLAGS: case KP_BOLLARDS: case KP_CONES: case KP_REEDS: case KP_FENCE: return 1;
+    default: return 0;
+    }
+}
 static int is_lamp(int p) { return p == KP_LAMP_COBRA || p == KP_LAMP_DOUBLE || p == KP_LAMP_GLOBE; }
 
 static void add(float s, int prop, int side, float o, float p, int var, unsigned fl, uint32_t seed)
@@ -128,6 +136,9 @@ static void gen_rules(const WLoc *l)
         if (!kdef(r->prop) || r->spacing < 2.5f) continue;
         if (is_lamp(r->prop)) continue;                          /* lamp rules only pick the style: the theme lamp table places them */
         int idx = 0;
+        float rl = trk_route_len(), cl = br_track_length() - rl;                /* a ranged route is closed by a connector: route s rl .. rl + cl */
+        int conn_rule = (r->flags & RF_CONN) != 0;
+        if (conn_rule && (lk_on || rl <= 0.0f || cl < 8.0f)) continue;
         for (float s = r->s0 + r->spacing * 0.5f; s < r->s1; s += r->spacing, idx++) {
             uint32_t h = w_hsh(base + (uint32_t)i * 7919u + (uint32_t)idx * 104729u);
             for (int sd = 0; sd < 2; sd++) {
@@ -147,17 +158,21 @@ static void gen_rules(const WLoc *l)
                 float o = r->setback + (w_hf(hs + 3u) * 2.0f - 1.0f) * r->jit_o;
                 if (o < 0 && r->side != RS_MEDIAN) o = 0;
                 int skip = 0;
-                if (!lk_on && side > 0 && r->side != RS_MEDIAN && !(r->flags & (RF_ROAD | RF_ANYSIDE)))     /* the fork's road lies on the right: keep clear of it (the gore's own props are ANYSIDE) */
-                    for (int b = 0; b < T->nbr; b++)
-                        if (ss > T->br[b].s_from - 24.0f && ss < T->br[b].s_to + 24.0f && o < 46.0f) skip = 1;
                 for (int j = 0; j < T->njn && !lk_on; j++)                    /* keep clear of cross streets */
                     if (fabsf(ss - T->jn[j].s) < 26.0f && o < 36.0f && !(r->flags & RF_ROAD)) skip = 1;
                 if (skip) continue;
                 float rr;
-                if (!map_s(ss, &rr)) continue;
+                if (conn_rule) {
+                    if (ss < 1.0f || ss > cl - 1.0f) continue;
+                    rr = T_reverse ? br_track_length() - (rl + ss) : rl + ss;
+                } else if (!map_s(ss, &rr)) continue;
                 int rside = T_reverse ? -side : side;
                 float ground = 0.0f;
                 unsigned fl = r->flags;
+                if (r->side != RS_MEDIAN && !(fl & RF_ROAD)) {          /* beside a fork: nothing on the branch's asphalt, big things stand beyond it */
+                    float no, fo;
+                    if (trk_fork_band(rr, rside, &no, &fo) && (!is_small(r->prop) ? o < fo + 1.5f : (o + 1.5f > no && o - 1.5f < fo))) o += fo + 1.5f;
+                }
                 if (r->side == RS_MEDIAN) {
                     BR_RoadXS xs; br_track_xs(rr, &xs);
                     if (xs.med_half < 0.5f && !(fl & RF_ROAD)) continue;
@@ -194,6 +209,10 @@ static void gen_auto(const WLoc *l)
                 int sides = br_track_strand_kind(k) == BR_STRAND_CROSS ? 2 : 1;
                 for (int q = 0; q < sides; q++) {
                     int side = q ? -1 : 1;
+                    if (br_track_strand_kind(k) == BR_STRAND_BRANCH) {       /* the outer side of a fork: right when it leaves right, left in the reverse direction */
+                        BR_Branch bb;
+                        for (int bi = 0; br_track_branch(bi, &bb); bi++) if (bb.strand == k) { side = bb.side; break; }
+                    }
                     float g;
                     uint32_t h = w_hsh(base + 77u + (uint32_t)(k * 1009) + (uint32_t)s * 3u + (uint32_t)q);
                     if (w_hf(h) < 0.25f || !site_ok(b0 + s, side, 5.0f, KF_AUTO, tp, &g)) continue;
@@ -336,6 +355,7 @@ static void kit_load(const WLoc *l)
     int counts[KPX_FROST0 + KPX_SPAN];
     memset(counts, 0, sizeof counts);
     for (int i = 0; i < NPL; i++) counts[PL[i].prop]++;
+    if (trk_route_len() > 0.0f && !lk_on) pg_log("kit: route connector at route s %d..%d (RF_CONN rules use 0..%d)", (int)trk_route_len(), (int)br_track_length(), (int)(br_track_length() - trk_route_len()));
     pg_log("kit: %d placements (%d KB), %d rules, %d landmarks", NPL, (int)(sizeof(KPl) * (size_t)NPL / 1024u), l->nrules, l->nlandmarks);
     if (getenv("BR_KITCOST")) {
         for (int p = 1; p < KPX_FROST0 + KPX_SPAN; p++) {

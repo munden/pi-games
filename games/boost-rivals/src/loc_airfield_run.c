@@ -167,6 +167,14 @@ static const WRule rules[] = {
     RULE(7260, 7512, KP_PARKDECK, RS_LEFT, 100, 24.0f, 3, 1.0f, 0.0f, 0, 0, -1, 0),
     RULE(7260, 7512, KP_FLAGS, RS_BOTH, 36, 4.2f, 0, 0, 0.0f, 0, 0, 0, 0),
     RULE(7260, 7512, KP_PLANTER, RS_BOTH, 30, 3.0f, 2, 0.2f, 0.2f, 0, 0, 0, 0),
+    /* ---- the apron cut's connector (RF_CONN): apron hangars, tanks, cones and light towers */
+    RULE(0, 360, KP_HANGAR, RS_BOTH, 90, 18.0f, 4, 2.0f, 0.1f, 0, 0, -1, RF_CONN),
+    RULE(0, 360, KP_AIRCRAFT, RS_BOTH, 140, 34.0f, 4, 2.0f, 0.2f, 1.5f, 1.7f, -1, RF_CONN),
+    RULE(0, 360, KP_LIGHTTOWER, RS_BOTH, 110, 6.0f, 4, 0, 0.0f, 22, 26, 0, RF_CONN),
+    RULE(0, 360, KP_FENCE, RS_BOTH, 32, 3.5f, 0, 0, 0.0f, 32, 32, 0, RF_CONN),
+    RULE(0, 360, KP_CONES, RS_BOTH, 50, 0.7f, 4, 0.2f, 0.3f, 0, 0, 0, RF_CONN),
+    RULE(0, 360, KP_TANK, RS_BOTH, 80, 22.0f, 3, 2.0f, 0.1f, 0, 0, -1, RF_CONN),
+    RULE(0, 360, KP_WINDSOCK, RS_LEFT, 180, 9.0f, 20, 2.0f, 0.0f, 0, 0, 0, RF_CONN),
 };
 
 /* the control tower, tall and white with a beacon: visible from the far end of the runway straight */
@@ -178,7 +186,7 @@ static const WLandmark landmarks[] = {
 const WLoc LOC_airfield_run = {
     .id = "airfield-run", .name = "Airfield Run", .region = BR_REGION_CITY, .built = 1,
     .track = {
-        .id = "airfield-run", .region = BR_REGION_CITY, .theme = 3, .traffic_class = 1,
+        .id = "airfield-run", .region = BR_REGION_CITY, .theme = 3, .traffic_class = 1, .inland = 1,
         .nkn = (int)(sizeof kn / sizeof kn[0]), .kn = kn, .nft = (int)(sizeof ft / sizeof ft[0]), .ft = ft,
         .nsd = 0, .sd = NULL, .side_l = BR_SIDE_CITY, .side_r = BR_SIDE_CITY, .start_off = 0, .snow_y = 0,
         .path = path, .npath = (int)(sizeof path / sizeof path[0]),
