@@ -352,12 +352,14 @@ static void landmark_scan(void)
     }
 }
 
-void w_kit_backdrop(void)
+int w_kit_backdrop(void)
 {
     PG_M4 id = pg_m4_identity();
     PG_Color white = pg_rgb(255, 255, 255);
+    int n = 0;
     for (int c = SC_KA0; c <= SC_KD1; c++)
-        if (lm_mesh[c]) pg3d_mesh(lm_mesh[c], lt_tex(c), &id, white, PG3D_BG | PG3D_UNLIT | PG3D_TWOSIDED);
+        if (lm_mesh[c]) { pg3d_mesh(lm_mesh[c], lt_tex(c), &id, white, PG3D_BG | PG3D_UNLIT | PG3D_TWOSIDED); n += lm_mesh[c]->ni / 3; }
+    return n;
 }
 
 /* ---------------------------------------------------------------- load / free */

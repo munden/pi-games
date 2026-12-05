@@ -817,6 +817,11 @@ int br_track_init(void)
 }
 void br_track_update(void) {}
 
+#define BG_TRIS    8000          /* the SDK's BG triangle capacity (sdk/pg3d.c MAX_BG) */
+#define BG_MARGIN  120           /* headroom for the estimate (rounding, billboards that count as BG) */
+static int g_cull_dropped;       /* dev: far segments the last frame dropped for the triangle budget */
+static int mesh_tris(const PG_Mesh *m) { return m ? m->ni / 3 : 0; }
+int br_track_cull_dropped(void) { return g_cull_dropped; }
 static int wskip(const char *n) { const char *e = getenv("BR_WSKIP"); return e && strstr(e, n); }
 void br_track_render(SDL_Renderer *r, int phase)
 {
@@ -837,9 +842,17 @@ void br_track_render(SDL_Renderer *r, int phase)
     int budget = g_fresh ? 100000 : BUILD_PER_FRAME;
     g_fresh = 0;
     frame_no++;
+    /* The SDK keeps BG_TRIS triangles per frame and drops whatever is submitted after that; the draw below is far to near, so an overfull frame
+     * would lose the NEAR road and walls first.  Hence the frame is planned before it is drawn: (1) the essentials of every visible segment (ground,
+     * road, walls, structures) are counted, and if they do not fit the farthest segments go; (2) the roadside objects get what is left, the NEAR
+     * segments first, each at its distance's detail level, else one level coarser, else none.  Far props degrade first; the road never does. */
+    static int ess[BR_MAX_VIS], plod[BR_MAX_VIS];
+    static uint8_t lodv[BR_MAX_VIS], rlv[BR_MAX_VIS], agv[BR_MAX_VIS];
+    int total = 0, first = 0;
     for (int i = 0; i < vis.n; i++) {
         int sg = vis.seg[i];
         SegMesh *sm = &SM[sg];
+        ess[i] = 0; plod[i] = -1;
         if (!sm->built) {
             if (budget <= 0) continue;
             budget--; build_seg(sg);
@@ -849,8 +862,33 @@ void br_track_render(SDL_Renderer *r, int phase)
         int lod = d < 42.0f ? 0 : d < 110.0f ? 1 : 2;
         int rl = d < RLOD_D[0] ? 0 : d < RLOD_D[1] ? 1 : d < RLOD_D[2] ? 2 : 3;
         BR_TrackPoint M; br_track_at(br_track_seg_mid(sg), &M);
-        PG_V3 to_eye = pg_v3_sub(v->eye, M.pos);
-        int against = pg_v3_dot(to_eye, M.tan) > 0;       /* camera ahead of the segment, looking against the direction of play */
+        int against = pg_v3_dot(pg_v3_sub(v->eye, M.pos), M.tan) > 0;       /* camera ahead of the segment, looking against the direction of play */
+        lodv[i] = (uint8_t)lod; rlv[i] = (uint8_t)rl; agv[i] = (uint8_t)against;
+        int n = 0;
+        for (int k = 0; k < 4; k++) n += mesh_tris(against ? sm->g_a[lod][k] : sm->g_b[lod][k]);
+        if (lod < 2) n += mesh_tris(against ? sm->u_a : sm->u_b) + mesh_tris(against ? sm->s_a : sm->s_b);
+        n += mesh_tris(against ? sm->ra_a[rl] : sm->ra_b[rl]) + mesh_tris(against ? sm->r_a[rl] : sm->r_b[rl]) + mesh_tris(against ? sm->po_a : sm->po_b);
+        if (rl < 2) n += mesh_tris(against ? sm->rd_a[rl] : sm->rd_b[rl]);
+        n += mesh_tris(against ? sm->t_a[lod] : sm->t_b[lod]);
+        ess[i] = n; total += n;
+        plod[i] = lod;
+    }
+    const int limit = BG_TRIS - BG_MARGIN - br_scenery_bg_front();
+    while (total > limit && first < vis.n) total -= ess[first++];            /* too much road even without props: the farthest segments go */
+    int left = limit - total;
+    for (int i = vis.n - 1; i >= first; i--) {                                /* near to far */
+        if (plod[i] < 0) continue;
+        int want = plod[i], c = br_scenery_segment_tris(vis.seg[i], want, agv[i]);
+        if (c > left && want < 2) { want++; c = br_scenery_segment_tris(vis.seg[i], want, agv[i]); }
+        if (c > left) { plod[i] = -1; continue; }
+        left -= c; plod[i] = want;
+    }
+    g_cull_dropped = first;
+    for (int i = first; i < vis.n; i++) {
+        int sg = vis.seg[i];
+        SegMesh *sm = &SM[sg];
+        if (!sm->built) continue;
+        int lod = lodv[i], rl = rlv[i], against = agv[i];
         PG_M4 m = pg_m4_translate(sm->origin.x, sm->origin.y, sm->origin.z);
         if (!wskip("ground"))
             for (int k = 0; k < 4; k++)
@@ -864,7 +902,7 @@ void br_track_render(SDL_Renderer *r, int phase)
         }
         if (sm->s_a && lod < 2 && !wskip("struct")) pg3d_mesh(against ? sm->s_a : sm->s_b, tx->w1, &m, white, PG3D_BG);
         if (sm->t_a[lod]) pg3d_mesh(against ? sm->t_a[lod] : sm->t_b[lod], tx->w1, &m, white, PG3D_BG | PG3D_UNLIT);
-        if (!wskip("scen")) br_scenery_segment(sg, lod, against);
+        if (!wskip("scen")) br_scenery_segment_ex(sg, plod[i], against);
     }
     while (nbuilt > CACHE_MAX) {                          /* evict the least recently used segment that was not drawn this frame */
         int worst = -1; uint32_t wu = frame_no;

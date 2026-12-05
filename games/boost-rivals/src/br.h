@@ -1072,6 +1072,12 @@ void         br_track_at_pref(float s, BR_RoutePref prefer, BR_TrackPoint *out);
 float        br_track_norm_pref(float s, BR_RoutePref prefer);            /* br_track_norm under the mask: the s a lookahead lands on */
 BR_RoutePref br_track_route_mask(void);                                   /* the default mask (what br_track_route_prefer built) */
 
+/* ---- world culling (the SDK keeps 8000 BG triangles and drops what is submitted after that, i.e. the NEAR segments of a far-to-near draw) ---- */
+int  br_scenery_segment_tris(int seg, int lod, int against);              /* BG triangles of the roadside objects of a segment at a detail level */
+void br_scenery_segment_ex(int seg, int object_lod, int against);         /* object_lod < 0 draws only the glows (objects culled), else the objects at that level */
+int  br_scenery_bg_front(void);                                           /* BG triangles the backdrop phase (sky, floor, ridges, landmarks) used this frame */
+int  br_track_cull_dropped(void);                                         /* dev: far segments the last frame dropped to fit the BG triangle budget (0 normally) */
+
 /* end of world pipeline additions */
 
 #endif /* BR_H */

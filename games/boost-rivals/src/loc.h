@@ -180,7 +180,7 @@ int   w_kit_active(void);
 int   w_kit_active_at(float s);                                    /* kit mode at route s (a link route has the kit on its first leg only) */
 void  w_kit_load_leg(const WLoc *loc, float src_a, float src_b, float route_s0);   /* the kit of the first leg of a link route */
 void  w_kit_segment(BR_MB *mbs[SC_N], int seg, int lod);          /* emit the props of one dense segment                                    */
-void  w_kit_backdrop(void);                                       /* landmarks                                                              */
+int   w_kit_backdrop(void);                                       /* landmarks; returns the BG triangles it submitted                       */
 int   w_kit_lamp(BR_MB *mbs[SC_N], float s, int side, int deck, int lod);   /* the style of the spine's lamps (1 = built)           */
 int   w_kit_lights(int seg, PG_V3 *pos, int max);                 /* glow positions of lamps on branches / cross streets                    */
 const char *w_kit_prop_name(int prop);
