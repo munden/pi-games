@@ -664,17 +664,36 @@ crashes under pressure, a rival into another wreck); mutual wrecks under 1 perce
 stuck 0.03 to 0.11, wrong way 0.01, unfair spawn 0, traffic wrecks retired in view 0.  The rivals' think costs about 4 us per tick and the
 traffic about 4 us per tick (dev machine).
 
+### Takedowns (round three): out of control
+A hard shove (side contact, lateral closing above 1.5 m/s, or the shover boosting, or contact held for 12 ticks, by the player or by a rival
+in SHOVE or REVENGE intent) puts the victim out of control (`go_ooc` in `drive_contact.c`): no steering authority, a yaw kick, and a lateral
+velocity aimed at the real distance to the nearest wall or traffic on that side (reach in 0.65 to 0.95 s, capped at 10 m/s, 6 m/s for a human
+victim).  Length 1.65 s for a rival, scaled down by difficulty and up by its consistency; 0.9 s for the human player (who keeps partial steering),
+1.3 s for the autopilot.  While out of control any wall, traffic, racer or wreck contact, leaving the asphalt above 12 m/s, or sliding above
+35 m/s at a slip beyond 0.55 rad wrecks the car, credited to the shover (2.5 s window and the point types unchanged).  A rear shunt (closing
+above 5 m/s, victim above 15 m/s) adds an off-centre yaw and the same state; the attacker keeps its speed.  A pin against a wall for 0.45 s
+wrecks the pinned car.  A car that just made a wreck is not wrecked by its own debris.  The copied speed of a wrecked car is clamped in
+`crash.c` `wreck_sync`, so nothing is ever above the class cap.
+The attacker: alongside on the side away from the hazard, speed matched, then steered in; the autopilot holds the intent 5.5 to 7.5 s, a rival
+3.6 to 5 s.  Pack: rivals well behind boost freely, a straggler (more than 4 s behind, 2.5 s in rampage) rejoins ghosted 1 to 2.3 s behind the
+player, wrecked rivals respawn behind (ahead and out of sight in rampage, 45 to 80 m), parked traffic wrecks are cleared near a stuck racer.
+
+Measured (six legacy tracks, 8 seeds, skills 0/1/2 = novice/average/expert), takedowns per event, wall share about 50 percent, mutual wrecks about 0:
+* race 4.5 / 5.6 / 4.5, rampage 4.5 / 6.9 / 7.2, elimination 4.8 / 6.3 / 5.3, duel 0.4.
+* funnel per event (average skill, race / rampage / elim): attempts 42 / 40 / 49, alongside 33 / 19 / 28, hard shoves 4.3 / 3.4 / 4.4, rear shunts
+  8.3 / 8.9 / 10.0, out-of-control states 12.6 / 12.4 / 14.4, wrecks from them 10.4 / 10.2 / 11.6, pins 0.8 / 0.4 / 0.9 (pin wrecks about 0),
+  spin-outs 3.4 / 3.7 / 3.6.  Round two for comparison: 1.4 to 2 takedowns, about one shove in eight ending in a wreck.
+* player taken down by rivals: race 3.0 (novice 5.0), rampage 1.5, elimination 3.8.  stuck 0, overcap 0, wrong-way a few per hundred races.
+
 ### Not met
-* Takedowns by the average player are 1.4 to 2 per race or rampage; the target is 4 to 10 per race and 7 to 12 per rampage.  About one shove
-  in eight ends in a wreck: the target usually matches speed and leaves before it can be pinned.  Wall takedowns are rare because few shoves
-  produce a lateral overlap long enough to push the car into a wall.
-* The field spread at the finish is 13 to 18 s in races: wrecked rivals respawn and fall behind, and the rubber band is limited to +15 percent
-  and the class cap.  The duel finish gap is 3.7 to 6.3 s (the autopilot's own crashes dominate it).
-* Over the class cap: a driven car never exceeds it any more (the contact code clamps it), but a car that is already wrecked can: crash.c
-  `wreck_sync()` (line 626) copies the tumbling body's velocity into `c->speed`, and the body keeps the speed it had when it wrecked and takes
-  impulses from other cars.  The fix is one line there: clamp the copied speed to `hd->top_speed * hd->boost_speed`.
-* Several wrecked rivals respawning in the same tick: real (a pile-up retires together).  `br_drive_respawn` now counts ghost cars when it looks
-  for a free place, so they no longer stack on one spot.
+* Expert autopilot takedowns are 4.5 in a race (target 8 to 14) and 7.2 in a rampage (10 to 16); the average rampage is 6.9 (target 7 to 12).
+  The funnel shows where: only 40 to 60 percent of attack attempts reach contact (the attacker needs 1 to 2 s alongside and rivals brake or
+  change line), while 80 percent of the out-of-control states end in a wreck.  The expert also drives faster, so fewer rivals are within reach.
+* The pack: rivals within 30 m of the player for 27 percent of a race (target 60) and 22 percent of a rampage; within 40 m 14 percent (target 80
+  percent for 3 rivals).  The autopilot crashes and drives at 25 to 45 m/s, scattering the field; rampage uses 5 rivals (`flow_data.c`), 7 would be needed.
+* Pin wrecks stay near zero: a pin needs a car held against a wall for 0.45 s, and a hard shove already wrecks it earlier.
+* The rival wins a duel about 25 percent against the average autopilot (target 30 to 45) and 12 percent against the expert.
+* Field spread at the finish was not re-measured and is probably above 8 s.
 Nothing was run on the Pi or with a real controller: frame time, feel and audio are unverified there.
 
 ## Effects polish

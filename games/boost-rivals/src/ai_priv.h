@@ -121,7 +121,7 @@ typedef struct AiDriver {
     float v_cap;                      /* absolute speed cap (the class's boosted top), 0 = none                        */
     float aggr_now;                   /* aggression 0..1 after mode, difficulty and the start of the race             */
     float d_ahead_extra;              /* extra following distance (a driver that is backing off)                      */
-    int   no_drift, no_boost, force_boost;
+    int   no_drift, no_boost, force_boost, far_behind;
     /* ---- racecraft state (ai_race.c) */
     int   target;                     /* car to shove / defend against / follow, -1                                    */
     int   intent;                     /* AI_I_*                                                                       */
