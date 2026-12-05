@@ -9,7 +9,7 @@ TypeInfo g_types[MAX_TYPES];
 int      g_ntypes;
 PG_Tex   g_sheet[3];
 PG_Tex   g_ground[NZONES];
-PG_Tex   g_tex_ball, g_tex_arrow, g_tex_ring;
+PG_Tex   g_tex_ball, g_tex_junk, g_tex_arrow, g_tex_ring;
 PG_Mesh *g_mesh_ball, *g_mesh_cell, *g_mesh_hill, *g_mesh_torus_ring;
 static SDL_Texture *icons[9];
 
@@ -453,6 +453,24 @@ static PG_Tex paint_ball(void)
     for (int i = 0; i < 9; i++) pg_img_star(im, 4.0f + 7.5f * (float)i, 6.0f + 7.0f * (float)((i * 5) % 8), 4.0f, 1.8f, 5, 0.3f * (float)i, RGB(0xFFD23F));
     pg_img_gradient_v(im, 0, 0, 64, 64, PG_ARGB(30, 255, 255, 255), PG_ARGB(50, 0, 0, 60));
     pg_img_noise(im, 5, 17);
+    return ground_tex(im);
+}
+/* the ball's core once things cover it: a jumble of little toys, so gaps between stuck things read as more stuff */
+static PG_Tex paint_junk(void)
+{
+    PG_Image *im = pg_img_new(64, 64, RGB(0x5C4A5A));
+    pg_img_noise(im, 18, 33);
+    static const uint32_t c[10] = { 0xE5392F, 0x2F6FE0, 0xFFC21F, 0x2FBF5A, 0xFF8A1F, 0xB04FE0, 0xF4EFE6, 0x20C5C5, 0xFF6FA8, 0x8C5A32 };
+    for (int i = 0; i < 150; i++) {                           /* packed tight, each with a shadow and a highlight */
+        float x = prf() * 64, y = prf() * 64, r = 2.6f + prf() * 3.2f;
+        uint32_t col = RGB(c[(i * 7) % 10]);
+        int k = (int)(prf() * 4.0f);
+        if (k == 0) { pg_img_disc(im, x + 1.2f, y + 1.2f, r, PG_ARGB(110, 0, 0, 0)); pg_img_disc(im, x, y, r, col); pg_img_disc(im, x - r * 0.35f, y - r * 0.35f, r * 0.35f, PG_ARGB(120, 255, 255, 255)); }
+        else if (k == 1) { float an = prf() * 6.283f, l = 5 + prf() * 8; pg_img_line(im, x + 1, y + 1, x + 1 + cosf(an) * l, y + 1 + sinf(an) * l, 3.0f, PG_ARGB(100, 0, 0, 0)); pg_img_line(im, x, y, x + cosf(an) * l, y + sinf(an) * l, 2.6f, col); }
+        else if (k == 2) { int w = 4 + (int)(prf() * 6), h = 3 + (int)(prf() * 5); pg_img_rect(im, (int)x + 1, (int)y + 1, w, h, PG_ARGB(110, 0, 0, 0)); pg_img_rect(im, (int)x, (int)y, w, h, col); pg_img_rect(im, (int)x, (int)y, w, 1, PG_ARGB(110, 255, 255, 255)); }
+        else pg_img_star(im, x, y, r + 1.2f, r * 0.5f, 5, prf(), col);
+    }
+    pg_img_gradient_v(im, 0, 0, 64, 64, PG_ARGB(24, 255, 255, 255), PG_ARGB(30, 0, 0, 40));
     return ground_tex(im);
 }
 static PG_Tex paint_arrow(void)
@@ -957,9 +975,78 @@ static void bd_windmill(int v)
     for (int k = 0; k < 4; k++) { float a = .6f + 1.5708f * (float)k; b_prim(P_BOX, -sinf(a) * 2.0f, 2.8f + cosf(a) * 2.0f, 2.1f, .45f, 1.9f, .06f, 0, 0, a, 7, pg_rgb(255, 245, 225)); }
     b_prim(SPH_M, 0, 2.8f, 2.0f, .35f, .35f, .35f, 0, 0, 0, 5, W);
 }
+/* ---- animals (sheet 1: tinted white paint, black from the tyre tile). They face +z. ---- */
+#define T_WHITE 15
+#define T_BLACK 10
+static PG_Color tintk(PG_Color c, float k) { return pg_rgb((uint8_t)fminf(255.0f, (float)c.r * k), (uint8_t)fminf(255.0f, (float)c.g * k), (uint8_t)fminf(255.0f, (float)c.b * k)); }
+static void bd_mouse(int v)
+{
+    PG_Color c = v == 0 ? pg_rgb(176, 176, 188) : pg_rgb(186, 146, 112), pk = pg_rgb(255, 168, 186);
+    b_prim(P_SPH_LO, 0, 0, 0, .75f, .6f, 1.1f, 0, 0, 0, T_WHITE, c); b_prim(P_SPH_LO, 0, .25f, 1.0f, .45f, .42f, .55f, 0, 0, 0, T_WHITE, c);
+    b_prim(P_CYL8, .32f, .72f, .9f, .26f, .04f, .26f, 1.5708f, 0, 0, T_WHITE, pk); b_prim(P_CYL8, -.32f, .72f, .9f, .26f, .04f, .26f, 1.5708f, 0, 0, T_WHITE, pk);
+    b_prim(SPH_M, 0, .25f, 1.56f, .1f, .1f, .1f, 0, 0, 0, T_WHITE, pk);
+    b_prim(SPH_M, .18f, .42f, 1.4f, .07f, .07f, .07f, 0, 0, 0, T_BLACK, W); b_prim(SPH_M, -.18f, .42f, 1.4f, .07f, .07f, .07f, 0, 0, 0, T_BLACK, W);
+    b_tube(P_CYL8, 0, -.1f, -1.0f, 0, .25f, -2.0f, .05f, T_WHITE, pk);
+    for (int i = 0; i < 4; i++) b_prim(SPH_M, (i & 1) ? .4f : -.4f, -.5f, (i & 2) ? .5f : -.5f, .15f, .1f, .18f, 0, 0, 0, T_WHITE, pk);
+}
+static void bd_chick(int v)
+{
+    PG_Color c = v == 0 ? pg_rgb(255, 214, 64) : pg_rgb(255, 236, 190), o = pg_rgb(255, 140, 40);
+    b_prim(P_SPH_LO, 0, 0, 0, .8f, .75f, .9f, 0, 0, 0, T_WHITE, c); b_prim(P_SPH_LO, 0, .85f, .35f, .5f, .5f, .5f, 0, 0, 0, T_WHITE, c);
+    b_prim(P_CONE8, 0, .82f, .92f, .14f, .24f, .14f, 1.5708f, 0, 0, T_WHITE, o);
+    b_prim(SPH_M, .2f, 1.0f, .76f, .07f, .07f, .07f, 0, 0, 0, T_BLACK, W); b_prim(SPH_M, -.2f, 1.0f, .76f, .07f, .07f, .07f, 0, 0, 0, T_BLACK, W);
+    b_prim(SPH_M, .74f, .05f, -.05f, .2f, .4f, .55f, 0, 0, 0, T_WHITE, tintk(c, .88f)); b_prim(SPH_M, -.74f, .05f, -.05f, .2f, .4f, .55f, 0, 0, 0, T_WHITE, tintk(c, .88f));
+    b_prim(P_CONE8, .25f, -.82f, .15f, .12f, .14f, .2f, 3.1416f, 0, 0, T_WHITE, o); b_prim(P_CONE8, -.25f, -.82f, .15f, .12f, .14f, .2f, 3.1416f, 0, 0, T_WHITE, o);
+}
+static void bd_puppy(int v)
+{
+    PG_Color c = v == 0 ? pg_rgb(196, 134, 80) : v == 1 ? pg_rgb(244, 222, 180) : pg_rgb(150, 150, 162);
+    PG_Color d = tintk(c, .7f), l = tintk(c, 1.25f);
+    b_prim(P_SPH_LO, 0, 0, 0, .65f, .55f, 1.05f, 0, 0, 0, T_WHITE, c); b_prim(P_SPH_LO, 0, .65f, 1.05f, .5f, .48f, .5f, 0, 0, 0, T_WHITE, c);
+    b_prim(P_SPH_LO, 0, .5f, 1.5f, .26f, .2f, .26f, 0, 0, 0, T_WHITE, l); b_prim(SPH_M, 0, .6f, 1.76f, .09f, .08f, .08f, 0, 0, 0, T_BLACK, W);
+    b_prim(SPH_M, .2f, .82f, 1.46f, .07f, .07f, .07f, 0, 0, 0, T_BLACK, W); b_prim(SPH_M, -.2f, .82f, 1.46f, .07f, .07f, .07f, 0, 0, 0, T_BLACK, W);
+    b_prim(SPH_M, .47f, .55f, 1.0f, .12f, .36f, .22f, 0, 0, .3f, T_WHITE, d); b_prim(SPH_M, -.47f, .55f, 1.0f, .12f, .36f, .22f, 0, 0, -.3f, T_WHITE, d);
+    for (int i = 0; i < 4; i++) b_prim(P_CYL8, (i & 1) ? .35f : -.35f, -.62f, (i & 2) ? .6f : -.6f, .15f, .3f, .15f, 0, 0, 0, T_WHITE, c);
+    b_tube(P_CYL8, 0, .25f, -1.0f, 0, .78f, -1.35f, .08f, T_WHITE, c);
+}
+static void bd_sheep(int v)
+{
+    PG_Color w = v == 0 ? pg_rgb(246, 246, 240) : pg_rgb(236, 224, 204), k = pg_rgb(64, 60, 70);
+    b_prim(P_SPH_LO, 0, 0, 0, .9f, .75f, 1.15f, 0, 0, 0, T_WHITE, w);
+    b_prim(SPH_M, .5f, .38f, .4f, .45f, .42f, .45f, 0, 0, 0, T_WHITE, w); b_prim(SPH_M, -.5f, .38f, -.35f, .45f, .42f, .45f, 0, 0, 0, T_WHITE, w);
+    b_prim(SPH_M, 0, .55f, -.7f, .45f, .4f, .45f, 0, 0, 0, T_WHITE, tintk(w, .96f));
+    b_prim(P_SPH_LO, 0, .28f, 1.15f, .34f, .38f, .45f, 0, 0, 0, T_WHITE, k);
+    b_prim(SPH_M, .38f, .45f, 1.05f, .2f, .08f, .12f, 0, 0, 0, T_WHITE, k); b_prim(SPH_M, -.38f, .45f, 1.05f, .2f, .08f, .12f, 0, 0, 0, T_WHITE, k);
+    b_prim(SPH_M, .17f, .42f, 1.5f, .07f, .07f, .07f, 0, 0, 0, T_WHITE, W); b_prim(SPH_M, -.17f, .42f, 1.5f, .07f, .07f, .07f, 0, 0, 0, T_WHITE, W);
+    for (int i = 0; i < 4; i++) b_prim(P_CYL8, (i & 1) ? .45f : -.45f, -.85f, (i & 2) ? .55f : -.55f, .12f, .35f, .12f, 0, 0, 0, T_WHITE, k);
+}
+static void bd_cow(int v)
+{
+    PG_Color c = v == 0 ? pg_rgb(250, 250, 246) : pg_rgb(176, 112, 70), sp = v == 0 ? pg_rgb(255, 255, 255) : pg_rgb(250, 248, 240);
+    int st = v == 0 ? T_BLACK : T_WHITE;
+    b_prim(P_BEVEL, 0, 0, 0, .75f, .6f, 1.3f, 0, 0, 0, T_WHITE, c);
+    b_prim(SPH_M, .72f, .15f, .3f, .06f, .3f, .42f, 0, 0, 0, st, sp); b_prim(SPH_M, -.72f, -.05f, -.45f, .06f, .34f, .36f, 0, 0, 0, st, sp);
+    b_prim(SPH_M, .2f, .6f, -.55f, .34f, .05f, .3f, 0, 0, 0, st, sp);
+    b_prim(P_BEVEL, 0, .55f, 1.55f, .38f, .35f, .4f, 0, 0, 0, T_WHITE, c); b_prim(P_BEVEL, 0, .4f, 1.95f, .3f, .2f, .12f, 0, 0, 0, T_WHITE, pg_rgb(255, 176, 186));
+    b_prim(P_CONE8, .3f, .98f, 1.5f, .07f, .18f, .07f, 0, 0, -.3f, T_WHITE, pg_rgb(250, 236, 200)); b_prim(P_CONE8, -.3f, .98f, 1.5f, .07f, .18f, .07f, 0, 0, .3f, T_WHITE, pg_rgb(250, 236, 200));
+    b_prim(SPH_M, .52f, .72f, 1.45f, .18f, .08f, .12f, 0, 0, 0, T_WHITE, c); b_prim(SPH_M, -.52f, .72f, 1.45f, .18f, .08f, .12f, 0, 0, 0, T_WHITE, c);
+    b_prim(SPH_M, .22f, .72f, 1.94f, .06f, .06f, .06f, 0, 0, 0, T_BLACK, W); b_prim(SPH_M, -.22f, .72f, 1.94f, .06f, .06f, .06f, 0, 0, 0, T_BLACK, W);
+    for (int i = 0; i < 4; i++) b_prim(P_CYL8, (i & 1) ? .5f : -.5f, -.95f, (i & 2) ? .85f : -.85f, .14f, .4f, .14f, 0, 0, 0, T_WHITE, c);
+    b_tube(P_CYL8, 0, .4f, -1.3f, 0, -.3f, -1.45f, .05f, T_WHITE, c);
+}
+static void bd_elephant(int v)
+{
+    PG_Color c = v == 0 ? pg_rgb(156, 160, 176) : pg_rgb(140, 156, 184), e = tintk(c, .85f);
+    b_prim(P_SPH_LO, 0, 0, 0, 1.0f, .85f, 1.3f, 0, 0, 0, T_WHITE, c); b_prim(P_SPH_LO, 0, .45f, 1.3f, .6f, .6f, .55f, 0, 0, 0, T_WHITE, c);
+    b_tube(P_CYL8, 0, .25f, 1.75f, 0, -.35f, 2.0f, .16f, T_WHITE, c); b_tube(P_CYL8, 0, -.35f, 2.0f, 0, -.75f, 2.22f, .12f, T_WHITE, c);
+    b_prim(P_CYL12, .62f, .5f, 1.1f, .55f, .05f, .6f, 0, 0, 1.5708f, T_WHITE, e); b_prim(P_CYL12, -.62f, .5f, 1.1f, .55f, .05f, .6f, 0, 0, 1.5708f, T_WHITE, e);
+    b_prim(SPH_M, .33f, .66f, 1.74f, .07f, .07f, .07f, 0, 0, 0, T_BLACK, W); b_prim(SPH_M, -.33f, .66f, 1.74f, .07f, .07f, .07f, 0, 0, 0, T_BLACK, W);
+    for (int i = 0; i < 4; i++) b_prim(P_CYL8, (i & 1) ? .55f : -.55f, -.9f, (i & 2) ? .7f : -.7f, .28f, .45f, .28f, 0, 0, 0, T_WHITE, c);
+    b_tube(P_CYL8, 0, .2f, -1.3f, 0, -.3f, -1.45f, .04f, T_WHITE, c);
+}
 static void bd_hill(int v)      { (void)v; b_prim(P_SPH_HI, 0, 0, 0, 1, .5f, 1, 0, 0, 0, 10, pg_rgb(205, 240, 170)); }
 
-typedef struct { const char *name; float size; int zone, count, variants, sheet; void (*build)(int); } TypeDef;
+typedef struct { const char *name; float size; int zone, count, variants, sheet; void (*build)(int); int anim; } TypeDef;
 static const TypeDef DEFS[] = {
     /* name        size  zone count var sheet */
     { "crumb",      .14f, 0, 300, 1, 0, bd_crumb },     { "bead",       .18f, 0, 220, 3, 0, bd_bead },
@@ -990,6 +1077,10 @@ static const TypeDef DEFS[] = {
     { "barn",     26.0f,  4,  40, 1, 2, bd_barn },      { "castle tower",32.0f,4, 40, 1, 2, bd_tower },
     { "office",   31.0f,  4,  30, 3, 2, bd_office },    { "water tower",28.0f,4,  25, 1, 2, bd_watertower },
     { "lighthouse",30.0f, 4,  25, 1, 2, bd_lighthouse },{ "windmill", 30.0f,  4,  25, 1, 2, bd_windmill },
+    /* animals: walk about (anim = CR_*); count is how many live in their zone */
+    { "mouse",      .50f, 0,  16, 2, 1, bd_mouse, CR_MOUSE },   { "chick",     1.30f, 1,  22, 2, 1, bd_chick, CR_CHICK },
+    { "puppy",     3.60f, 2,  22, 3, 1, bd_puppy, CR_PUPPY },   { "sheep",     8.00f, 3,  20, 2, 1, bd_sheep, CR_SHEEP },
+    { "cow",      11.0f,  3,  14, 2, 1, bd_cow, CR_COW },       { "elephant", 24.0f,  4,  12, 2, 1, bd_elephant, CR_ELEPHANT },
     { "hill",    150.0f, -1,   0, 1, 2, bd_hill },
 };
 #define NDEFS ((int)(sizeof DEFS / sizeof DEFS[0]))
@@ -1007,7 +1098,7 @@ static void build_type(int t)
 {
     const TypeDef *d = &DEFS[t];
     TypeInfo *ti = &g_types[t];
-    ti->name = d->name; ti->size = d->size; ti->zone = d->zone; ti->count = d->count; ti->variants = d->variants; ti->sheet = d->sheet;
+    ti->name = d->name; ti->size = d->size; ti->zone = d->zone; ti->count = d->count; ti->variants = d->variants; ti->sheet = d->sheet; ti->anim = d->anim;
     for (int v = 0; v < d->variants; v++) {
         b_begin();
         d->build(v);
@@ -1035,7 +1126,7 @@ void art_init(SDL_Renderer *r)
 {
     g_sheet[0] = paint_sheet(SHEET0); g_sheet[1] = paint_sheet(SHEET1); g_sheet[2] = paint_sheet(SHEET2);
     for (int z = 0; z < NZONES; z++) g_ground[z] = paint_ground(z);
-    g_tex_ball = paint_ball(); g_tex_arrow = paint_arrow(); g_tex_ring = paint_ring();
+    g_tex_ball = paint_ball(); g_tex_junk = paint_junk(); g_tex_arrow = paint_arrow(); g_tex_ring = paint_ring();
     icon_paint(r);
 
     P_SPH_MINI = pg_mesh_sphere(1, 7, 5); P_SPH_LO = pg_mesh_sphere(1, 9, 6); P_SPH_HI = pg_mesh_sphere(1, 13, 9);

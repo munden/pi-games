@@ -4,11 +4,13 @@
 
 Obj g_objs[MAX_OBJS];
 int g_nobjs;
+Mover g_movers[MAX_MOVERS];
+int   g_nmovers;
 
 static int      cell_start[GRID_N * GRID_N + 1];
 static uint16_t cell_idx[MAX_OBJS];
 
-static const float ZONE_MUL[NZONES] = { 1.0f, 1.0f, 1.4f, 2.0f, 2.6f };
+static const float ZONE_MUL[NZONES] = { 1.4f, 1.7f, 1.8f, 2.0f, 2.6f };   /* dense: there is always something just small enough nearby */
 static const float ZONE_EDGE[NZONES + 1] = { 0, 40, 120, 320, 720, WORLD_HALF };
 
 int world_zone(float x, float z)
@@ -57,12 +59,53 @@ static void place_type(int t, int zone, int count)
     }
 }
 
+/* animals go into the mover list: a few per zone, anywhere in their ring */
+static void place_movers(int t, int zone, int count)
+{
+    const TypeInfo *ti = &g_types[t];
+    float inner = ZONE_EDGE[zone], outer = ZONE_EDGE[zone + 1] - 10.0f;
+    for (int k = 0; k < count && g_nmovers < MAX_MOVERS - MAX_LOOSE; k++) {
+        float x = 0, z = 0;
+        for (int tries = 0; tries < 20; tries++) {
+            x = pg_rand_range(-outer, outer); z = pg_rand_range(-outer, outer);
+            if (fmaxf(fabsf(x), fabsf(z)) >= inner) break;
+        }
+        Mover *m = &g_movers[g_nmovers++];
+        memset(m, 0, sizeof *m);
+        m->kind = MV_CRITTER; m->alive = 1; m->type = (uint16_t)t; m->var = (uint8_t)pg_rand_int(0, ti->variants - 1);
+        m->s = ti->size * pg_rand_range(0.9f, 1.1f);
+        m->x = x; m->z = z; m->y = 0;
+        m->yaw = m->tyaw = pg_rand_range(0, PG_TAU);
+        m->timer = pg_rand_range(0.5f, 4.0f); m->gait = pg_rand_range(0, PG_TAU);
+    }
+}
+
+bool world_blocked(float x, float z, float foot, float s)
+{
+    int cx = world_cell_of(x), cz = world_cell_of(z), n;
+    const uint16_t *ids = world_cell(cx, cz, &n);
+    for (int k = 0; k < n; k++) {
+        const Obj *o = &g_objs[ids[k]];
+        if (!o->alive || o->s < 1.3f * s) continue;
+        const TypeInfo *ti = &g_types[o->type];
+        float dx = o->x - x, dz = o->z - z, r = ti->foot * o->s + foot;
+        if (dx * dx + dz * dz < r * r) return true;
+    }
+    return false;
+}
+
 void world_generate(void)
 {
-    g_nobjs = 0;
+    g_nobjs = 0; g_nmovers = 0;
+    memset(g_movers, 0, sizeof g_movers);
     for (int t = 0; t < g_ntypes; t++) {
         const TypeInfo *ti = &g_types[t];
         if (ti->zone < 0) continue;
+        if (ti->anim) {
+            place_movers(t, ti->zone, ti->count);
+            if (ti->zone < NZONES - 1) place_movers(t, ti->zone + 1, ti->count / 3);
+            continue;
+        }
         place_type(t, ti->zone, ti->count);
         if (ti->zone < NZONES - 1) place_type(t, ti->zone + 1, ti->count / 4);
     }
