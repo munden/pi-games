@@ -39,6 +39,10 @@ typedef struct WTrackDefS {
     const WLeg *legs; int nlegs;                            /* chained route (instead of a spine of its own)                      */
     float lead_in, run_out;                                 /* LINK routes: metres before the start line / after the finish line (0 = 60 and 120) */
     float bank_gain, bank_max;                              /* 0 = legacy 2.5 and 0.07 rad                                      */
+    /* ---- world pipeline (locations): all optional */
+    const struct WLoc *loc;                                 /* the location this definition belongs to (kit rules, textures, theme)  */
+    float traffic_per_10s;                                  /* 0 = 2 rural / 4 city                                              */
+    float lap_estimate;                                     /* seconds, 0 = length / 54.7                                         */
 } WTrackDef;
 extern const WTrackDef W_TRACKS[];
 extern const int W_NTRACKS;
@@ -88,7 +92,9 @@ float w_tnoise(uint32_t seed, int x, int y, int w, int h, int cell);
 void  w_tex_env_init(void);
 
 /* ---------------------------------------------------------------- roadside walls, city canyon, gantries (world_walls.c) */
-enum { SC_FA0, SC_FA1, SC_FA2, SC_SHOP, SC_TREE, SC_LOW, SC_OBJ, SC_PROP, SC_SGN, SC_POOL, SC_N };      /* scenery mesh categories, in paint order (far to near) */
+enum { SC_KA0, SC_KA1, SC_KB0, SC_KB1, SC_KC0, SC_KC1, SC_KD0, SC_KD1,                                                 /* location kit sheets: structure, nature, street (world_kit.c) */
+       SC_FA0, SC_FA1, SC_FA2, SC_SHOP, SC_TREE, SC_LOW, SC_OBJ, SC_PROP, SC_SGN, SC_POOL, SC_N };      /* scenery mesh categories, in paint order (far to near) */
+#define SC_K_COUNT 8
 typedef struct { float s, o; int nf, var, shop, neon, tower, lot; } WBld;
 int  w_bld_get(int seg, int side, WBld *b);
 void w_bld_neon(int seg, int side, PG_V3 *centre, float *w, float *pw, PG_V3 *toroad, PG_V3 *across);
@@ -112,9 +118,26 @@ typedef struct {
     int backdrop;                                            /* 0 sea + hills, 1 city + water, 2 mountains + valley            */
     PG_Color ridge_tint, floor_tint;
     float ridge_h;                                           /* ridge height at the horizon, m                                   */
+    /* ---- world pipeline additions (zero = off) */
+    float wet;                                               /* 0..1 wet road: stronger lamp pools and sheen                      */
+    int   weather;                                           /* WW_* (world_weather.c)                                            */
+    float weather_amt;                                       /* 0..1 density                                                      */
+    float tun_pitch, tun_amp;                                /* tunnel lamp rhythm: metres between lamps (0 = 12), brightness swing (0 = 0.5) */
+    PG_Color tun_wall;                                       /* tunnel wall tint (0,0,0 = none)                                   */
+    float shimmer;                                           /* 0..1 sun glitter on the water beside the road (world_atmo.c)      */
+    PG_Color haze;                                           /* colour of far layers, 0 = fog colour                              */
+    int   grade;                                             /* WG_*: a time-of-day preset that fills every field left at zero       */
 } WTheme;
+enum { WG_NONE, WG_DAY, WG_DUSK, WG_NIGHT, WG_DAWN };
+enum { WW_CLEAR, WW_RAIN, WW_SNOW, WW_DUST, WW_FOG };
 const WTheme *w_theme(void);
+const WTheme *w_theme_now(void);                             /* the theme at the player (a blend on a link route); render-time uses */
+void  w_theme_grade(WTheme *out, int grade);                     /* the complete preset of a time of day (day, dusk, night, dawn) */
+void  w_theme_of_index(WTheme *out, int index);              /* a legacy theme as a WTheme */
+void  w_theme_link(const WTheme *b, float s_join, float half, int reversed);   /* link route: blend from the first leg's theme to b around s_join */
+int   w_theme_follow(float s);                               /* per frame; 1 = the blend moved (recolour the sky) */
 void  w_theme_set(int index);
+void  w_theme_use(const WTheme *t);                         /* a location brings its own theme */
 void  w_world_prepare(void);                                 /* after the track data exist: lamp table                         */
 int   w_lamp_count(void);
 float w_lamp_s(int k);

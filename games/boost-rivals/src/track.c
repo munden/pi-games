@@ -12,6 +12,7 @@
  * Every segment is painted far to near in PG3D_BG order (no depth buffer); scenery.c paints its own per-segment meshes from inside
  * br_track_render() through br_scenery_segment(). */
 #include "track_priv.h"
+#include "loc.h"
 
 #include <stdio.h>
 
@@ -47,6 +48,7 @@ int w_track_ground_mat(int type, float y_avg, int base)
 }
 
 /* points from the barrier outward; strip i (between points i and i+1) is painted with out[i].mat */
+static float g_gs;                                           /* route s of the ground cell being built (kit mode can differ along a link route) */
 static int ground_profile(int side, float ye, GPt out[5])
 {
     int region = T->region;
@@ -76,6 +78,11 @@ static int ground_profile(int side, float ye, GPt out[5])
         return 3;
     case BR_SIDE_CITY:
         out[0] = GT(0.0f, ye - 0.15f, W2_PAVE, 255, 255, 255);
+        if (w_kit_active_at(g_gs)) {                                    /* a kit location builds its own blocks: the ground is yards and tarmac, not a far-off city carpet */
+            out[1] = GT(5.0f, ye - 0.15f, W2_PAVE, 175, 168, 170);
+            out[2] = GT(60.0f, ye - 0.15f, W2_PAVE, 120, 116, 124);
+            return 3;
+        }
         out[1] = GT(5.0f, ye - 0.15f, W2_CITY, 255, 255, 255);
         out[2] = GT(60.0f, ye - 0.15f, W2_CITY, 220, 220, 230);
         return 3;
@@ -168,12 +175,14 @@ static PG_Color mulc(PG_Color a, PG_Color t, float m)
     return pg_rgb((uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(b > 255 ? 255 : b));
 }
 
+static float tun_pitch(void) { const WTheme *t = w_theme(); return t->tun_pitch > 2.0f ? t->tun_pitch : 12.0f; }   /* a location may set the lamp rhythm */
+static float tun_amp(void) { const WTheme *t = w_theme(); return t->tun_amp > 0.01f ? t->tun_amp : 0.5f; }
 static float lamp_b(float s, int lod)          /* tunnel lighting pools: 1 under a lamp (every 12 m), 0.5 between; averaged when cells are long */
 {
-    if (lod > 0) return 0.78f;
-    float ph = fmodf(s, 12.0f) / 12.0f;
+    if (lod > 0) return 1.0f - 0.56f * tun_amp();
+    float P = tun_pitch(), ph = fmodf(s, P) / P;
     float t = ph < 0.5f ? ph * 2 : (1 - ph) * 2;
-    return 1.0f - 0.5f * t;
+    return 1.0f - tun_amp() * t;
 }
 
 /* ---- ground beside the road */
@@ -204,8 +213,43 @@ static void ground_strip(BR_MB **mb, const PG_V3 p[4], const PG_Color c[4], int 
     }
 }
 
+/* Beside a fork the ground of one road must not run under (and, with the painter's order, over) the other road: distance from the cell
+ * point A, along the side's lateral direction, to the nearest surface of any other strand of the fork (1e9 when none is near).  Build time only. */
+static float other_road_gap(const BR_TrackPoint *A, int side, float s_a)
+{
+    float best = 1e9f;
+    int nbr = br_track_branch_count();
+    PG_V3 hA = hright(A), tA = pg_v3_norm(pg_v3(A->tan.x, 0, A->tan.z));
+    for (int i = 0; i < nbr; i++) {
+        BR_Branch bb;
+        if (!br_track_branch(i, &bb)) continue;
+        float base, from, to;
+        if (A->strand == 0) {
+            if (s_a < bb.s_from - 90.0f || s_a > bb.s_to + 90.0f) continue;
+            base = bb.s_enter; from = 0.0f; to = bb.len;
+        } else if (A->strand == bb.strand) {
+            base = 0.0f; from = bb.s_from - 90.0f; to = bb.s_to + 90.0f;
+            if (from < 0.0f) from = 0.0f;
+        } else continue;
+        for (float u = from; u <= to; u += 8.0f) {
+            BR_TrackPoint Q;
+            br_track_at(base + u, &Q);
+            PG_V3 hQ = hright(&Q);
+            PG_V3 e[2] = { pg_v3_add(Q.pos, pg_v3_scale(hQ, Q.el)), pg_v3_add(Q.pos, pg_v3_scale(hQ, Q.er)) };
+            for (int k = 0; k < 2; k++) {
+                PG_V3 dlt = pg_v3_sub(e[k], A->pos);
+                if (fabsf(pg_v3_dot(dlt, tA)) > 36.0f) continue;
+                float lat = pg_v3_dot(dlt, hA) * (float)side;
+                if (lat > 0.2f && lat < best) best = lat;
+            }
+        }
+    }
+    return best;
+}
+
 static void ground_cell(BR_MB **mb, float s_a, float cell, int lod)
 {
+    g_gs = s_a + 0.5f * cell;
     BR_TrackPoint A, B;
     float s_b = s_a + cell;
     br_track_at(s_a, &A); br_track_at(s_b, &B);
@@ -218,12 +262,26 @@ static void ground_cell(BR_MB **mb, float s_a, float cell, int lod)
         int type = side < 0 ? A.side_l : A.side_r, typeB = side < 0 ? B.side_l : B.side_r;
         if (type == BR_SIDE_NONE || typeB == BR_SIDE_NONE) continue;
         int open = side < 0 ? BR_XF_OPEN_L : BR_XF_OPEN_R;
-        if ((A.xflags | B.xflags) & open) continue;            /* fork gore / junction opening: no ground on that side here */
+        int gore = 0;
+        if ((A.xflags | B.xflags) & open) {                    /* fork gore / junction opening: no ground on that side here ... */
+            gore = w_kit_active_at(s_a) && ((A.flags & B.flags) & BR_TF_FORK) && !((A.xflags | B.xflags) & BR_XF_JUNC);
+            if (!gore) continue;                               /* ... except in a kit location's fork: the gore is filled from the road edge so no void shows between the roads */
+        }
         float wA = side < 0 ? A.wall_l : A.wall_r, wB = side < 0 ? B.wall_l : B.wall_r;
+        if (gore) { wA = wA > 30.0f ? wA - 30.0f : wA; wB = wB > 30.0f ? wB - 30.0f : wB; }
         GPt ga[5], gb[5];
         float yeA = rowp(&A, side * wA).y, yeB = rowp(&B, side * wB).y;
         int na = ground_profile(type, yeA, ga), nb = ground_profile(typeB, yeB, gb);
         int n = na < nb ? na : nb;
+        if (w_kit_active_at(s_a) && !tun) {                     /* a kit location's fork: stop the ground at the other road's edge */
+            float capA = other_road_gap(&A, side, s_a) - (wA + 0.35f) - 0.8f, capB = other_road_gap(&B, side, s_b) - (wB + 0.35f) - 0.8f;
+            if (capA < 1e8f || capB < 1e8f) {
+                if (capA < 0.4f && capB < 0.4f) continue;
+                if (capA < 0.4f) capA = 0.4f;
+                if (capB < 0.4f) capB = 0.4f;
+                for (int i = 0; i < n; i++) { if (ga[i].o > capA) ga[i].o = capA; if (gb[i].o > capB) gb[i].o = capB; }
+            }
+        }
         PG_V3 hA = hright(&A), hB = hright(&B);
         PG_V3 sa = pg_v3_add(pg_v3(A.pos.x, 0, A.pos.z), pg_v3_scale(hA, side * (wA + 0.35f))), sb = pg_v3_add(pg_v3(B.pos.x, 0, B.pos.z), pg_v3_scale(hB, side * (wB + 0.35f)));
         for (int i = 0; i + 1 < n; i++) {
@@ -304,12 +362,15 @@ static void tunnel_cell(BR_MB *mb, float s_a, float cell, int lod)
         if (j >= 4) { shade0 = 0.55f + 0.30f * (float)(8 - j) / 4.0f; shade1 = 0.55f + 0.30f * (float)(7 - j) / 4.0f; }
         PG_Color c[4];
         float f[4] = { shade0 * la, shade1 * la, shade1 * lb, shade0 * lb };
-        for (int k = 0; k < 4; k++) { float v = f[k] > 1 ? 1 : f[k]; c[k] = pg_rgb((uint8_t)(255 * v), (uint8_t)(238 * v), (uint8_t)(205 * v)); }
+        const WTheme *tw = w_theme();
+        int own = tw->tun_wall.r | tw->tun_wall.g | tw->tun_wall.b;
+        float wr = own ? (float)tw->tun_wall.r : 255.0f, wg = own ? (float)tw->tun_wall.g : 238.0f, wb = own ? (float)tw->tun_wall.b : 205.0f;
+        for (int k = 0; k < 4; k++) { float v = f[k] > 1 ? 1 : f[k]; c[k] = pg_rgb((uint8_t)(wr * v), (uint8_t)(wg * v), (uint8_t)(wb * v)); }
         float t[8] = { uv.u0, uv.v1, uv.u1, uv.v1, uv.u1, uv.v0, uv.u0, uv.v0 };
         br_mb_quad(mb, p, t, c, &inward, 0);
     }
     /* ceiling lamp strip: lamps every 12 m */
-    for (float sl = ceilf(s_a / 12.0f) * 12.0f; sl < s_a + cell - 0.01f; sl += 12.0f) {
+    for (float sl = ceilf(s_a / tun_pitch()) * tun_pitch(); sl < s_a + cell - 0.01f; sl += tun_pitch()) {
         BR_TrackPoint L0, L1;
         br_track_at(sl - 0.6f, &L0); br_track_at(sl + 0.6f, &L1);
         PG_V3 p[4] = { rowh(&L0, -1.0f, 7.1f), rowh(&L0, 1.0f, 7.1f), rowh(&L1, 1.0f, 7.1f), rowh(&L1, -1.0f, 7.1f) };
@@ -564,6 +625,12 @@ static void free_meshes(void)
     for (int k = 0; k < 4; k++) if (g_gb[k]) { br_mb_free(g_gb[k]); g_gb[k] = NULL; }
 }
 
+/* layout index space: see loc.h (0..5 legacy, 6 test, 7 long, 8 chain, 9 kit showroom, 10.. locations, then link routes) */
+static const WTrackDef *legacy_for(int index, int region)
+{
+    int base = region == BR_REGION_CITY ? 2 : region == BR_REGION_MOUNTAIN ? 4 : 0;
+    return &W_TRACKS[base + (index & 1)];
+}
 const WTrackDef *trk_def_of(int index)
 {
     static WTrackDef lng; static int have_long;
@@ -573,8 +640,19 @@ const WTrackDef *trk_def_of(int index)
         return &lng;
     }
     if (index == W_NTRACKS + 2) return trk_chain_test();         /* 8: a chained link route of two ranges */
-    if (index < 0 || index > W_NTRACKS + 2) index = 0;
-    return &W_TRACKS[index];
+    if (index == BR_LAYOUT_KITSHOW) return LOC_kitshow.built ? &LOC_kitshow.track : &W_TEST_TRACK;
+    if (index >= BR_LAYOUT_LOC0 && index < BR_LAYOUT_LINK0) {
+        const WLoc *l = w_loc(index - BR_LAYOUT_LOC0);
+        if (l->built) return &l->track;
+        return legacy_for(index, l->region);                      /* not built yet: a legacy layout of the same region stands in */
+    }
+    if (index >= BR_LAYOUT_LINK0 && index < BR_LAYOUT_COUNT) {
+        const WTrackDef *d = w_link_def(index - BR_LAYOUT_LINK0);
+        if (d) return d;
+        return legacy_for(index, BR_REGION_COAST);
+    }
+    if (index < 0 || index >= BR_LAYOUT_COUNT) index = 0;
+    return &W_TRACKS[index < W_NTRACKS ? index : 0];
 }
 int br_track_route_count(int track) { const WTrackDef *d = trk_def_of(track); return 1 + (d->routes ? d->nroutes : 0); }
 const char *br_track_route_name(int track, int route)
@@ -587,7 +665,7 @@ int br_track_route_index(void) { return cur_route; }
 
 int br_track_load_route(int index, int route, int reverse)
 {
-    if (index < 0 || index > W_NTRACKS + 2) index = 0;
+    if (index < 0 || index >= BR_LAYOUT_COUNT) index = 0;
     int first = (cur < 0);
     free_meshes();
     trk_route_prefer_clear();
@@ -595,15 +673,32 @@ int br_track_load_route(int index, int route, int reverse)
     if (def->nlegs > 0 && route == 0) route = 1;        /* a composed (chained) definition is only its link route */
     cur = index; cur_route = route; cur_rev = reverse;
     w_tex_init();
+    double t_load0 = (double)SDL_GetTicks();
     trk_build_all(def, reverse, route);
-    w_theme_set(def->theme);
+    const WLoc *loc = w_loc_of_def(def);
+    if (loc) w_theme_use(&loc->theme); else w_theme_set(def->theme);
     w_world_prepare();
+    lt_request(loc);                                         /* the location's textures are painted by the first frame (world_ltex.c) */
+    if (loc && def == &loc->track) w_kit_load(loc);
+    else {
+        float r0 = 0, la = 0, lb = 0;
+        if (loc && def->nlegs > 0 && trk_chain_leg(0, &r0, &la, &lb)) w_kit_load_leg(loc, la, lb, r0);     /* a link route: the first leg's kit ... */
+        else w_kit_load(NULL);
+        if (def->nlegs > 1 && trk_chain_leg(1, &r0, &la, &lb)) {                                          /* ... and its theme blends into the second leg's */
+            const WTrackDef *d1 = def->legs[1].def;
+            const WLoc *l1 = NULL;
+            for (int i = 0; i < BR_LOC_COUNT && !l1; i++) { const WLoc *q = w_loc(i); if (q && q->built && d1 == &q->track) l1 = q; }
+            WTheme tb;
+            if (l1) tb = l1->theme; else w_theme_of_index(&tb, d1->theme);
+            w_theme_link(&tb, r0, 170.0f, reverse);
+        }
+    }
     SM = calloc((size_t)NSEGS, sizeof *SM);
     if (!SM) pg_fatal("out of memory (track meshes)");
     g_mb = br_mb_new();
     for (int k = 0; k < 4; k++) g_gb[k] = br_mb_new();
     g_fresh = 1; frame_no = 0;
-    pg_log("track %s%s%s: %.0f m, %d strands, %d segments", def->id, route ? " route " : "", route ? br_track_route_name(index, route) : "", (double)ST[0].n, NST, NSEGS);
+    pg_log("track %s%s%s: %.0f m, %d strands, %d segments, loaded in %.0f ms", def->id, route ? " route " : "", route ? br_track_route_name(index, route) : "", (double)ST[0].n, NST, NSEGS, (double)SDL_GetTicks() - t_load0);
     if (!first) br_scenery_rebuild();
     trk_dev_loaded();
     if (getenv("BR_TAKEFORK")) for (int b = 0; b < br_track_branch_count(); b++) { BR_Branch bb; if (br_track_branch(b, &bb)) br_track_route_prefer(bb.strand, 1); }   /* dev: lookahead takes every fork */
@@ -628,11 +723,12 @@ static int wskip(const char *n) { const char *e = getenv("BR_WSKIP"); return e &
 void br_track_render(SDL_Renderer *r, int phase)
 {
     if (phase == BR_PH_OVERLAY) { trk_dev_render_map(r); return; }
+    if (phase == BR_PH_FX) { if (SM && !trk_dev_map_active()) w_atmo_draw(); return; }
     if (phase != BR_PH_WORLD || !SM) return;
     {   /* dev only: BR_TRACKSWAP=n loads the next layout after n frames (exercises the rebuild path under the sanitizers) */
         static int frames = 0, swap_at = -2;
         if (swap_at == -2) { const char *e = getenv("BR_TRACKSWAP"); swap_at = e ? atoi(e) : -1; }
-        if (swap_at > 0 && ++frames == swap_at) { br_track_load((cur + 1) % (W_NTRACKS + 3)); return; }
+        if (swap_at > 0 && ++frames % swap_at == 0) { br_track_load((cur + 1) % BR_LAYOUT_COUNT); return; }
     }
     if (trk_dev_map_active()) return;                    /* the top-down debug map replaces the 3D world */
     const BR_View *v = br_view();
@@ -652,7 +748,7 @@ void br_track_render(SDL_Renderer *r, int phase)
         }
         sm->used = frame_no;
         float d = vis.dist[i];
-        int lod = d < 70.0f ? 0 : d < 200.0f ? 1 : 2;
+        int lod = d < 42.0f ? 0 : d < 110.0f ? 1 : 2;
         int rl = d < RLOD_D[0] ? 0 : d < RLOD_D[1] ? 1 : d < RLOD_D[2] ? 2 : 3;
         BR_TrackPoint M; br_track_at(br_track_seg_mid(sg), &M);
         PG_V3 to_eye = pg_v3_sub(v->eye, M.pos);
