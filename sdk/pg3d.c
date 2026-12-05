@@ -5,7 +5,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define ATLAS     1024
+#define ATLAS     1024          /* width  */
+#define ATLAS_H   2048          /* height: VideoCore IV's largest texture side */
+#define SHELVES   64
 #define MAXV      8192
 #define MAX_MAIN  20000
 #define MAX_BG    8000
@@ -82,7 +84,8 @@ static inline double now_ms(void) { return (double)SDL_GetPerformanceCounter() *
 #define CPU_END()   (cpu_acc_ms += now_ms() - cpu_t0_)
 
 static SDL_Texture *atlas;
-static int ax, ay, arow;
+static struct { int y, h, x; } shelf[SHELVES];      /* rows of the atlas; a texture goes in the row it fits best */
+static int n_shelf, atlas_y;
 static PG_Tex builtin[PG3D_TEX_COUNT], white_tex;
 
 static Tri *bg_t, *main_t, *add_t;
@@ -94,14 +97,22 @@ static SDL_Vertex *vbuf;
 PG_Tex pg3d_texture(const PG_Image *img)
 {
     if (!atlas) pg_fatal("pg3d_texture called before init");
-    int w = img->w + 2, h = img->h + 2;
-    if (ax + w > ATLAS) { ax = 0; ay += arow; arow = 0; }
-    if (ay + h > ATLAS || w > ATLAS) pg_fatal("texture atlas full (%dx%d); use fewer/smaller textures", ATLAS, ATLAS);
-    SDL_Rect r = { ax + 1, ay + 1, img->w, img->h };
+    int w = img->w + 2, h = img->h + 2, best = -1;
+    if (w > ATLAS || h > ATLAS_H) pg_fatal("texture too large for the atlas (%dx%d)", img->w, img->h);
+    for (int i = 0; i < n_shelf; i++)
+        if (shelf[i].h >= h && shelf[i].x + w <= ATLAS && (best < 0 || shelf[i].h < shelf[best].h)) best = i;
+    if (best >= 0 && shelf[best].h > h + h / 2 && atlas_y + h <= ATLAS_H && n_shelf < SHELVES) best = -1;   /* too tall a row: open a new one */
+    if (best < 0) {
+        if (atlas_y + h > ATLAS_H || n_shelf >= SHELVES) pg_fatal("texture atlas full (%dx%d); use fewer/smaller textures", ATLAS, ATLAS_H);
+        best = n_shelf++;
+        shelf[best].y = atlas_y; shelf[best].h = h; shelf[best].x = 0;
+        atlas_y += h;
+    }
+    SDL_Rect r = { shelf[best].x + 1, shelf[best].y + 1, img->w, img->h };
     SDL_UpdateTexture(atlas, &r, img->px, img->w * 4);
-    PG_Tex t = { ((float)r.x + 0.02f) / ATLAS, ((float)r.y + 0.02f) / ATLAS,
-                 ((float)(r.x + r.w) - 0.02f) / ATLAS, ((float)(r.y + r.h) - 0.02f) / ATLAS };
-    ax += w; if (h > arow) arow = h;
+    PG_Tex t = { ((float)r.x + 0.02f) / ATLAS, ((float)r.y + 0.02f) / ATLAS_H,
+                 ((float)(r.x + r.w) - 0.02f) / ATLAS, ((float)(r.y + r.h) - 0.02f) / ATLAS_H };
+    shelf[best].x += w;
     return t;
 }
 
@@ -110,13 +121,13 @@ PG_Tex pg3d_builtin(int which) { return builtin[which >= 0 && which < PG3D_TEX_C
 
 void pg3d_init(SDL_Renderer *r)
 {
-    atlas = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, ATLAS, ATLAS);
+    atlas = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, ATLAS, ATLAS_H);
     if (!atlas) pg_fatal("atlas: %s", SDL_GetError());
-    uint32_t *zero = calloc((size_t)ATLAS * ATLAS, 4);
+    uint32_t *zero = calloc((size_t)ATLAS * ATLAS_H, 4);
     if (zero) { SDL_UpdateTexture(atlas, NULL, zero, ATLAS * 4); free(zero); }
     SDL_SetTextureBlendMode(atlas, SDL_BLENDMODE_BLEND);
     SDL_SetTextureScaleMode(atlas, SDL_ScaleModeNearest);
-    ax = ay = arow = 0;
+    n_shelf = 0; atlas_y = 0;
 
     bg_t = malloc(sizeof(Tri) * MAX_BG); main_t = malloc(sizeof(Tri) * MAX_MAIN); add_t = malloc(sizeof(Tri) * MAX_ADD);
     order = malloc(sizeof(uint16_t) * MAX_MAIN); vbuf = malloc(sizeof(SDL_Vertex) * CHUNK * 3);
