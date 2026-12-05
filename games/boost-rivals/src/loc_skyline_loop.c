@@ -71,8 +71,8 @@ static const WProfile prof[] = {
     { 2, 2, 3.2f, 0, MED_DOUBLE, EDGE_KERB, EDGE_KERB, 3.0f, 3.0f, 0, 0, PF_NOARROWS },
     /* 9 stadium forecourt: wide pavements */
     { 3, 3, 3.6f, 4.0f, MED_KERB, EDGE_KERB, EDGE_KERB, 5.5f, 5.5f, 0, 0, 0 },
-    /* 10 neon strip with parking */
-    { 2, 2, 3.4f, 0, MED_DOUBLE, EDGE_KERB, EDGE_KERB, 3.0f, 3.0f, 2.3f, 2.3f, PF_PARKED },
+    /* 10 neon strip: wide pavements, the shop rows come right up to them */
+    { 2, 2, 3.5f, 0, MED_DOUBLE, EDGE_KERB, EDGE_KERB, 4.0f, 4.0f, 0, 0, 0 },
 };
 static const WPSec ps[] = {
     { 0, 0, 0 }, { 560, 1, 70 }, { 1180, 0, 60 }, { 1340, 2, 50 }, { 1680, 4, 60 }, { 2030, 3, 40 }, { 2275, 4, 50 }, { 2660, 9, 70 },

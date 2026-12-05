@@ -63,7 +63,7 @@ static const WProfile prof[] = {
     { 3, 3, 3.5f, 5.0f, MED_KERB, EDGE_JERSEY, EDGE_JERSEY, 0, 0, 0, 0, 0 },
 };
 static const WPSec ps[] = {
-    { 0, 1, 0 }, { 330, 0, 80 }, { 1980, 2, 40 }, { 2250, 0, 60 }, { 4880, 3, 40 }, { 5460, 5, 60 }, { 6320, 0, 50 },
+    { 0, 1, 0 }, { 330, 0, 80 }, { 1980, 2, 40 }, { 2230, 5, 50 }, { 3340, 0, 60 }, { 4880, 3, 40 }, { 5460, 5, 60 }, { 6320, 0, 50 },
 };
 static const WKnotF fk_offs[] = { { 0.1f, 8.0f }, { 0.35f, 30.0f }, { 0.65f, 30.0f }, { 0.9f, 8.0f } };
 static const WBranch br[] = { { 2300, 3300, 4, fk_offs, 4, NULL, 0, BR_SIDE_CITY, BR_SIDE_CITY, 0, 1, 0 } };
