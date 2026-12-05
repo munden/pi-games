@@ -90,7 +90,12 @@ int br_ai_spawn(int slot_hint, int car_class, float s, float d, float speed)
     if (idx < 0) return -1;
     BR_Car *c = &br_cars()[idx];
     br_car_set_class(c, car_class);
-    c->model = BR_MODEL_PLAYER; c->paint = idx;
+    {   /* a model of the right class, a different one per rival where the class has several */
+        int pick[BR_NUM_RACE_MODELS], n = 0;
+        for (int m = 0; m < BR_NUM_RACE_MODELS; m++) if (br_cars_model_class(m) == car_class) pick[n++] = m;
+        c->model = n ? pick[idx % n] : BR_MODEL_PLAYER;
+        c->paint = idx + idx / (n ? n : 1);
+    }
     br_car_place(c, s, d, speed, 1);
     int k = (slot_hint > 0 ? slot_hint - 1 : idx - 1) % 7;
     Rival *r = &rv[idx];

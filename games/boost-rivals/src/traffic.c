@@ -111,7 +111,15 @@ static int spawn_one(float s_ahead)
     if (idx < 0) return -1;
     BR_Car *c = &br_cars()[idx];
     c->half_len = vi->half_len; c->half_wid = vi->half_wid; c->mass = vi->mass;
-    c->model = BR_MODEL_PLAYER; c->paint = pg_rand_int(0, 15);
+    static const int MODEL_OF[BR_VEH_COUNT] = { BR_TRAF_SMALL, BR_TRAF_ESTATE, BR_TRAF_VAN, BR_TRAF_PICKUP, BR_TRAF_COACH, BR_TRAF_BOX, BR_TRAF_ARTIC };
+    c->model = MODEL_OF[vc];
+    if (vc == BR_VEH_ESTATE && pg_randf() < 0.4f) c->model = BR_TRAF_TAXI;
+    c->paint = pg_rand_int(0, 15);
+    {   /* the collision box follows the drawn vehicle, so a touch looks like a touch */
+        float hl = 0, hw = 0;
+        br_cars_dims(c->model, &hl, &hw, NULL);
+        if (hl > 0.5f && hw > 0.3f) { c->half_len = hl; c->half_wid = hw; }
+    }
     float v = pg_rand_range(vi->v_min, vi->v_max);
     float d = br_lane_centre(lane);
     br_car_place(c, s, d, v, dir);
