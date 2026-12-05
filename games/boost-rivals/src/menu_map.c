@@ -250,16 +250,16 @@ static void draw_world(SDL_Renderer *r, float a)
     gx_slab_edge(r, 24, sy, 912, sh, 12, 2, GXA(70, 214, 255, 200));
     int built = br_tour_loc_built(sel_loc), open = built && br_tour_loc_open(sel_loc, NULL, 0);
     int lh, lt, lg; br_tour_loc_medals(sel_loc, &lh, &lt, &lg);
-    ftext(r, 52, sy + 6, 20, 330, GX_WHITE, GXC(170, 205, 255), GXT_LEFT, br_loc_title(sel_loc));
+    ftext(r, 52, sy + 4, 18, 330, GX_WHITE, GXC(170, 205, 255), GXT_LEFT, br_loc_title(sel_loc));
     const char *lm = built ? br_loc_landmark(sel_loc) : "";
-    if (lm && lm[0]) { snprintf(b, sizeof b, "LANDMARK  %s", lm); ftext(r, 52, sy + 29, 10, 330, GX_LAV, GX_LAV, GXT_LEFT | GXT_NOSHADOW, b); }
-    else gx_text(r, 52, sy + 29, 10, GX_LAV, GX_LAV, GXT_LEFT | GXT_NOSHADOW, br_region_title(region_of(sel_loc)));
+    if (lm && lm[0]) { snprintf(b, sizeof b, "LANDMARK  %s", lm); ftext(r, 52, sy + 28, 10, 330, GX_LAV, GX_LAV, GXT_LEFT | GXT_NOSHADOW, b); }
+    else gx_text(r, 52, sy + 28, 10, GX_LAV, GX_LAV, GXT_LEFT | GXT_NOSHADOW, br_region_title(region_of(sel_loc)));
     if (built) {
         snprintf(b, sizeof b, "%d/%d", lh, lt);
         gx_medal(r, lg > 0 ? 3 : lh > 0 ? 1 : 0, 440, sy + 22, 22, 0.0f);
-        gx_text(r, 460, sy + 14, 16, GX_WHITE, GXC(210, 225, 255), GXT_LEFT | GXT_NOSHADOW, b);
+        gx_text(r, 460, sy + 7, 16, GX_WHITE, GXC(210, 225, 255), GXT_LEFT | GXT_NOSHADOW, b);
         snprintf(b, sizeof b, "%d GOLD", lg);
-        gx_text(r, 460, sy + 32, 10, GX_GOLD, GXC(255, 190, 70), GXT_LEFT | GXT_NOSHADOW, b);
+        gx_text(r, 460, sy + 29, 10, GX_GOLD, GXC(255, 190, 70), GXT_LEFT | GXT_NOSHADOW, b);
     }
     char why[96] = "";
     if (!built) snprintf(why, sizeof why, "NOT BUILT YET");
@@ -307,7 +307,7 @@ static void draw_loc(SDL_Renderer *r, float a)
     float ry = y0 + 184;
     gx_rect_grad(r, lx, ry - 8, lw, y0 + ph - ry + 8, GXA(4, 6, 24, 215), GXA(4, 6, 24, 240));
     gx_text(r, lx + 14, ry, 11, GX_LAV, GX_LAV, GXT_LEFT | GXT_NOSHADOW, "ROUTES");
-    gx_text(r, lx + 196, ry, 10, GX_LAV, GX_LAV, GXT_RIGHT | GXT_NOSHADOW, "LENGTH");
+    gx_text(r, lx + 214, ry, 10, GX_LAV, GX_LAV, GXT_RIGHT | GXT_NOSHADOW, "LENGTH");
     gx_text(r, lx + lw - 12, ry, 10, GX_LAV, GX_LAV, GXT_RIGHT | GXT_NOSHADOW, "BEST");
     gx_rect(r, lx + 10, ry + 15, lw - 20, 1, GXA(160, 190, 255, 120));
     if (nev > 0) {
@@ -324,10 +324,10 @@ static void draw_loc(SDL_Renderer *r, float a)
             size_t nl = strlen(nm);
             if (nl > 8 && !strcmp(nm + nl - 8, " REVERSE")) nm[nl - 8] = 0;
             if (!strncmp(nm, "LINK TO ", 8)) memmove(nm + 3, nm + 8, strlen(nm + 8) + 1), memcpy(nm, "TO ", 3);
-            ftext(r, lx + 36, yy, 10, 110, on ? GX_WHITE : GXC(220, 230, 255), on ? GX_WHITE : GXC(170, 190, 240), GXT_LEFT | GXT_NOSHADOW, nm);
+            ftext(r, lx + 36, yy, 10, 118, on ? GX_WHITE : GXC(220, 230, 255), on ? GX_WHITE : GXC(170, 190, 240), GXT_LEFT | GXT_NOSHADOW, nm);
         }
         kmtext(b, sizeof b, rts[i].len_m);
-        gx_text(r, lx + 196, yy + 1, 10, GXC(200, 214, 250), GXC(200, 214, 250), GXT_RIGHT | GXT_NOSHADOW, b);
+        gx_text(r, lx + 214, yy + 1, 10, GXC(200, 214, 250), GXC(200, 214, 250), GXT_RIGHT | GXT_NOSHADOW, b);
         if (rts[i].best_ms) { gx_fmt_time(b, sizeof b, (float)rts[i].best_ms / 1000.0f, 1); gx_text(r, lx + lw - 12, yy, 11, GX_GOLD, GXC(255, 190, 70), GXT_RIGHT | GXT_NOSHADOW, b); }
         else gx_text(r, lx + lw - 12, yy, 11, GX_GREY, GX_GREY, GXT_RIGHT | GXT_NOSHADOW, "--");
     }
