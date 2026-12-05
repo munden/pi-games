@@ -390,6 +390,49 @@ void     br_auto_controls(BR_Car *c, BR_Controls *out);   /* what the autopilot 
  * Phase 2: this block belongs to T2. Append new shared declarations HERE and nowhere else in this file.
  * Everything above the phase-2 blocks is frozen. */
 
+/* ---- tracks.  Six layouts (two per region), selected at start by the dev env var BR_TRACK=n (0..5) or by br_track_load().
+ * Every query above (br_track_at, br_track_nearest, br_track_feature ...) answers for the LOADED track.  All layouts keep the
+ * 4-lane model (BR_LANES, BR_ROAD_HALF), are closed loops with no junctions and no crossings at road level, and stay below
+ * BR_MAX_SEGS * BR_SEG_LEN = 6144 m. */
+enum { BR_REGION_COAST, BR_REGION_CITY, BR_REGION_MOUNTAIN };
+enum { BR_TF_UNDERPASS = 16, BR_TF_DAM = 32, BR_TF_VIADUCT = 64, BR_TF_WIDE = 128 };        /* more BR_TrackPoint.flags (a viaduct also has BR_TF_BRIDGE) */
+enum { BR_SIDE_CITY = 4, BR_SIDE_ROCKCUT, BR_SIDE_FOREST, BR_SIDE_DROP, BR_SIDE_WATER, BR_SIDE_DAMFACE };   /* more BR_SIDE_* */
+
+int         br_track_count(void);                    /* 6 */
+int         br_track_load(int index);                /* rebuild track + scenery for another layout (not per frame: ~0.5 s); 0 on success */
+int         br_track_index(void);                    /* the loaded layout */
+const char *br_track_id(int index);                  /* "coast-a" "coast-b" "city-a" "city-b" "mountain-a" "mountain-b"; no display names */
+int         br_track_region(int index);              /* BR_REGION_* */
+
+typedef struct {
+    int   traffic_class;       /* 0 rural, 1 city                                                                         */
+    float traffic_per_10s;     /* target vehicles passed per 10 s at cruising speed: 2 rural, 4 city                       */
+    int   lanes;               /* 4 (2 each way); city layouts are also 4: see the report on three-lane / divided sections */
+    float start_speed;         /* rolling start speed, m/s (about 80 km/h)                                                 */
+    float lap_estimate;        /* seconds for a mid-class car at cruise with some boost                                    */
+    float length;              /* m                                                                                         */
+    int   region;
+    int   junction_free;       /* always 1: no junctions, no side roads, no level crossings anywhere                        */
+} BR_TrackRules;
+const BR_TrackRules *br_track_rules(void);
+int  br_track_traffic_ok(float s);                   /* 0 where traffic must not spawn (jump landing, underpass, tunnel mouths) */
+
+typedef struct { float s, d; int lane, row; } BR_GridSlot;   /* a rolling-start slot: s is wrapped, behind the line; row 0 = front */
+int  br_track_grid(int n, BR_GridSlot *out);         /* up to 6 slots, slot 3 is the player's (4th); returns the count          */
+
+typedef struct { float s, d, yaw; PG_V3 pos; int safe; } BR_Respawn;
+void br_track_respawn(float s, BR_Respawn *out);     /* road centre of the player's half (d = 3.6), heading along the track, never inside a jump */
+
+typedef struct { float d[BR_LANES]; int dir[BR_LANES]; } BR_Lanes;
+void br_track_lanes(float s, BR_Lanes *out);         /* lane centre offsets and directions at s (constant today; ask here, not the constants) */
+
+enum { BR_LIGHT_LAMP, BR_LIGHT_TUNNEL, BR_LIGHT_NEON, BR_LIGHT_REFLECTOR, BR_LIGHT_SIGN, BR_LIGHT_CHEVRON };
+typedef struct { PG_V3 pos; PG_Color col; float size; int kind; float s; } BR_Light;
+/* the glow sprites the world draws (roadside lamps, tunnel strips, neon, reflectors, signs) near an eye point and in front of it,
+ * for effects that want to react to them (lens streaks, bloom).  Returns the count written (<= max). */
+int  br_world_lights(PG_V3 eye, PG_V3 fwd, float max_dist, BR_Light *out, int max);
+void br_scenery_rebuild(void);                       /* called by br_track_load */
+
 /* end of T2 additions */
 
 
