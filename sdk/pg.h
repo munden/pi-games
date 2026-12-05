@@ -51,6 +51,13 @@ typedef struct PG_Game {
     void (*update)(void);                /* fixed 60 Hz simulation tick. Read pg_touches() here */
     void (*render)(SDL_Renderer *r);     /* draw one frame into the canvas (call pg3d_* then pg3d_end) */
     void (*shutdown)(void);              /* free everything you allocated (may be NULL) */
+    int  canvas_scale;                   /* 0/1: the usual 960x540 canvas. 2: a native 1920x1080 canvas, shown 1:1 on a
+                                            1080p display instead of being stretched. Touch, layout and pg_* helpers
+                                            stay in 960x540 units (the SDK sets a render scale of 2 before render());
+                                            call SDL_RenderSetScale(r, 1, 1) to draw native pixels. Opt-in per game,
+                                            made for 2D games: headless, SDL's software renderer drops textured
+                                            triangles over ~2000 px across, so big pg3d floors and walls vanish from
+                                            screenshots at scale 2 (the device's GLES2 renderer has no such limit). */
 } PG_Game;
 
 int      pg_run(const PG_Game *game, int argc, char **argv);   /* returns the process exit code */
@@ -58,8 +65,10 @@ void     pg_quit(void);                  /* ask the main loop to finish (parents
 uint64_t pg_ticks(void);                 /* update ticks since start (60 per second) */
 float    pg_time(void);                  /* pg_ticks()/60 in seconds */
 float    pg_frame_ms(void);              /* smoothed CPU ms per frame (update+render): degrade gracefully if > 12 */
-SDL_Texture *pg_canvas(void);            /* the 960x540 render target; restore it with SDL_SetRenderTarget(r, pg_canvas())
-                                            if render() ever draws into another texture */
+SDL_Texture *pg_canvas(void);            /* the render target: 960x540, or 1920x1080 with canvas_scale = 2. If render() ever
+                                            draws into another texture, come back with pg_canvas_restore(r) */
+int  pg_canvas_scale(void);              /* 1, or 2 for a game that asked for the native 1080p canvas */
+void pg_canvas_restore(SDL_Renderer *r); /* target = the canvas, render scale = pg_canvas_scale() */
 
 void pg_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));    /* stderr; never per frame */
 void pg_fatal(const char *fmt, ...) __attribute__((format(printf, 1, 2), noreturn));  /* unrecoverable init errors only */

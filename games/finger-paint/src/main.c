@@ -1,9 +1,12 @@
 /* finger-paint - a 16-bit console paint program. Every finger paints; up to ten at once.
  *
  * Look (maintainer request): a retro pixel-art paint screen instead of the 3D easel. A steel palette bar of glossy
- * paint balls along the top, a framed sheet in the middle, and a magenta tool bar along the bottom. All art is painted
- * once at init at half resolution (480x270 "art pixels", 2 canvas px each) and drawn with nearest scaling, so it stays
- * crisp and chunky. The sheet uses the same pixel size, and its strokes are hard-edged pixel discs.
+ * paint balls along the top, a framed sheet in the middle, and a magenta tool bar along the bottom.
+ * Resolution (maintainer request): the game asks the SDK for its native 1920x1080 canvas (canvas_scale = 2), so on a
+ * 1080p display nothing is stretched. Layout and touch stay in the usual 960x540 canvas units; render() switches the
+ * render scale to 1 and draws native pixels. All art is painted once at init on a 480x270 grid of "art pixels" (4x4
+ * native pixels each) and drawn with nearest scaling, so it stays crisp and chunky. The sheet is twice as fine:
+ * 928x324 paint pixels of 2x2 native pixels, with hard-edged strokes.
  *
  * The paper is a CPU pixel buffer (plus a "wet" mask of where paint is). Strokes are capsules stamped into it, and
  * because the pixels are readable the paint can mix and be smudged. Only the rectangle that changed is uploaded.
@@ -26,10 +29,16 @@
 #define BOT_Y    (ART_H - BAR_H)      /* 222 */
 #define PAPER_AX 8
 #define PAPER_AY 54
-#define PAPER_W  464                  /* paper buffer, in art px */
-#define PAPER_H  162
+#define PAPER_AW 464                  /* the sheet, in art px */
+#define PAPER_AH 162
+#define PP       2                    /* paint pixels per art px: the sheet is twice as fine as the art */
+#define PAPER_W  (PAPER_AW * PP)      /* paper buffer: 928x324 paint pixels */
+#define PAPER_H  (PAPER_AH * PP)
+#define CPP      ((float)PX / PP)     /* canvas px per paint pixel (1) */
 #define PAPER_X  (PAPER_AX * PX)      /* canvas rect of the paper */
 #define PAPER_Y  (PAPER_AY * PX)
+#define PAPER_CW (PAPER_AW * PX)
+#define PAPER_CH (PAPER_AH * PX)
 #define PAPER_RGB 0xFFFAF8F2u
 
 #define N_POTS      9                 /* 0..6 colours, 7 rainbow, 8 bare finger (smudge only) */
@@ -48,7 +57,7 @@ static const int tool_ax[N_TOOLS] = { 52, 100, 148, 216, 284, 368 };    /* left 
 typedef struct { bool on; int pot; float r, g, b, hue, load, radius; } Brush;
 
 static const uint32_t pot_rgb[7] = { 0xE8312F, 0xFF8A1E, 0xFFD21F, 0x35B84B, 0x2E7BEA, 0x8A4BD8, 0x6B4226 };
-static const float size_r[3] = { 3.0f, 6.0f, 11.0f };        /* paper px */
+static const float size_r[3] = { 6.0f, 12.0f, 22.0f };       /* paint pixels */
 
 #define RB_FRAMES 16
 static SDL_Texture *paper, *t_chrome, *t_ball[7], *t_rainbow[RB_FRAMES], *t_tile, *t_tile_sel, *t_hand, *t_mix, *t_sheet;
@@ -60,6 +69,9 @@ static Brush brush[PG_MAX_TOUCH];
 static int cur_pot = 4, last_paint = 4, cur_size = 1, wipe, idle_ticks;
 static bool mixing, painted;
 static float pot_kick[N_POTS], tool_kick[N_TOOLS], bud_kick, bud_look_x, bud_look_y, rainbow_hue;
+
+static int NS = 1;                /* native px per canvas px: 2 on the 1080p canvas */
+static float U = PX;              /* native px per art px */
 
 static float ball_cx(int i) { return (float)(CELL + CELL / 2 + CELL * i); }    /* art px */
 static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -208,10 +220,10 @@ static PG_Image *paint_chrome(void)
     /* --- middle: dark surround and a framed sheet */
     for (int y = BAR_H; y < BOT_Y; y++) for (int x = 0; x < ART_W; x++) if (((x + y) & 3) == 0 && (y & 1)) P(m, x, y, A(0x1D2029));
     int fx = PAPER_AX, fy = PAPER_AY;
-    R(m, fx - 4 + 3, fy - 4 + 3, PAPER_W + 8, PAPER_H + 8, A(0x08090C));              /* drop shadow */
-    R(m, fx - 4, fy - 4, PAPER_W + 8, PAPER_H + 8, A(0x0A0A10));
-    bevel(m, fx - 3, fy - 3, PAPER_W + 6, PAPER_H + 6, A(0xB4B8C4), A(0xE6E8EE), A(0x7A8092), 1);
-    R(m, fx - 1, fy - 1, PAPER_W + 2, PAPER_H + 2, A(0x0A0A10));
+    R(m, fx - 4 + 3, fy - 4 + 3, PAPER_AW + 8, PAPER_AH + 8, A(0x08090C));            /* drop shadow */
+    R(m, fx - 4, fy - 4, PAPER_AW + 8, PAPER_AH + 8, A(0x0A0A10));
+    bevel(m, fx - 3, fy - 3, PAPER_AW + 6, PAPER_AH + 6, A(0xB4B8C4), A(0xE6E8EE), A(0x7A8092), 1);
+    R(m, fx - 1, fy - 1, PAPER_AW + 2, PAPER_AH + 2, A(0x0A0A10));
 
     /* --- bottom bar: raspberry enamel */
     grad(m, 0, BOT_Y, ART_W, BAR_H, A(0xE85AA6), A(0x9C1E62), 5);
@@ -429,8 +441,8 @@ static float sample(float x, float y, float *r, float *g, float *b)
 {
     int cx = (int)x, cy = (int)y, n = 0;
     float sr = 0, sg = 0, sb = 0, sw = 0;
-    for (int j = -2; j <= 2; j += 2)
-        for (int i = -2; i <= 2; i += 2) {
+    for (int j = -3; j <= 3; j += 3)
+        for (int i = -3; i <= 3; i += 3) {
             int px = cx + i, py = cy + j;
             if (px < 0 || py < 0 || px >= PAPER_W || py >= PAPER_H) continue;
             float w = (float)wet[py * PAPER_W + px] * (1.0f / 255.0f);
@@ -487,7 +499,11 @@ static int init(SDL_Renderer *r)
     t_hand = tex(r, paint_hand());
     t_mix = tex(r, paint_mix());
     t_sheet = tex(r, paint_sheet());
-    for (int k = 0; k < 3; k++) { t_dot[k] = tex(r, paint_disc(size_r[k] + (k == 0 ? 0.5f : 0.0f), false)); t_ring[k] = tex(r, paint_disc(size_r[k] + 3.0f, true)); }
+    for (int k = 0; k < 3; k++) {                         /* art px: a brush dot of the real size, and the finger ring */
+        float ar = size_r[k] / PP;
+        t_dot[k] = tex(r, paint_disc(ar + (k == 0 ? 0.5f : 0.0f), false));
+        t_ring[k] = tex(r, paint_disc(ar + 3.0f, true));
+    }
     t_star = tex(r, paint_star());
     m = pg_img_new(30, 30, 0);                                                        /* shine on the colour window */
     R(m, 2, 2, 7, 2, A(0xFFFFFF)); R(m, 2, 2, 2, 7, A(0xFFFFFF)); P(m, 5, 5, A(0xFFFFFF)); R(m, 24, 26, 3, 1, 0x80FFFFFF);
@@ -502,7 +518,7 @@ static int init(SDL_Renderer *r)
 static int hit(float x, float y)
 {
     if (y < PAPER_Y && x >= CELL * PX && x < (ART_W - CELL) * PX) return (int)(x / (CELL * PX)) - 1;
-    if (y >= PAPER_Y + PAPER_H * PX) {
+    if (y >= PAPER_Y + PAPER_CH) {
         int best = -1;
         float bd = 1e9f;
         for (int k = 0; k < N_TOOLS; k++) {
@@ -534,7 +550,7 @@ static void update(void)
         Brush *b = &brush[i];
         if (f->state == PG_TOUCH_NONE) { b->on = false; continue; }
         any = true;
-        float x = (f->x - PAPER_X) / PX, y = (f->y - PAPER_Y) / PX;
+        float x = (f->x - PAPER_X) / CPP, y = (f->y - PAPER_Y) / CPP;
         if (f->state == PG_TOUCH_DOWN) {
             b->on = false;
             int h = hit(f->x, f->y);
@@ -557,10 +573,10 @@ static void update(void)
             else { stamp(x, y, x, y, b->radius, b->r, b->g, b->b, 1.0f, false); painted = true; }
             bud_look_x = x / PAPER_W; bud_look_y = y / PAPER_H;
         } else if (b->on) {
-            float ox = (f->px - PAPER_X) / PX, oy = (f->py - PAPER_Y) / PX, d = hypotf(x - ox, y - oy);
-            if (d > 0.25f) {
+            float ox = (f->px - PAPER_X) / CPP, oy = (f->py - PAPER_Y) / CPP, d = hypotf(x - ox, y - oy);
+            if (d > 0.3f) {
                 /* look just ahead of the brush, otherwise it only ever finds the paint it laid down a moment ago */
-                float ahead = (b->radius + 3.0f) / d, sr = 0, sg = 0, sb = 0;
+                float ahead = (b->radius + 5.0f) / d, sr = 0, sg = 0, sb = 0;
                 float w = sample(x + (x - ox) * ahead, y + (y - oy) * ahead, &sr, &sg, &sb);
                 if (b->pot == POT_FINGER) {                /* smudge: carry what is under the finger and drag it along */
                     if (w > 0) {
@@ -569,9 +585,9 @@ static void update(void)
                         if (w > b->load) b->load = w;
                     }
                     b->load *= 0.985f;
-                    if (b->load > 0.04f) stamp(ox, oy, x, y, b->radius + 2, b->r, b->g, b->b, clampf(0.7f * b->load, 0, 0.7f), true);
+                    if (b->load > 0.04f) stamp(ox, oy, x, y, b->radius + 4, b->r, b->g, b->b, clampf(0.7f * b->load, 0, 0.7f), true);
                 } else {
-                    if (b->pot == POT_RAINBOW) { b->hue = fmodf(b->hue + d * 0.7f, 360.0f); PG_Color c = pot_color(POT_RAINBOW, b->hue); if (!mixing) { b->r = c.r; b->g = c.g; b->b = c.b; } }
+                    if (b->pot == POT_RAINBOW) { b->hue = fmodf(b->hue + d * 0.35f, 360.0f); PG_Color c = pot_color(POT_RAINBOW, b->hue); if (!mixing) { b->r = c.r; b->g = c.g; b->b = c.b; } }
                     if (mixing) {                          /* the brush picks up wet paint and slowly returns to its own colour */
                         PG_Color c = pot_color(b->pot, b->hue);
                         if (w > 0) { float k = 0.6f * w; b->r = pmix(b->r, sr, k); b->g = pmix(b->g, sg, k); b->b = pmix(b->b, sb, k); }
@@ -588,14 +604,20 @@ static void update(void)
     idle_ticks = any ? 0 : idle_ticks + 1;
 }
 
-/* Draw a texture at art coordinates (top-left), scaled by s around its centre. */
+/* Draw a texture at art coordinates (top-left), scaled by s around its centre. render() draws in native pixels. */
 static void blit(SDL_Renderer *r, SDL_Texture *t, float ax, float ay, float s)
 {
     int w, h;
     SDL_QueryTexture(t, NULL, NULL, &w, &h);
-    float cw = (float)(w * PX) * s, ch = (float)(h * PX) * s;
-    SDL_Rect d = { (int)lroundf(ax * PX + (float)(w * PX) * 0.5f - cw * 0.5f), (int)lroundf(ay * PX + (float)(h * PX) * 0.5f - ch * 0.5f), (int)lroundf(cw), (int)lroundf(ch) };
+    float cw = (float)w * U * s, ch = (float)h * U * s;
+    SDL_Rect d = { (int)lroundf(ax * U + (float)w * U * 0.5f - cw * 0.5f), (int)lroundf(ay * U + (float)h * U * 0.5f - ch * 0.5f), (int)lroundf(cw), (int)lroundf(ch) };
     SDL_RenderCopy(r, t, NULL, &d);
+}
+/* A rectangle in art px. */
+static void box(SDL_Renderer *r, float ax, float ay, float aw, float ah)
+{
+    SDL_Rect d = { (int)lroundf(ax * U), (int)lroundf(ay * U), (int)lroundf(aw * U), (int)lroundf(ah * U) };
+    SDL_RenderFillRect(r, &d);
 }
 static void tint(SDL_Texture *t, PG_Color c) { SDL_SetTextureColorMod(t, c.r, c.g, c.b); }
 /* Snap to whole art pixels so nothing drifts half a pixel. */
@@ -604,21 +626,23 @@ static float snap(float v) { return floorf(v + 0.5f); }
 static void render(SDL_Renderer *r)
 {
     float tm = pg_time();
+    NS = pg_canvas_scale();                                /* draw native pixels: 1920x1080 when the SDK gave us 2x */
+    U = (float)(PX * NS);
+    SDL_RenderSetScale(r, 1.0f, 1.0f);
     if (dx1 > dx0) {
         SDL_Rect rc = { dx0, dy0, dx1 - dx0, dy1 - dy0 };
         SDL_UpdateTexture(paper, &rc, pix + dy0 * PAPER_W + dx0, PAPER_W * 4);
         dx0 = dx1 = dy0 = dy1 = 0;
     }
     SDL_RenderCopy(r, t_chrome, NULL, NULL);
-    SDL_Rect pd = { PAPER_X, PAPER_Y, PAPER_W * PX, PAPER_H * PX };
+    SDL_Rect pd = { PAPER_X * NS, PAPER_Y * NS, PAPER_CW * NS, PAPER_CH * NS };
     SDL_RenderCopy(r, paper, NULL, &pd);
 
     PG_Color paint = pot_color(last_paint, rainbow_hue);
     /* current colour window (top-left) */
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
     SDL_SetRenderDrawColor(r, paint.r, paint.g, paint.b, 255);
-    SDL_Rect sw = { 9 * PX, 9 * PX, 30 * PX, 30 * PX };
-    SDL_RenderFillRect(r, &sw);
+    box(r, 9, 9, 30, 30);
     if (cur_pot == POT_FINGER) blit(r, t_hand, 4, 4, 0.8f);
     blit(r, t_glint, 9, 9, 1.0f);
 
@@ -635,11 +659,9 @@ static void render(SDL_Renderer *r)
                 int sx = k & 1 ? 1 : -1, sy = k & 2 ? 1 : -1, x0 = cx + sx * e, y0 = cy + sy * e;
                 int hx = sx > 0 ? x0 - 4 : x0, vy = sy > 0 ? y0 - 4 : y0;
                 SDL_SetRenderDrawColor(r, 20, 22, 32, 255);
-                SDL_Rect s1 = { (hx + 1) * PX, (y0 + 1) * PX, 5 * PX, PX }, s2 = { (x0 + 1) * PX, (vy + 1) * PX, PX, 5 * PX };
-                SDL_RenderFillRect(r, &s1); SDL_RenderFillRect(r, &s2);
+                box(r, (float)hx + 1, (float)y0 + 1, 5, 1); box(r, (float)x0 + 1, (float)vy + 1, 1, 5);
                 SDL_SetRenderDrawColor(r, 255, 255, 255, 255);
-                SDL_Rect h1 = { hx * PX, y0 * PX, 5 * PX, PX }, v1 = { x0 * PX, vy * PX, PX, 5 * PX };
-                SDL_RenderFillRect(r, &h1); SDL_RenderFillRect(r, &v1);
+                box(r, (float)hx, (float)y0, 5, 1); box(r, (float)x0, (float)vy, 1, 5);
             }
         }
     }
@@ -666,8 +688,8 @@ static void render(SDL_Renderer *r)
         float hop = 10.0f * bud_kick * fabsf(sinf((1.0f - bud_kick) * 9.0f)), bob = snap(1.0f * sinf(tm * 2.0f));
         float sq = 1.0f + 0.12f * bud_kick * sinf((1.0f - bud_kick) * 18.0f);
         float bx = (float)BUDDY_AX + 9, by = (float)BOT_Y + 6 + bob - snap(hop);
-        int w = (int)lroundf(BUD_W * PX / sq), h = (int)lroundf(BUD_H * PX * sq);
-        SDL_Rect d = { (int)lroundf((bx + BUD_W * 0.5f) * PX) - w / 2, (int)lroundf((by + BUD_H) * PX) - h, w, h };
+        int w = (int)lroundf(BUD_W * U / sq), h = (int)lroundf(BUD_H * U * sq);
+        SDL_Rect d = { (int)lroundf((bx + BUD_W * 0.5f) * U) - w / 2, (int)lroundf((by + BUD_H) * U) - h, w, h };
         tint(t_bud_body, paint);
         SDL_RenderCopy(r, t_bud_body, NULL, &d);
         bool blink = fmodf(tm, 4.3f) < 0.12f;
@@ -685,12 +707,11 @@ static void render(SDL_Renderer *r)
 
     /* clean sheet: a bright wiper sweeps across */
     if (wipe > 0) {
-        int col = (WIPE_TICKS - wipe) * PAPER_W / WIPE_TICKS;
+        int col = (WIPE_TICKS - wipe) * PAPER_AW / WIPE_TICKS;   /* art px */
         const uint8_t band[6][3] = { { 205, 235, 255 }, { 90, 180, 255 }, { 90, 180, 255 }, { 60, 140, 230 }, { 60, 140, 230 }, { 20, 50, 100 } };
         for (int k = 0; k < 6; k++) {                       /* a blue squeegee blade, light edge first */
             SDL_SetRenderDrawColor(r, band[k][0], band[k][1], band[k][2], 255);
-            SDL_Rect wr = { PAPER_X + (col - 6 + k) * PX, PAPER_Y, PX, PAPER_H * PX };
-            SDL_RenderFillRect(r, &wr);
+            box(r, (float)(PAPER_AX + col - 6 + k), PAPER_AY, 1, PAPER_AH);
         }
         for (int k = 0; k < 3; k++) blit(r, t_star, PAPER_AX + col - 10, PAPER_AY + 20 + 55 * k + snap(6 * sinf(tm * 5 + k)), 0.6f);
     }
@@ -705,11 +726,12 @@ static void render(SDL_Renderer *r)
             for (int j = 0; j < 3; j++) if (fabsf(brush[i].radius - size_r[j]) < 0.5f) k = j;
             SDL_QueryTexture(t_ring[k], NULL, NULL, &w, &h);
             SDL_SetTextureColorMod(t_ring[k], (uint8_t)brush[i].r, (uint8_t)brush[i].g, (uint8_t)brush[i].b);
-            SDL_Rect d = { (int)lroundf(t[i].x) / PX * PX - w * PX / 2, (int)lroundf(t[i].y) / PX * PX - h * PX / 2, w * PX, h * PX };
+            float ax = floorf(t[i].x / PX), ay = floorf(t[i].y / PX);           /* on the art grid */
+            SDL_Rect d = { (int)lroundf((ax - (float)w * 0.5f) * U), (int)lroundf((ay - (float)h * 0.5f) * U), (int)lroundf((float)w * U), (int)lroundf((float)h * U) };
             SDL_RenderCopy(r, t_ring[k], NULL, &d);
         }
     if (!painted && idle_ticks > 120) {                    /* a star scribbles where to paint */
-        float a = tm * 1.6f, hx = PAPER_AX + PAPER_W * 0.5f + 150.0f * sinf(a), hy = PAPER_AY + PAPER_H * 0.5f + 45.0f * sinf(a * 2.0f);
+        float a = tm * 1.6f, hx = PAPER_AX + PAPER_AW * 0.5f + 150.0f * sinf(a), hy = PAPER_AY + PAPER_AH * 0.5f + 45.0f * sinf(a * 2.0f);
         blit(r, t_star, snap(hx) - 10, snap(hy) - 10, 1.4f);
     }
     SDL_RenderSetClipRect(r, NULL);
@@ -727,5 +749,5 @@ static void shutdown(void)
     pix = NULL; wet = NULL;
 }
 
-static const PG_Game game = { "finger-paint", "Finger Paint", init, update, render, shutdown };
+static const PG_Game game = { "finger-paint", "Finger Paint", init, update, render, shutdown, 2 };   /* native 1080p canvas */
 int main(int argc, char **argv) { return pg_run(&game, argc, argv); }

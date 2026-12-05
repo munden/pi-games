@@ -3,9 +3,13 @@
 A 16-bit console paint program. Every finger paints (ten at once), in chunky pixels.
 
 The look follows a maintainer request: a retro pixel-art paint screen, drawn in 2D instead of the 3D easel, so this
-game is an exception to the PS1-style 3D rule in AGENTS.md section 4. All art is painted in code at init at half
-resolution (480x270 art pixels, 2 canvas pixels each) and drawn with nearest scaling. The sheet uses the same pixel
-size, so strokes have crisp stepped edges.
+game is an exception to the PS1-style 3D rule in AGENTS.md section 4.
+
+The game renders at native 1080p: it sets `canvas_scale = 2` in its `PG_Game`, so the SDK gives it a 1920x1080 canvas
+that a 1080p display shows 1:1, with no bilinear stretch. Touch and layout still use the usual 960x540 units. All art
+is painted in code at init on a 480x270 grid of art pixels and drawn with nearest scaling, so each art pixel is a sharp
+4x4 block of screen pixels. The sheet is twice as fine: each paint pixel is 2x2 screen pixels, so strokes have crisp,
+small stepped edges.
 
 - **Top bar:** eight glossy paint balls. The 8th is a rainbow whose colour bands drift. The chosen ball floats up out of
   its socket, framed by corner brackets. The top corners only show things, because they belong to the parent gate:
@@ -27,6 +31,7 @@ Check on the device:
 - Strokes land under the finger. Run `tools/pg setup` if they don't.
 - The palette balls and tool buttons are easy to hit.
 - Painting with ten fingers and the big brush stays smooth.
-- The pixel art looks crisp after the SDK's bilinear upscale to 1080p.
+- The pixel art is crisp, with no blur or uneven pixels. It should be, because the canvas is shown 1:1 on a 1080p display.
+- The frame rate holds. The 1920x1080 canvas is four times the pixels of the usual one (about 8 MB of GPU memory).
 
 Nothing is saved to disk.
