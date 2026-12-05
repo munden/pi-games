@@ -303,3 +303,12 @@ notes in 90 s (voice cap), about 1.8 %.
 
 Nothing was heard. Levels on the real TV, the feel of the engine and the gear changes, the music, the SDK's lock cost with a real device and
 the init time on the Pi are all unverified; `tested = desktop` only.
+## World (T2)
+
+Six layouts, two per region, selected with `BR_TRACK=0..5` (or `br_track_load(i)`): coast-a, coast-b, city-a, city-b,
+mountain-a, mountain-b. Each is a closed spline about 6 km long, a lap of roughly 100 to 108 s for the autopilot, with long
+190-230 km/h bends, slow corners at 130-160 km/h, a jump, tunnels or underpasses, and a long straight. Roadside lamps,
+repeated objects and additive glow sprites sell the speed; city facades and neon panels carry no words. Data lives in
+`world_tracks.c`, textures in `world_tex.c`, looks and lamp pools in `world_theme.c`. Dev switches: `BR_TRACK`,
+`BR_TRACKSWAP=n` (load the next layout after n frames). Queries for other modules are in the T2 block of `br.h`:
+`br_track_rules`, `br_track_grid`, `br_track_respawn`, `br_track_traffic_ok`, `br_track_lanes`, `br_world_lights`.
