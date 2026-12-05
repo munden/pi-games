@@ -196,14 +196,17 @@ static void kf_jtree(KCtx *c)              /* buttress trunk, three crown lobes,
         rod(c, KRF_LEAF, kp(c, cosf(a) * cr * 0.8f, h * 0.55f, sinf(a) * cr * 0.8f), kp(c, cosf(a) * cr * 0.8f, h * 0.2f, sinf(a) * cr * 0.8f), 0.07f, 3);
     }
 }
-static void kf_fern(KCtx *c)               /* a tree fern: a scaly trunk and a ring of drooping leaf cones */
+static void kf_fern(KCtx *c)               /* a big-leaf plant: a leafy mound, or (var bit 0) a tree fern with a scaly trunk and a leafy crown; no flat fronds */
 {
-    float h = SZ(c, 1.0f) * (3.0f + 2.0f * kr(c, 1));
-    if (c->lod == 0) kprismv(c, KR_BARK, 0, 0, -0.3f, h, 0.28f, 0.2f, 5, 0.8f, 0);
-    int n = c->lod == 0 ? 7 : c->lod == 1 ? 3 : 2;
-    for (int i = 0; i < n; i++) {
-        float a = PG_TAU * (float)i / (float)n;
-        kprism_a(c, KRF_LEAF, kp(c, 0, h, 0), kp(c, cosf(a) * h * 0.9f, h * 0.55f, sinf(a) * h * 0.9f), 0.4f, 0.04f, 3, 1.0f, 0);
+    float s = SZ(c, 1.0f), h = s * (2.6f + 1.8f * kr(c, 1));
+    int ns = c->lod == 0 ? 7 : c->lod == 1 ? 6 : 5, tall = kr(c, 2) > 0.45f;
+    if (tall) {
+        if (c->lod < 2) kprismv(c, KR_BARK, 0, 0, -0.3f, h * 0.8f, 0.3f * s, 0.2f * s, 5, 0.8f, 0);
+        kprism_a(c, KRF_LEAF, kp(c, 0, h * 0.62f, 0), kp(c, 0, h * 0.9f, 0), h * 0.62f, h * 0.2f, ns, 1.0f, 1);
+        if (c->lod == 0) kprism_a(c, KRF_LEAF, kp(c, 0, h * 0.86f, 0), kp(c, 0, h * 1.12f, 0), h * 0.34f, h * 0.05f, ns, 1.05f, 0);
+    } else {
+        kprism_a(c, KRF_LEAF, kp(c, 0, -0.2f, 0), kp(c, 0, h * 0.62f, 0), h * 0.78f, h * 0.16f, ns, 0.95f, 1);
+        if (c->lod == 0) kprism_a(c, KRF_LEAF, kp(c, h * 0.3f, -0.2f, h * 0.2f), kp(c, h * 0.3f, h * 0.9f, h * 0.2f), h * 0.45f, h * 0.06f, 6, 1.05f, 0);
     }
 }
 static void kf_cabin(KCtx *c)              /* log cabin with a porch and a stone chimney */
@@ -330,6 +333,30 @@ static void kf_ashcloud(KCtx *c)           /* low drifting ash: soft dark cards 
         kcards(c, KRF_BEAM, 4.0f + 6.0f * kr(c, i + 1), (kr(c, i + 4) - 0.5f) * 14.0f, 2.0f + 3.0f * kr(c, i + 7), 9.0f + 4.0f * kr(c, i + 9), 5.0f + 2.5f * kr(c, i + 11), kr(c, i + 13) * 3.0f, 0.9f, 2);
 }
 
+/* ---------------------------------------------------------------- Fjord Shelf village */
+static void kf_church(KCtx *c)             /* stone nave, a front tower and a tall spire: the landmark of the village */
+{
+    float s = SZ(c, 1.0f), hx = 4.5f * s, hz = 7.5f * s, x0 = 7.0f, wh = 5.0f * s;
+    kwall(c, KRF_WIN, x0, hz, x0, -hz, 0, wh, hz * 0.5f, wh, 1.0f, 0);
+    kwall(c, KRF_WIN, x0 + 2 * hx, -hz, x0 + 2 * hx, hz, 0, wh, 8.0f, wh, 0.72f, 0);
+    kwall(c, KRF_WIN, x0, hz, x0 + 2 * hx, hz, 0, wh, 8.0f, wh, 0.88f, 0);
+    kwall(c, KRF_WIN, x0 + 2 * hx, -hz, x0, -hz, 0, wh, 8.0f, wh, 0.8f, 0);
+    kroof_gable(c, KRF_ROOF, KRF_WIN, x0 + hx, 0, hx + 0.8f, hz + 0.8f, wh, 3.2f * s, 1.0f);
+    kbox(c, KRF_WIN, KRF_WIN, x0 + hx, hz + 2.0f * s, 2.3f * s, 2.3f * s, 0, 11.0f * s, 8, 5, 0.95f, 31);
+    kprism_a(c, KRF_ROOF, kp(c, x0 + hx, 11.0f * s, hz + 2.0f * s), kp(c, x0 + hx, 20.0f * s, hz + 2.0f * s), 3.2f * s, 0.06f, 4, 1.0f, 0);
+}
+static void kf_fishrack(KCtx *c)           /* three A-frames, two long poles and rows of fish hung out to dry */
+{
+    for (int k = 0; k < 3; k++) {
+        float z = -6.0f + 6.0f * (float)k;
+        rod(c, KRF_WOOD, kp(c, 3.2f, 0, z), kp(c, 4.2f, 3.4f, z), 0.1f, 4);
+        rod(c, KRF_WOOD, kp(c, 5.2f, 0, z), kp(c, 4.2f, 3.4f, z), 0.1f, 4);
+    }
+    rod(c, KRF_WOOD, kp(c, 4.2f, 3.3f, -6.5f), kp(c, 4.2f, 3.3f, 6.5f), 0.08f, 4);
+    if (c->lod < 2)
+        for (int j = 0; j < 8; j++) kbox(c, KRF_ROOF, KRF_ROOF, 4.2f, -5.2f + 1.5f * (float)j, 0.06f, 0.3f, 1.9f, 3.2f, 0, 0, 0.95f, 31);
+}
+
 /* ---------------------------------------------------------------- the table */
 static const KPropDef KT2[KPX_SPAN] = {
     [KPX_PLOUGH - KPX_FROST0] = { "f-plough", kf_plough, 8, 0 },
@@ -360,6 +387,8 @@ static const KPropDef KT2[KPX_SPAN] = {
     [KPX_STAYPYLON - KPX_FROST0] = { "f-staypylon", kf_staypylon, 20, 0 },
     [KPX_SNAG - KPX_FROST0] = { "f-snag", kf_snag, 3, 0 },
     [KPX_ASHCLOUD - KPX_FROST0] = { "f-ashcloud", kf_ashcloud, 10, 0 },
+    [KPX_CHURCH - KPX_FROST0] = { "f-church", kf_church, 14, 0 },
+    [KPX_FISHRACK - KPX_FROST0] = { "f-fishrack", kf_fishrack, 8, 0 },
 };
 
 const KPropDef *kitx_frost2(int id)

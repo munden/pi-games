@@ -36,8 +36,9 @@ static const WFeat ft[] = {
 };
 static const WSide sd[] = {
     { 0, 200, BR_SIDE_FLAT, BR_SIDE_FLAT },              /* the visitor centre plaza */
-    { 1700, 2400, BR_SIDE_DROP, BR_SIDE_DROP },          /* the gorge */
-    { 2467, 4711, BR_SIDE_FLAT, BR_SIDE_FLAT },          /* the lava field lobe (legs cross and fold back) */
+    { 1700, 2400, BR_SIDE_WATER, BR_SIDE_WATER },        /* the gorge: a lava river under the bridge */
+    { 2467, 4711, BR_SIDE_FLAT, BR_SIDE_WATER },         /* the lava field lobe: a lava river on the outside */
+    { 6400, 6850, BR_SIDE_FLAT, BR_SIDE_DROP },          /* the geothermal plant */
     { 6850, 7011.1f, BR_SIDE_FLAT, BR_SIDE_FLAT },
 };
 static const WProfile prof[] = {
@@ -67,17 +68,25 @@ static const WRule rules[] = {
     RULE(6890, 7010, KPX_STEAM, RS_LEFT, 60, 9.0f, 4, 2.0f, 0.1f, 1.0f, 1.3f, 0, 0),
 
     /* ---- Rim Sweeper 175..1750 */
-    RULE(175, 1750, KPX_MASS, RS_LEFT, 40, 3.0f, 0, 0, 0, 26.0f, 40.0f, 3, 0),
+    RULE(175, 1750, KPX_MASS, RS_LEFT, 40, 3.0f, 0, 0, 0, 26.0f, 40.0f, 1, 0),
     RULE(175, 1750, KPX_LAVAROCK, RS_BOTH, 34, 5.0f, 5, 1.5f, 0.2f, 0.8f, 1.5f, -1, 0),
     RULE(175, 1750, KPX_STEAM, RS_LEFT, 70, 7.0f, 8, 2.0f, 0.1f, 1.0f, 1.5f, 0, 0),
     RULE(175, 1750, KP_SCREE, RS_LEFT, 60, 6.0f, 6, 2.0f, 0.2f, 0, 0, 0, 0),
     RULE(175, 1750, KPX_SNAG, RS_BOTH, 70, 12.0f, 12, 4.0f, 0.2f, 0, 0, 0, 0),
     RULE(175, 1750, KP_FENCE, RS_RIGHT, 30, 1.0f, 0, 0, 0.1f, 14, 14, 0, 0),
 
+    RULE(175, 1700, KPX_DELIN, RS_BOTH, 60, 0.9f, 0, 0, 0.1f, 0, 0, 0, 0),
+    RULE(6154, 6887, KPX_DELIN, RS_BOTH, 60, 0.9f, 0, 0, 0.1f, 0, 0, 0, 0),
+    RULE(2467, 4490, KPX_DELIN, RS_BOTH, 50, 0.9f, 0, 0, 0.1f, 0, 0, 0, 0),
+
     /* ---- Gorge Bridge 1750..2350: cable-stayed pylons, lamps, red light below */
     RULE(1790, 2330, KPX_STAYPYLON, RS_BOTH, 270, 1.0f, 0, 0, 0, 270, 270, 0, RF_DECK),
     RULE(1750, 2350, KP_LAMP_COBRA, RS_BOTH, 40, 0.9f, 0, 0, 0, 9.0f, 9.0f, 0, RF_DECK),
     RULE(1750, 2350, KP_LAVA, RS_BOTH, 60, 20.0f, 10, 6.0f, 0.2f, 0, 0, 0, RF_ANYSIDE),
+
+    RULE(2340, 2480, KPX_MASS, RS_LEFT, 40, 3.0f, 0, 0, 0, 30.0f, 44.0f, 1, 0),
+    RULE(2340, 2480, KPX_LAVAROCK, RS_BOTH, 34, 5.0f, 5, 1.5f, 0.2f, 0.8f, 1.5f, -1, 0),
+    RULE(2340, 2480, KP_LAVA, RS_RIGHT, 40, 12.0f, 4, 2.0f, 0.1f, 0, 0, 0, RF_ANYSIDE),
 
     /* ---- Lava Field 2467..3584: causeway, lava rocks and glowing cracks on both sides */
     RULE(2467, 4490, KPX_LAVAROCK, RS_BOTH, 26, 6.0f, 5, 2.0f, 0.1f, 0.8f, 1.6f, -1, 0),
@@ -93,22 +102,28 @@ static const WRule rules[] = {
     RULE(3584, 3820, KP_FENCE, RS_BOTH, 18, 1.2f, 0, 0, 0.1f, 16, 16, 0, 0),
 
     /* ---- the bridge's far side and the Ash Cutting 4711..5854 */
-    RULE(4711, 5854, KPX_MASS, RS_BOTH, 40, 3.0f, 0, 0, 0, 30.0f, 46.0f, 3, 0),
+    RULE(4711, 5854, KPX_MASS, RS_BOTH, 40, 3.0f, 0, 0, 0, 30.0f, 46.0f, 1, 0),
     RULE(4711, 5854, KPX_ASHCLOUD, RS_BOTH, 36, 10.0f, 6, 3.0f, 0.1f, 1.0f, 1.4f, 0, RF_ANYSIDE),
     RULE(4711, 5854, KPX_LAVAROCK, RS_BOTH, 40, 5.0f, 5, 1.5f, 0.3f, 0.8f, 1.4f, -1, 0),
     RULE(4711, 5854, KPX_SNAG, RS_BOTH, 90, 10.0f, 10, 3.0f, 0.3f, 0, 0, 0, 0),
     RULE(5870, 5871, KP_PORTAL_ROCK, RS_RIGHT, 3, 0, 0, 0, 0, 0, 0, 0, RF_ROAD),
 
-    /* ---- Return Sweeper 6154..6887 */
-    RULE(6154, 6887, KPX_MASS, RS_LEFT, 40, 3.0f, 0, 0, 0, 26.0f, 40.0f, 3, 0),
+    /* ---- Return Sweeper 6154..6887; the geothermal plant 6400..6850 on the left */
+    RULE(6154, 6400, KPX_MASS, RS_LEFT, 40, 3.0f, 0, 0, 0, 26.0f, 40.0f, 1, 0),
+    RULE(6420, 6840, KP_TANK, RS_LEFT, 90, 16.0f, 4, 2.0f, 0.1f, 1.0f, 1.2f, 0, 0),
+    RULE(6420, 6840, KP_PIPERACK, RS_LEFT, 70, 11.0f, 3, 1.0f, 0.1f, 0, 0, 0, 0),
+    RULE(6440, 6840, KP_CHIMNEY, RS_LEFT, 130, 24.0f, 6, 2.0f, 0.1f, 0, 0, 0, 0),
+    RULE(6420, 6840, KP_HANGAR, RS_LEFT, 110, 28.0f, 6, 2.0f, 0.1f, 0, 0, 0, 0),
+    RULE(6420, 6840, KP_TURBINE, RS_LEFT, 80, 40.0f, 6, 2.0f, 0.1f, 0, 0, 0, 0),
     RULE(6154, 6887, KPX_LAVAROCK, RS_BOTH, 34, 5.0f, 5, 1.5f, 0.2f, 0.8f, 1.5f, -1, 0),
     RULE(6154, 6887, KPX_STEAM, RS_LEFT, 70, 7.0f, 8, 2.0f, 0.1f, 1.0f, 1.5f, 0, 0),
     RULE(6154, 6887, KP_FENCE, RS_RIGHT, 30, 1.0f, 0, 0, 0.1f, 14, 14, 0, 0),
 };
 
 static const WLandmark landmarks[] = {
-    { KPX_PEAK, 700.0f, 540.0f, 1.0f, 0.0f, 150.0f, -58.0f, 1 },
-    { KPX_PEAK, 3200.0f, -500.0f, 1.0f, 0.0f, 90.0f, -30.0f, 1 },
+    { KPX_PEAK, 700.0f, 540.0f, 1.0f, 0.0f, 230.0f, -58.0f, 1 },
+    { KPX_PEAK, 3200.0f, -500.0f, 1.0f, 0.0f, 150.0f, -30.0f, 1 },
+    { KPX_PEAK, 5300.0f, 520.0f, 1.0f, 0.0f, 200.0f, -50.0f, 1 },
 };
 
 const WLoc LOC_cinder_rim = {
@@ -122,14 +137,14 @@ const WLoc LOC_cinder_rim = {
         .xg = xc, .nxg = 1,
         .routes = routes, .nroutes = 1,
         .ov = ov, .nov = (int)(sizeof ov / sizeof ov[0]),
-        .bank_gain = 1.0f, .bank_max = 0.05f, .traffic_per_10s = 2.4f, .lap_estimate = 120.0f,
+        .bank_gain = 1.0f, .bank_max = 0.05f, .traffic_per_10s = 2.4f, .lap_estimate = 155.0f,
     },
     .theme = {
         .sky_zen = { 0x06, 0x08, 0x18, 255 }, .sky_mid = { 0x34, 0x16, 0x24, 255 }, .sky_hor = { 0xC8, 0x42, 0x1C, 255 },
-        .fog = { 0x40, 0x18, 0x14, 255 }, .fog0 = 60, .fog1 = 420,
-        .key_dir = { -0.35f, 0.45f, -0.55f }, .key = { 0xFF, 0x98, 0x68, 255 }, .amb_up = { 0x88, 0x60, 0x84, 255 }, .amb_dn = { 0x68, 0x30, 0x22, 255 },
+        .fog = { 0x70, 0x2C, 0x24, 255 }, .fog0 = 90, .fog1 = 560,
+        .key_dir = { -0.35f, 0.45f, -0.55f }, .key = { 0xFF, 0x98, 0x68, 255 }, .amb_up = { 0xB4, 0x98, 0xB8, 255 }, .amb_dn = { 0x98, 0x58, 0x44, 255 },
         .tun_key = { 0x90, 0x48, 0x28, 255 }, .tun_up = { 0x78, 0x40, 0x30, 255 }, .tun_dn = { 0x50, 0x24, 0x18, 255 }, .tun_fog = { 0x30, 0x10, 0x08, 255 },
-        .base = 0.78f, .base_tint = { 0xF0, 0xB8, 0xA8, 255 }, .lamp_col = { 0xFF, 0x9A, 0x58, 255 }, .lamp_mode = 2, .lamp_sp = 44,
+        .base = 1.0f, .base_tint = { 0xF0, 0xB8, 0xA8, 255 }, .lamp_col = { 0xFF, 0x9A, 0x58, 255 }, .lamp_mode = 2, .lamp_sp = 44,
         .stars = 1, .orb_dir = { -0.35f, 0.45f, -0.55f }, .orb_col = { 0xFF, 0x70, 0x40, 255 }, .orb_glow = { 0xC0, 0x30, 0x18, 255 }, .orb_size = 120,
         .backdrop = 2, .ridge_tint = { 0x70, 0x30, 0x2C, 255 }, .floor_tint = { 255, 255, 255, 255 }, .ridge_h = 230,
         .tun_pitch = 10.0f, .tun_amp = 0.4f, .tun_wall = { 120, 70, 50, 255 }, .weather = WW_DUST, .weather_amt = 0.40f, .wet = 0.15f, .shimmer = 0.0f,
@@ -143,7 +158,7 @@ const WLoc LOC_cinder_rim = {
         .lit_frac = 0.9f, .dusk = 1.0f,
     },
     .rules = rules, .nrules = (int)(sizeof rules / sizeof rules[0]),
-    .landmarks = landmarks, .nlandmarks = 2,
+    .landmarks = landmarks, .nlandmarks = 3,
     .paint = lf_paint_cinder,
     .landmark_name = "the glowing cone",
 };

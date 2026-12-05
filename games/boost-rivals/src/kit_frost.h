@@ -49,6 +49,8 @@ enum {
     KPX_STAYPYLON,             /* cable-stayed pylon (p0 = span, var 0 / 1 = direction)                                     */
     KPX_SNAG,                  /* burnt dead tree                                                                         */
     KPX_ASHCLOUD,              /* low ash cloud cards                                                                     */
+    KPX_CHURCH,                /* village church: stone nave, front tower and a tall spire                                    */
+    KPX_FISHRACK,              /* A-frame racks hung with drying fish                                                        */
     KPX_FROST_END
 };
 

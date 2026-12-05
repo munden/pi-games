@@ -269,7 +269,66 @@ static PG_Image *t_lava(uint32_t seed)                          /* black crust w
             float n = nz(seed, x, y, 32, 32, 5), n2 = nz(seed + 3u, x * 2, y, 32, 32, 3);
             uint32_t c = mx(C(0xFF3A08), C(0xFFB030), n2);
             float crust = n + 0.35f * (n2 - 0.5f);
-            if (crust > 0.46f) c = sh(mx(C(0x1C1A20), C(0x3A343A), n2), 0.8f + 0.4f * n);
+            if (crust > 0.58f) c = sh(mx(C(0x2A2024), C(0x4A4044), n2), 0.8f + 0.4f * n);
+            put(im, x, y, c);
+        }
+    return im;
+}
+
+/* clean strata for big rock faces: wavy horizontal bands of clearly different value, a dark seam under each band, a light lip on top, short vertical cracks and
+ * (optionally) glowing seams.  No stretched streaks: it is meant for faces that are tens of metres across. */
+static PG_Image *t_bands(int w, int h, uint32_t seed, const uint32_t *bands, int nb, int bandh, uint32_t vein, float veinf)
+{
+    PG_Image *im = pg_img_new(w, h, 0xFF000000u);
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            int wob = (int)(nz(seed, x * 2, 0, w, h, 8) * 3.0f + nz(seed + 5u, x, 1, w, h, 3) * 1.4f);
+            int yy = y + wob, r = yy / bandh, k = yy % bandh;
+            int bi = (int)(hf(seed + (uint32_t)(r * 7 + 3)) * (float)nb) % nb;
+            uint32_t c = bands[bi];
+            float fy = (float)k / (float)bandh;
+            c = sh(c, 1.10f - 0.24f * fy);                                           /* lit lip on top, shade at the foot */
+            c = sh(c, 0.94f + 0.12f * nz(seed + 9u, x, y, w, h, 2));                  /* fine grain */
+            if (k == 0) c = sh(c, 1.18f);
+            if (k == bandh - 1) c = sh(c, 0.68f);                                     /* the dark seam */
+            if (k > 0 && k < bandh - 1 && hf(seed + (uint32_t)(x * 131 + r * 17)) < 0.07f) c = sh(c, 0.70f);   /* a crack down this band */
+            if (vein && ((k == bandh - 1 && nz(seed + 13u, x, r, w, h, 5) > 1.0f - veinf * 1.6f) ||
+                         (k > 0 && hf(seed + (uint32_t)(x * 131 + r * 17)) < 0.07f * veinf * 5.0f)))
+                c = mx(c, vein, 0.85f);
+            put(im, x, y, c);
+        }
+    return im;
+}
+/* a fluted wall: built to be stretched tall (terrain cuts and cliffs map one tile over tens of metres of height): smooth vertical flutes in two tones, a gentle
+ * light-to-dark fall, a few dark varnish stripes and one pale band.  No fine noise, so big close-up texels read as soft tone changes. */
+static PG_Image *t_flute(int w, int h, uint32_t seed, const uint32_t *c4)
+{
+    PG_Image *im = pg_img_new(w, h, 0xFF000000u);
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            float n = nz(seed, x, 0, w, h, 6), n2 = nz(seed + 3u, x, y, w, h, 16);
+            uint32_t c = mx(c4[0], c4[1], n);
+            c = sh(c, 1.10f - 0.24f * (float)y / (float)h);
+            c = sh(c, 0.96f + 0.08f * n2);
+            if (hf(seed + (uint32_t)(x * 17)) < 0.09f) c = sh(c, 0.80f);
+            if (y % 32 < 3) c = mx(c, c4[3], 0.35f);
+            if (y % 32 == 3) c = sh(c, 0.82f);
+            put(im, x, y, c);
+        }
+    return im;
+}
+/* a lava surface: mostly glowing orange and yellow, with dark crust plates drifting on it.  crust = share of black plate */
+static PG_Image *t_lavafield(uint32_t seed, float crust)
+{
+    PG_Image *im = pg_img_new(64, 64, 0xFF000000u);
+    for (int y = 0; y < 64; y++)
+        for (int x = 0; x < 64; x++) {
+            float n = nz(seed, x, y, 64, 64, 10), n2 = nz(seed + 3u, x * 2, y, 64, 64, 4), n3 = nz(seed + 6u, x, y, 64, 64, 2);
+            uint32_t c = mx(C(0xFF4A0C), C(0xFFD040), n2 * 0.9f);
+            c = sh(c, 0.85f + 0.3f * n3);
+            float plate = n + 0.3f * (n2 - 0.5f);
+            if (plate > 1.0f - crust) c = sh(mx(C(0x2A2024), C(0x5A4A48), n3), 0.8f + 0.4f * n2);
+            else if (plate > 1.0f - crust - 0.06f) c = mx(c, C(0xFFEE90), 0.6f);       /* hot rim round every plate */
             put(im, x, y, c);
         }
     return im;
@@ -282,6 +341,9 @@ typedef struct {
     uint32_t grass[2], forest[2], hill[2], sand[2], pave[2], valley[2], water[2];
     uint32_t rock[4], cut[4], cliff[4];
     float    speck;                                           /* share of dark pebbles / scrub dots on the soft materials */
+    int      clean;                                           /* 1 = rock / cut / cliff are clean wavy bands (t_bands) */
+    uint32_t vein;                                            /* glowing seam colour in those bands (0 = none) */
+    float    lava;                                            /* > 0: valley and water are lava fields with this share of crust */
 } LFGround;
 static void speckle64(PG_Image *im, uint32_t seed, uint32_t col, float dens)
 {
@@ -306,10 +368,10 @@ static void lf_ground(uint32_t seed, const LFGround *g)
     speckle64(grass, seed + 11u, sh(g->grass[0], 0.6f), g->speck);
     PG_Image *forest = t_tile(64, 64, seed + 2u, g->forest[0], g->forest[1], 0.34f, 8);
     speckle64(forest, seed + 12u, sh(g->forest[0], 0.55f), g->speck * 1.4f);
-    PG_Image *rock = t_strata(64, 64, seed + 3u, g->rock, 4, 9, 0.30f, 1.0f, g->rock[0], 0.0f);
-    PG_Image *cut = t_strata(64, 64, seed + 4u, g->cut, 4, 7, 0.36f, 1.0f, g->cut[0], 0.0f);
+    PG_Image *rock = g->clean ? t_bands(64, 64, seed + 3u, g->rock, 4, 8, g->vein, 0.5f) : t_strata(64, 64, seed + 3u, g->rock, 4, 9, 0.30f, 1.0f, g->rock[0], 0.0f);
+    PG_Image *cut = g->clean == 2 ? t_flute(64, 64, seed + 4u, g->cut) : g->clean ? t_bands(64, 64, seed + 4u, g->cut, 4, 8, g->vein, 0.5f) : t_strata(64, 64, seed + 4u, g->cut, 4, 7, 0.36f, 1.0f, g->cut[0], 0.0f);
     ground_sheet(0, grass, forest, rock, cut);
-    PG_Image *cliff = t_strata(64, 64, seed + 5u, g->cliff, 4, 8, 0.34f, 1.0f, g->cliff[0], 0.0f);
+    PG_Image *cliff = g->clean == 2 ? t_flute(64, 64, seed + 5u, g->cliff) : g->clean ? t_bands(64, 64, seed + 5u, g->cliff, 4, 8, g->vein, 0.5f) : t_strata(64, 64, seed + 5u, g->cliff, 4, 8, 0.34f, 1.0f, g->cliff[0], 0.0f);
     PG_Image *hill = t_tile(64, 64, seed + 6u, g->hill[0], g->hill[1], 0.32f, 8);
     speckle64(hill, seed + 16u, sh(g->hill[0], 0.6f), g->speck);
     PG_Image *sand = t_tile(64, 64, seed + 7u, g->sand[0], g->sand[1], 0.22f, 8);
@@ -320,6 +382,10 @@ static void lf_ground(uint32_t seed, const LFGround *g)
     speckle64(valley, seed + 19u, sh(g->valley[0], 0.6f), g->speck);
     PG_Image *water = t_tile(64, 64, seed + 10u, g->water[0], g->water[1], 0.26f, 6);
     PG_Image *sea = t_tile(64, 64, seed + 20u, g->water[0], g->water[1], 0.26f, 6);
+    if (g->lava > 0.0f) {
+        pg_img_free(valley); pg_img_free(water); pg_img_free(sea);
+        valley = t_lavafield(seed + 9u, g->lava + 0.12f); water = t_lavafield(seed + 10u, g->lava); sea = t_lavafield(seed + 20u, g->lava * 0.7f);
+    }
     PG_Image *city = t_tile(64, 64, seed + 21u, g->pave[0], g->pave[1], 0.28f, 8);
     ground_sheet(3, valley, water, sea, city);
 }
@@ -329,10 +395,10 @@ void lf_paint_fjord(WLTex *lt, const WPal *p)
 {
     (void)p;
     to_role(lt, KRF_NEEDLE, t_needle(301u, C(0x10281C), C(0x1A3F2C), C(0x2A5C3C), C(0xC8D4DC), 0.0f));
-    uint32_t sl[4] = { C(0x4A5662), C(0x5E6C78), C(0x3A4650), C(0x6E7C86) };
-    to_role(lt, KRF_STRATA, t_strata(64, 32, 311u, sl, 4, 7, 0.32f, 1.0f, C(0x4C6A3C), 0.30f));
-    uint32_t wet[4] = { C(0x2E3842), C(0x3C4852), C(0x242C36), C(0x48565E) };
-    to_role(lt, KRF_STRATA2, t_strata(64, 32, 321u, wet, 4, 9, 0.38f, 1.0f, C(0x3C5C34), 0.45f));
+    uint32_t sl[5] = { C(0x6E8092), C(0x92A6B6), C(0x6A5A52), C(0x587A52), C(0xA8B6C2) };
+    to_role(lt, KRF_STRATA, t_bands(64, 32, 311u, sl, 5, 6, 0, 0.0f));
+    uint32_t wet[5] = { C(0x4C5E70), C(0x627888), C(0x56463E), C(0x426444), C(0x7C8E9C) };
+    to_role(lt, KRF_STRATA2, t_bands(64, 32, 321u, wet, 5, 7, 0, 0.0f));
     to_role(lt, KRF_TOP, t_tile(32, 32, 331u, C(0x3C5A2C), C(0x6C8A4A), 0.35f, 4));
     to_role(lt, KR_SNOW, t_snow(341u, C(0xD8E0E6), C(0x8C9CA8)));
     to_role(lt, KR_ROCK, t_tile(32, 32, 361u, C(0x48545E), C(0x7C8A94), 0.35f, 4));
@@ -352,8 +418,8 @@ void lf_paint_redrock(WLTex *lt, const WPal *p)
     static const LFGround gd = {
         .grass = { 0xC89C62, 0xE4C890 }, .forest = { 0xA8683C, 0xC88A58 }, .hill = { 0xB4623A, 0xE09A60 }, .sand = { 0xD8B07A, 0xF0D8A4 },
         .pave = { 0x7A6A5C, 0xA89684 }, .valley = { 0xC48458, 0xE8B88A }, .water = { 0x2A6C8C, 0x5CA8C4 },
-        .rock = { 0xB4502E, 0xCC6A3C, 0x9A4026, 0xD88A52 }, .cut = { 0x9A4A2C, 0xB86238, 0x7A3420, 0xC8783E },
-        .cliff = { 0x8A4026, 0xA85A34, 0x6C3020, 0xC07040 }, .speck = 0.05f,
+        .rock = { 0xC85A30, 0xE08A50, 0x9A3E26, 0xF0B678 }, .cut = { 0xB85430, 0xD88048, 0x8A3A24, 0xF0B88A },
+        .cliff = { 0xA04A2A, 0xC06A3A, 0x7A3A24, 0xE0A070 }, .speck = 0.05f, .clean = 2,
     };
     uint32_t g2[3][2]; (void)g2;
     LFGround g = gd;
@@ -362,10 +428,10 @@ void lf_paint_redrock(WLTex *lt, const WPal *p)
     for (int i = 0; i < 4; i++) { g.rock[i] = C(gd.rock[i]); g.cut[i] = C(gd.cut[i]); g.cliff[i] = C(gd.cliff[i]); }
     lf_ground(5001u, &g);
     to_role(lt, KRF_NEEDLE, t_needle(501u, C(0x4A5A30), C(0x6E7E44), C(0x94A25C), C(0xD8C8A0), 0.0f));
-    uint32_t rd[5] = { C(0xB4502E), C(0xCC6A3C), C(0x9A4026), C(0xD88A52), C(0xE4B07A) };
-    to_role(lt, KRF_STRATA, t_strata(64, 32, 511u, rd, 5, 5, 0.34f, 1.0f, C(0xE8C890), 0.12f));
-    uint32_t dr[4] = { C(0x7A3420), C(0x9A4A2C), C(0x683020), C(0xB06038) };
-    to_role(lt, KRF_STRATA2, t_strata(64, 32, 521u, dr, 4, 7, 0.38f, 1.0f, C(0xC89A64), 0.10f));
+    uint32_t rd[5] = { C(0xC85A30), C(0xE08A50), C(0x9A3E26), C(0xF0B678), C(0xB04A2A) };
+    to_role(lt, KRF_STRATA, t_bands(64, 32, 511u, rd, 5, 6, 0, 0.0f));
+    uint32_t dr[4] = { C(0x6A2C1C), C(0x84402A), C(0x522418), C(0x9C5434) };
+    to_role(lt, KRF_STRATA2, t_bands(64, 32, 521u, dr, 4, 7, 0, 0.0f));
     to_role(lt, KRF_TOP, t_tile(32, 32, 531u, C(0xE4C08A), C(0xC89A64), 0.3f, 5));
     to_role(lt, KR_SNOW, t_tile(32, 32, 541u, C(0xF0DCB8), C(0xD4B888), 0.25f, 4));
     to_role(lt, KR_ROCK, t_tile(32, 32, 561u, C(0x9A4A2C), C(0xC8703E), 0.35f, 4));
@@ -383,23 +449,34 @@ void lf_paint_redrock(WLTex *lt, const WPal *p)
 void lf_paint_rainforest(WLTex *lt, const WPal *p)
 {
     (void)p;
-    to_role(lt, KRF_NEEDLE, t_leaf(701u, C(0x0C3820), C(0x1C6A34), C(0x4C9A44)));
-    to_role(lt, KRF_LEAF, t_leaf(711u, C(0x0F3A22), C(0x1F6A34), C(0x5CA84A)));
-    uint32_t wt[4] = { C(0x3A4440), C(0x4C5A50), C(0x2C3630), C(0x56665A) };
-    to_role(lt, KRF_STRATA, t_strata(64, 32, 721u, wt, 4, 8, 0.36f, 1.0f, C(0x3C7A3A), 0.50f));
-    uint32_t wt2[4] = { C(0x2C3630), C(0x3A463C), C(0x222A26), C(0x46544A) };
-    to_role(lt, KRF_STRATA2, t_strata(64, 32, 731u, wt2, 4, 9, 0.40f, 1.0f, C(0x2E6A2E), 0.55f));
-    to_role(lt, KRF_TOP, t_tile(32, 32, 741u, C(0x2E5A2C), C(0x4C8A3A), 0.4f, 4));
-    to_role(lt, KR_BARK, t_tile(32, 32, 751u, C(0x3A2A20), C(0x5A4430), 0.5f, 3));
-    to_role(lt, KR_ROCK, t_tile(32, 32, 761u, C(0x3C4640), C(0x66766A), 0.35f, 4));
+    static const LFGround gd = {
+        .grass = { 0x3E7A34, 0x78B050 }, .forest = { 0x2A5A2A, 0x4C8A3C }, .hill = { 0x4C7C3A, 0x8AA860 }, .sand = { 0x9C8A64, 0xC8B488 },
+        .pave = { 0x6A5A48, 0x948068 }, .valley = { 0x2C5A34, 0x58884A }, .water = { 0x2C6A58, 0x5CA890 },
+        .rock = { 0x5A6858, 0x7E9078, 0x3E4E40, 0x90A488 }, .cut = { 0x5C5446, 0x7C705C, 0x42392E, 0x92846C },
+        .cliff = { 0x4E6458, 0x6C8A74, 0x364A40, 0x84A08C }, .speck = 0.10f, .clean = 1,
+    };
+    LFGround g = gd;
+    for (int i = 0; i < 2; i++) { g.grass[i] = C(gd.grass[i]); g.forest[i] = C(gd.forest[i]); g.hill[i] = C(gd.hill[i]); g.sand[i] = C(gd.sand[i]);
+        g.pave[i] = C(gd.pave[i]); g.valley[i] = C(gd.valley[i]); g.water[i] = C(gd.water[i]); }
+    for (int i = 0; i < 4; i++) { g.rock[i] = C(gd.rock[i]); g.cut[i] = C(gd.cut[i]); g.cliff[i] = C(gd.cliff[i]); }
+    lf_ground(7001u, &g);
+    to_role(lt, KRF_NEEDLE, t_leaf(701u, C(0x145A2C), C(0x2C8A40), C(0x78C858)));
+    to_role(lt, KRF_LEAF, t_leaf(711u, C(0x1A6A30), C(0x3C9C48), C(0x8CDC60)));
+    uint32_t wt[4] = { C(0x607060), C(0x7E9078), C(0x465648), C(0x90A488) };
+    to_role(lt, KRF_STRATA, t_bands(64, 32, 721u, wt, 4, 7, C(0x4C9A3C), 0.0f));
+    uint32_t wt2[4] = { C(0x44564A), C(0x586C5C), C(0x34443A), C(0x6C8470) };
+    to_role(lt, KRF_STRATA2, t_bands(64, 32, 731u, wt2, 4, 8, C(0x3C8A34), 0.0f));
+    to_role(lt, KRF_TOP, t_tile(32, 32, 741u, C(0x3C7A34), C(0x74B050), 0.35f, 4));
+    to_role(lt, KR_BARK, t_tile(32, 32, 751u, C(0x4A3424), C(0x7A5A3C), 0.5f, 3));
+    to_role(lt, KR_ROCK, t_tile(32, 32, 761u, C(0x58685C), C(0x8CA090), 0.35f, 4));
     to_role(lt, KR_HAZARD, t_redwhite());
-    to_role(lt, KRF_WOOD, t_planks(771u, C(0x6A4A2C)));
-    to_role(lt, KRF_LOGWALL, t_logwall(781u, C(0x6A4A2C), C(0xFFC050), C(0xD8C8A0), C(0x2C5A3A), 1));
-    to_role(lt, KRF_WIN, t_stonefront(791u, C(0x6C7468), C(0xFFC050), C(0xD8D0B0)));
-    to_role(lt, KRF_WIN2, t_door(801u, C(0x6A4A2C), C(0xFFC050), C(0xD8C8A0)));
-    to_role(lt, KRF_ROOF, t_roof(811u, C(0x5A6A4C), C(0x7A9A6A), 0.15f));
-    to_role(lt, KRF_MIST, t_puff(821u, C(0xDCE8E4), 0.55f));
-    to_role(lt, KRF_BEAM, t_beam(831u, C(0xDCE8E0)));
+    to_role(lt, KRF_WOOD, t_planks(771u, C(0x8A6238)));
+    to_role(lt, KRF_LOGWALL, t_logwall(781u, C(0x8A5A32), C(0xFFD070), C(0xEADCB0), C(0x2C6A44), 1));
+    to_role(lt, KRF_WIN, t_stonefront(791u, C(0x8A9484), C(0xFFD070), C(0xE0DCC0)));
+    to_role(lt, KRF_WIN2, t_door(801u, C(0x8A5A32), C(0xFFD070), C(0xEADCB0)));
+    to_role(lt, KRF_ROOF, t_roof(811u, C(0x6A8A52), C(0x9ABC7A), 0.15f));
+    to_role(lt, KRF_MIST, t_puff(821u, C(0xE8F0EC), 0.55f));
+    to_role(lt, KRF_BEAM, t_puff(831u, C(0xE8F0E8), 0.5f));
 }
 
 /* ---------------------------------------------------------------- CINDER RIM: black basalt, ember seams, ash, steel blue, red-lit glass */
@@ -407,31 +484,32 @@ void lf_paint_cinder(WLTex *lt, const WPal *p)
 {
     (void)p;
     static const LFGround gd = {
-        .grass = { 0x2A2624, 0x4A4440 }, .forest = { 0x1C1A1C, 0x383236 }, .hill = { 0x34302E, 0x5A4C46 }, .sand = { 0x5A5652, 0x8A847E },
-        .pave = { 0x2C2C32, 0x4A4A52 }, .valley = { 0x241E20, 0x4A3430 }, .water = { 0x182A44, 0x3C5C80 },
-        .rock = { 0x24242C, 0x383840, 0x181820, 0x4A4A54 }, .cut = { 0x2A2830, 0x3C3A44, 0x1C1A22, 0x504C58 },
-        .cliff = { 0x1E1C24, 0x34323C, 0x14121A, 0x44404C }, .speck = 0.08f,
+        .grass = { 0x6A605C, 0x948880 }, .forest = { 0x4A4044, 0x70646A }, .hill = { 0x74665E, 0xA08C80 }, .sand = { 0x8E8278, 0xB8A898 },
+        .pave = { 0x4A4A56, 0x6E6E7C }, .valley = { 0x241E20, 0x4A3430 }, .water = { 0x182A44, 0x3C5C80 },
+        .rock = { 0x6C5A64, 0x8C7680, 0x50424E, 0xA8909A }, .cut = { 0x70585A, 0x947A76, 0x544244, 0xAA9088 },
+        .cliff = { 0x5E5470, 0x7C7090, 0x463E58, 0x9488A8 }, .speck = 0.06f, .clean = 1, .vein = 0xFF7A20, .lava = 0.30f,
     };
     LFGround g = gd;
     for (int i = 0; i < 2; i++) { g.grass[i] = C(gd.grass[i]); g.forest[i] = C(gd.forest[i]); g.hill[i] = C(gd.hill[i]); g.sand[i] = C(gd.sand[i]);
         g.pave[i] = C(gd.pave[i]); g.valley[i] = C(gd.valley[i]); g.water[i] = C(gd.water[i]); }
     for (int i = 0; i < 4; i++) { g.rock[i] = C(gd.rock[i]); g.cut[i] = C(gd.cut[i]); g.cliff[i] = C(gd.cliff[i]); }
+    g.vein = C(gd.vein);
     lf_ground(8001u, &g);
-    to_role(lt, KRF_NEEDLE, t_needle(901u, C(0x14100E), C(0x26201C), C(0x3C3228), C(0x585058), 0.0f));
-    uint32_t bs[4] = { C(0x24242C), C(0x383840), C(0x181820), C(0x4A4A54) };
-    to_role(lt, KRF_STRATA, t_strata(64, 32, 911u, bs, 4, 6, 0.30f, 1.0f, C(0xFF6A20), 0.07f));
-    uint32_t bs2[4] = { C(0x1A1A22), C(0x2C2C34), C(0x121218), C(0x3C3C46) };
-    to_role(lt, KRF_STRATA2, t_strata(64, 32, 921u, bs2, 4, 8, 0.34f, 1.0f, C(0xFF4A10), 0.10f));
-    to_role(lt, KRF_TOP, t_tile(32, 32, 931u, C(0x4A4A50), C(0x2A2A30), 0.35f, 5));
-    to_role(lt, KR_SNOW, t_tile(32, 32, 941u, C(0x5A5A62), C(0x34343C), 0.3f, 4));
+    to_role(lt, KRF_NEEDLE, t_needle(901u, C(0x24201E), C(0x4A4038), C(0x70625A), C(0x9A9298), 0.0f));
+    uint32_t bs[4] = { C(0x6C5A64), C(0x8C7680), C(0x50424E), C(0xA8909A) };
+    to_role(lt, KRF_STRATA, t_bands(64, 32, 911u, bs, 4, 6, C(0xFF7A20), 0.5f));
+    uint32_t bs2[4] = { C(0x5E5470), C(0x7C7090), C(0x463E58), C(0x9488A8) };
+    to_role(lt, KRF_STRATA2, t_bands(64, 32, 921u, bs2, 4, 7, C(0xFF5A18), 0.4f));
+    to_role(lt, KRF_TOP, t_tile(32, 32, 931u, C(0x8A7C78), C(0x5A4E50), 0.35f, 5));
+    to_role(lt, KR_SNOW, t_tile(32, 32, 941u, C(0x9A9298), C(0x62585E), 0.3f, 4));
     to_role(lt, KR_LAVA, t_lava(951u));
-    to_role(lt, KR_ROCK, t_tile(32, 32, 961u, C(0x1C1C22), C(0x3A3A44), 0.4f, 4));
+    to_role(lt, KR_ROCK, t_bands(32, 32, 961u, bs, 4, 6, C(0xFF7A20), 0.4f));
     to_role(lt, KR_HAZARD, t_redwhite());
-    to_role(lt, KRF_WOOD, t_planks(971u, C(0x3A322C)));
-    to_role(lt, KRF_LOGWALL, t_logwall(981u, C(0x3C4658), C(0xFF7A48), C(0xB8C4D8), C(0x2A3446), 1));
-    to_role(lt, KRF_WIN, t_stonefront(991u, C(0x2C3040), C(0xFF6A3A), C(0xB8C4D8)));
-    to_role(lt, KRF_WIN2, t_door(1001u, C(0x3C4658), C(0xFF7A48), C(0xB8C4D8)));
-    to_role(lt, KRF_ROOF, t_roof(1011u, C(0x2C303C), C(0x585058), 0.2f));
-    to_role(lt, KRF_MIST, t_puff(1021u, C(0xE4E8EC), 0.5f));
-    to_role(lt, KRF_BEAM, t_puff(1031u, C(0x484850), 0.6f));
+    to_role(lt, KRF_WOOD, t_planks(971u, C(0x6A5A4C)));
+    to_role(lt, KRF_LOGWALL, t_logwall(981u, C(0x5C6A82), C(0xFFB868), C(0xD8E0F0), C(0x3A4A64), 1));
+    to_role(lt, KRF_WIN, t_stonefront(991u, C(0x6C7088), C(0xFFA050), C(0xD8E0F0)));
+    to_role(lt, KRF_WIN2, t_door(1001u, C(0x5C6A82), C(0xFFB868), C(0xD8E0F0)));
+    to_role(lt, KRF_ROOF, t_roof(1011u, C(0x4C5060), C(0x8A8A9A), 0.2f));
+    to_role(lt, KRF_MIST, t_puff(1021u, C(0xF0E8E4), 0.5f));
+    to_role(lt, KRF_BEAM, t_puff(1031u, C(0x7A6A70), 0.6f));
 }

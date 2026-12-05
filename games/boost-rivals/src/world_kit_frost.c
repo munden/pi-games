@@ -46,6 +46,11 @@ static void peak_one(KCtx *c, float cx, float cz, float H, float w, int var, int
         kprism_a(c, KRF_ROCK, kp(c, cx, sink, cz), kp(c, cx + lx * 0.3f, H * 0.72f, cz + lz * 0.3f), w, w * 0.32f, n, 0.95f, 0);
         kprism_a(c, KRF_STRATA2, kp(c, cx + lx * 0.3f, H * 0.72f, cz + lz * 0.3f), kp(c, cx, H * 0.84f, cz), w * 0.32f, w * 0.24f, n, 0.9f, 0);
         glow_prism(c, KR_LAVA, kp(c, cx, H * 0.83f, cz), kp(c, cx, H * 0.88f, cz), w * 0.23f, w * 0.15f, n, 1);
+        if (c->lod < 2)
+            for (int k = 0; k < 4; k++) {                                       /* lava flows down the flanks */
+                float a = (float)k * 1.571f + kr(c, 30 + k) * 0.8f, ca = cosf(a), sa = sinf(a);
+                glow_prism(c, KR_LAVA, kp(c, cx + ca * w * 0.2f, H * 0.82f, cz + sa * w * 0.2f), kp(c, cx + ca * w * 0.62f, H * 0.30f, cz + sa * w * 0.62f), w * 0.022f, w * 0.05f, 4, 0);
+            }
         return;
     }
     int face = var == 3 ? KR_ICE : KRF_ROCK, face2 = var == 3 ? KR_ICE : KRF_STRATA2;
@@ -78,7 +83,7 @@ static void qrows(KCtx *c, int role, PG_V3 a0, PG_V3 b0, PG_V3 a1, PG_V3 b1, flo
         PG_V3 l1 = pg_v3(a0.x + (a1.x - a0.x) * f1, a0.y + (a1.y - a0.y) * f1, a0.z + (a1.z - a0.z) * f1);
         PG_V3 r0 = pg_v3(b0.x + (b1.x - b0.x) * f0, b0.y + (b1.y - b0.y) * f0, b0.z + (b1.z - b0.z) * f0);
         PG_V3 r1 = pg_v3(b0.x + (b1.x - b0.x) * f1, b0.y + (b1.y - b0.y) * f1, b0.z + (b1.z - b0.z) * f1);
-        kquad(c, role, l0, r0, r1, l1, mul, hint, 0);
+        kquad_crop(c, role, l0, r0, r1, l1, 0.5f, 1.0f, mul, hint, 0);     /* half the tile across: texels about as tall as wide */
     }
 }
 void kf_mass(KCtx *c)
@@ -89,14 +94,14 @@ void kf_mass(KCtx *c)
     float H = SZ(c, 26.0f), L = 44.0f;
     int tiers = c->lod == 0 ? 3 : c->lod == 1 ? 2 : 1, nseg = c->lod == 0 ? 6 : c->lod == 1 ? 3 : 2;
     float depth = 4.5f + 0.1f * H;
-    float ybot = fminf(c->ylo - c->o.y - 2.0f, -2.0f);
+    float ybot = fminf(c->ylo - c->o.y - 2.0f, -2.0f - 0.3f * H);
     float xs[3][8], ys[4][8], zs[8];
     for (int i = 0; i <= nseg; i++) {
         int end = i == 0 || i == nseg;
         zs[i] = -L * 0.5f + L * (float)i / (float)nseg;
         ys[0][i] = ybot;
         for (int t = 0; t < tiers; t++) {
-            float ft = (float)(t + 1) / (float)tiers, hv = end ? 0.88f : 0.7f + 0.4f * kr(c, 20 + i * 3 + t);
+            float ft = (float)(t + 1) / (float)tiers, hv = end ? 0.88f : 0.8f + 0.16f * kr(c, 20 + i * 3 + t);
             float top_y = H * ft * hv + 1.5f * (float)t;
             if (t > 0 && top_y < ys[t][i] + 2.0f) top_y = ys[t][i] + 2.0f;
             ys[t + 1][i] = top_y;

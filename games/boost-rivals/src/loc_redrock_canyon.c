@@ -49,6 +49,7 @@ static const WSide sd[] = {
     { 1700, 2060, BR_SIDE_DROP, BR_SIDE_DROP },          /* the wash under the bridge */
     { 2060, 4137, BR_SIDE_ROCKCUT, BR_SIDE_ROCKCUT },    /* the slot canyon lobe */
     { 4330, 4540, BR_SIDE_FLAT, BR_SIDE_FLAT },          /* under the wash bridge */
+    { 4540, 5150, BR_SIDE_FLAT, BR_SIDE_FLAT },          /* desert junction: motel, diner, gas station, the rail trestle */
     { 5400, 5760, BR_SIDE_FLAT, BR_SIDE_FLAT },          /* the dry ford */
     { 7030, 7890, BR_SIDE_FLAT, BR_SIDE_FLAT },          /* the hairpin stack */
     { 8800, 9287.5f, BR_SIDE_ROCKCUT, BR_SIDE_ROCKCUT }, /* back into the mouth */
@@ -137,11 +138,22 @@ static const WRule rules[] = {
 
     /* ---- Mesa Run 4137..5400: open desert, hoodoo fields, no scenery under the bridge (4330..4540) */
     RULE(4137, 4330, KPX_MASS, RS_BOTH, 40, 3.0f, 0, 0, 0, 30.0f, 44.0f, -1, 0),
-    RULE(4540, 5400, KPX_MASS, RS_BOTH, 40, 3.0f, 0, 0, 0, 24.0f, 40.0f, -1, 0),
+    RULE(5150, 5400, KPX_MASS, RS_LEFT, 40, 3.0f, 0, 0, 0, 24.0f, 40.0f, -1, 0),
+    RULE(4540, 5150, KPX_MASS, RS_BOTH, 60, 70.0f, 0, 0, 0, 24.0f, 36.0f, -1, RF_ANYSIDE),
     RULE(4137, 5400, KPX_HOODOO, RS_BOTH, 120, 24.0f, 10, 6.0f, 0.1f, 0.9f, 1.5f, -1, RF_ANYSIDE),
     RULE(4137, 5400, KPX_SAGUARO, RS_BOTH, 46, 6.0f, 5, 1.5f, 0.2f, 0.9f, 1.4f, -1, 0),
     RULE(4137, 5400, KPX_SCRUB, RS_BOTH, 28, 4.5f, 3, 1.0f, 0.1f, 0.9f, 1.4f, -1, 0),
     RULE(4137, 5400, KP_CACTUS, RS_BOTH, 70, 12.0f, 6, 3.0f, 0.2f, 0, 0, 0, 0),
+
+    /* ---- Desert Junction 4560..5100: a motel, a diner, a gas station, a barn, a water tower and a rail trestle with a train over the road */
+    RULE(4560, 5100, KP_HOTEL, RS_LEFT, 90, 17.0f, 0, 0, 0.1f, 2, 2, 1, 0),
+    RULE(4560, 5100, KP_PETROL, RS_RIGHT, 150, 10.0f, 0, 0, 0, 0, 0, -1, 0),
+    RULE(4600, 5100, KP_KIOSK, RS_RIGHT, 100, 8.0f, 4, 0, 0.1f, 0, 0, -1, 0),
+    RULE(4560, 5100, KP_BARN, RS_LEFT, 170, 40.0f, 0, 0, 0.2f, 0, 0, 0, 0),
+    RULE(4560, 5100, KP_WATERTOWER, RS_RIGHT, 260, 30.0f, 0, 0, 0, 0, 0, 0, 0),
+    RULE(4560, 5100, KP_CONES, RS_BOTH, 60, 3.0f, 6, 1.0f, 0.5f, 0, 0, 0, 0),
+    RULE(4960, 4999, KP_RAILBRIDGE, RS_MEDIAN, 70, 6.0f, 0, 0, 0, 0, 0, -1, RF_ROAD | RF_INTUNNEL | RF_ANYSIDE),
+    RULE(4960, 4999, KP_TRAIN, RS_MEDIAN, 70, 6.0f, 0, 0, 0, 0, 0, -1, RF_ROAD | RF_INTUNNEL | RF_ANYSIDE),
 
     /* ---- Dry Ford 5400..5760 and the climb 5760..6517 */
     RULE(5400, 5760, KP_SCREE, RS_BOTH, 60, 6.0f, 5, 1.5f, 0.2f, 0, 0, 0, 0),
@@ -176,6 +188,9 @@ static const WRule rules[] = {
 static const WLandmark landmarks[] = {
     { KPX_PEAK, 5300.0f, 400.0f, 1.0f, 0.0f, 190.0f, -22.0f, 2 },
     { KPX_PEAK, 3000.0f, 800.0f, 1.0f, 0.0f, 150.0f, -22.0f, 2 },
+    { KPX_PEAK, 4800.0f, -520.0f, 1.0f, 0.0f, 170.0f, -22.0f, 2 },
+    { KPX_PEAK, 6200.0f, 560.0f, 1.0f, 0.0f, 210.0f, -22.0f, 2 },
+    { KPX_PEAK, 8300.0f, -480.0f, 1.0f, 0.0f, 180.0f, -22.0f, 2 },
 };
 
 const WLoc LOC_redrock_canyon = {
@@ -189,7 +204,7 @@ const WLoc LOC_redrock_canyon = {
         .xg = xr, .nxg = 1,
         .routes = routes, .nroutes = 1,
         .ov = ov, .nov = (int)(sizeof ov / sizeof ov[0]),
-        .bank_gain = 1.0f, .bank_max = 0.05f, .traffic_per_10s = 2.6f, .lap_estimate = 125.0f,
+        .bank_gain = 1.0f, .bank_max = 0.05f, .traffic_per_10s = 2.6f, .lap_estimate = 205.0f,
     },
     .theme = {
         .sky_zen = { 0x22, 0x62, 0xC0, 255 }, .sky_mid = { 0x66, 0xA2, 0xE2, 255 }, .sky_hor = { 0xF0, 0xE2, 0xC4, 255 },
@@ -210,7 +225,7 @@ const WLoc LOC_redrock_canyon = {
         .lit_frac = 0.3f, .dusk = 0.0f,
     },
     .rules = rules, .nrules = (int)(sizeof rules / sizeof rules[0]),
-    .landmarks = landmarks, .nlandmarks = 2,
+    .landmarks = landmarks, .nlandmarks = 5,
     .paint = lf_paint_redrock,
     .link_out = { 8800, 9280 },
     .landmark_name = "the red butte",

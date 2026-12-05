@@ -186,7 +186,7 @@ const WLoc LOC_glacier_pass = {
         .xg = xg, .nxg = 1,
         .routes = routes, .nroutes = 1,
         .ov = ov, .nov = (int)(sizeof ov / sizeof ov[0]),
-        .bank_gain = 1.0f, .bank_max = 0.05f, .traffic_per_10s = 3.0f, .lap_estimate = 165.0f,
+        .bank_gain = 1.0f, .bank_max = 0.05f, .traffic_per_10s = 3.0f, .lap_estimate = 200.0f,
     },
     .theme = {
         .sky_zen = { 0x1E, 0x32, 0x78, 255 }, .sky_mid = { 0x84, 0x88, 0xC8, 255 }, .sky_hor = { 0xFF, 0xB8, 0xB4, 255 },

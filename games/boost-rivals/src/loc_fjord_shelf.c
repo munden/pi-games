@@ -40,7 +40,7 @@ static const WFeat ft[] = {
 };
 static const WSide sd[] = {
     { 0, 700, BR_SIDE_FLAT, BR_SIDE_WATER },             /* the terminal quay */
-    { 4150, 4800, BR_SIDE_FLAT, BR_SIDE_WATER },         /* the village at sea level */
+    { 4150, 4900, BR_SIDE_FLAT, BR_SIDE_WATER },         /* the village at sea level */
     { 5700, 6440, BR_SIDE_WATER, BR_SIDE_WATER },        /* the narrows */
     { 7121, 7738, BR_SIDE_FLAT, BR_SIDE_FLAT },          /* the hairpins */
     { 7738, 7912, BR_SIDE_FLAT, BR_SIDE_WATER },
@@ -81,7 +81,7 @@ static const WRule rules[] = {
     RULE(10, 440, KPX_SPRUCE, RS_LEFT, 14, 36.0f, 4, 4.0f, 0.1f, 1.2f, 1.8f, -1, 0),
 
     /* ---- Shelf Bends 440..1190 and the shelf between the tunnels */
-    RULE(440, 1190, KPX_MASS, RS_LEFT, 40, 3.0f, 0, 0, 0, 26.0f, 36.0f, -1, 0),
+    RULE(700, 1190, KPX_MASS, RS_LEFT, 40, 3.0f, 0, 0, 0, 26.0f, 36.0f, -1, 0),
     RULE(440, 1190, KPX_SPRUCE, RS_RIGHT, 14, 4.0f, 3, 1.0f, 0.1f, 0.9f, 1.3f, -1, 0),
     RULE(440, 1190, KPX_SPRUCE, RS_LEFT, 14, 16.0f, 3, 2.0f, 0.1f, 1.3f, 1.8f, -1, 0),
     RULE(440, 1190, KP_ROCK, RS_BOTH, 30, 2.0f, 5, 1.5f, 0.2f, 0.8f, 1.8f, 0, 0),
@@ -127,7 +127,7 @@ static const WRule rules[] = {
     RULE(4150, 4800, KPX_SPRUCE, RS_LEFT, 12, 38.0f, 4, 4.0f, 0.1f, 1.2f, 1.8f, -1, 0),
     RULE(4150, 4800, KP_BOLLARDS, RS_RIGHT, 20, -0.4f, 1, 0, 0.1f, 0, 0, 0, 0),
     RULE(4200, 4600, KP_ROCK, RS_LEFT, 40, 2.0f, 5, 1.5f, 0.3f, 0.8f, 1.6f, 0, 0),
-    RULE(4800, 5102, KPX_MASS, RS_LEFT, 40, 3.0f, 0, 0, 0, 22.0f, 30.0f, -1, 0),
+    RULE(4900, 5102, KPX_MASS, RS_LEFT, 40, 3.0f, 0, 0, 0, 22.0f, 30.0f, -1, 0),
     RULE(4800, 5102, KPX_SPRUCE, RS_RIGHT, 14, 4.0f, 3, 1.0f, 0.1f, 0.9f, 1.3f, -1, 0),
 
     /* ---- the jetty fork's island and the fog shelf 5102..5780 */
@@ -142,7 +142,7 @@ static const WRule rules[] = {
     RULE(5790, 6350, KP_SUSPTOWER, RS_BOTH, 140, 0.8f, 0, 0, 0, 42, 42, 0, RF_DECK),
     RULE(5780, 6360, KP_FLAGS, RS_BOTH, 28, 0, 0, 0, 0.2f, 6, 6, -1, RF_DECK),
     RULE(5780, 6360, KP_BOAT, RS_BOTH, 60, 40.0f, 8, 10.0f, 0.3f, 1.6f, 2.4f, -1, RF_WATER | RF_ANYSIDE),
-    RULE(6360, 6821, KPX_MASS, RS_LEFT, 40, 3.0f, 0, 0, 0, 30.0f, 40.0f, -1, 0),
+    RULE(6460, 6821, KPX_MASS, RS_LEFT, 40, 3.0f, 0, 0, 0, 30.0f, 40.0f, -1, 0),
     RULE(6360, 6821, KPX_SPRUCE, RS_BOTH, 14, 4.0f, 3, 1.0f, 0.1f, 0.9f, 1.3f, -1, 0),
     RULE(6360, 6821, KP_ROCK, RS_BOTH, 30, 2.0f, 5, 1.5f, 0.2f, 0.8f, 1.8f, 0, 0),
 
@@ -154,10 +154,31 @@ static const WRule rules[] = {
     RULE(7738, 7912, KP_SHIP, RS_RIGHT, 300, 20.0f, 0, 0, 0, 90, 100, 0, RF_WATER),
     RULE(7738, 7912, KPX_TRUCK, RS_LEFT, 15, 4.5f, 2, 0.4f, 0.1f, 0, 0, 0, 0),
     RULE(7738, 7912, KP_CONTAINERS, RS_LEFT, 46, 26.0f, 3, 2.0f, 0.1f, 0, 0, 0, 0),
+    /* ---- the second round: more of the lap is a village or has a view */
+    RULE(4150, 4800, KPX_CHURCH, RS_LEFT, 300, 12.0f, 0, 0, 0, 1.0f, 1.0f, 0, 0),
+    RULE(4180, 4780, KPX_FISHRACK, RS_LEFT, 80, 5.0f, 4, 1.0f, 0.1f, 0, 0, 0, 0),
+    RULE(4150, 4800, KP_TERRACE, RS_LEFT, 70, 34.0f, 4, 2.0f, 0.1f, 3, 4, -1, RF_ANYSIDE),
+    RULE(3780, 4150, KP_CHALET, RS_LEFT, 40, 30.0f, 4, 2.0f, 0.1f, 0, 0, -1, RF_ANYSIDE),
+    RULE(3780, 4150, KP_HOUSE, RS_LEFT, 34, 40.0f, 4, 2.0f, 0.1f, 2, 3, -1, RF_ANYSIDE),
+    RULE(3150, 3600, KP_CHALET, RS_LEFT, 90, 22.0f, 6, 2.0f, 0.1f, 0, 0, -1, RF_ANYSIDE),
+    RULE(2780, 3000, KP_HOUSE, RS_LEFT, 70, 22.0f, 6, 2.0f, 0.2f, 2, 3, -1, RF_ANYSIDE),
+    RULE(4800, 5100, KP_HOUSE, RS_LEFT, 60, 24.0f, 4, 2.0f, 0.1f, 2, 3, -1, RF_ANYSIDE),
+    RULE(4800, 5100, KP_BOAT, RS_RIGHT, 30, 24.0f, 5, 6.0f, 0.2f, 1.4f, 2.2f, -1, RF_WATER | RF_ANYSIDE),
+    RULE(450, 1190, KP_WATERFALL, RS_LEFT, 220, 2.0f, 6, 0, 0.1f, 26, 26, 0, 0),
+    RULE(1360, 1550, KP_WATERFALL, RS_LEFT, 180, 2.0f, 0, 0, 0, 26, 26, 0, 0),
+    RULE(2100, 2290, KP_WATERFALL, RS_LEFT, 180, 2.0f, 0, 0, 0, 26, 26, 0, 0),
+    RULE(3160, 3590, KP_WATERFALL, RS_LEFT, 200, 2.0f, 6, 0, 0.1f, 26, 26, 0, 0),
+    RULE(5410, 5770, KP_WATERFALL, RS_LEFT, 190, 2.0f, 0, 0, 0, 26, 26, 0, 0),
+    RULE(3150, 3600, KP_SNOWBANK, RS_LEFT, 70, 8.0f, 6, 2.0f, 0.2f, 0, 0, 0, RF_ANYSIDE),
+    RULE(5400, 5780, KP_SNOWBANK, RS_LEFT, 70, 8.0f, 6, 2.0f, 0.2f, 0, 0, 0, RF_ANYSIDE),
+    RULE(6360, 6821, KP_SNOWBANK, RS_BOTH, 80, 10.0f, 6, 2.0f, 0.2f, 0, 0, 0, RF_ANYSIDE),
 };
 
 static const WLandmark landmarks[] = {
     { KPX_PEAK, 3500.0f, 760.0f, 1.0f, 0.0f, 210.0f, -48.0f, 0 },
+    { KPX_PEAK, 2250.0f, -380.0f, 1.0f, 0.0f, 55.0f, -62.0f, 0 },
+    { KP_LIGHTHOUSE, 2250.0f, -380.0f, 2.0f, 0.0f, 34.0f, -56.0f, 0 },
+    { KPX_PEAK, 6900.0f, 800.0f, 1.0f, 0.0f, 180.0f, -48.0f, 3 },
 };
 
 const WLoc LOC_fjord_shelf = {
@@ -170,7 +191,7 @@ const WLoc LOC_fjord_shelf = {
         .prof = prof, .nprof = (int)(sizeof prof / sizeof prof[0]), .ps = ps, .nps = (int)(sizeof ps / sizeof ps[0]),
         .br = br, .nbr = 1,
         .ov = ov, .nov = (int)(sizeof ov / sizeof ov[0]),
-        .bank_gain = 1.0f, .bank_max = 0.05f, .traffic_per_10s = 2.8f, .lap_estimate = 150.0f,
+        .bank_gain = 1.0f, .bank_max = 0.05f, .traffic_per_10s = 2.8f, .lap_estimate = 175.0f,
     },
     .theme = {
         .sky_zen = { 0x56, 0x68, 0x7C, 255 }, .sky_mid = { 0x8C, 0x9A, 0xA8, 255 }, .sky_hor = { 0xC4, 0xCC, 0xD0, 255 },
@@ -191,7 +212,7 @@ const WLoc LOC_fjord_shelf = {
         .lit_frac = 0.5f, .dusk = 0.4f,
     },
     .rules = rules, .nrules = (int)(sizeof rules / sizeof rules[0]),
-    .landmarks = landmarks, .nlandmarks = 1,
+    .landmarks = landmarks, .nlandmarks = 4,
     .paint = lf_paint_fjord,
     .link_in = { 0, 1190 },
     .landmark_name = "the needle across the fjord",

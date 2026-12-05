@@ -1262,7 +1262,9 @@ Five large locations (layouts 20 to 24) with their own prop kit and painters.
 
 ### Not verified (Frost and Wild)
 
-Nothing ran on the Pi. Frame time, texture sharpness and weather density are measured on a dev machine only. Known soft spots: the Rainforest gorge reads weakly from the deck, the Cinder lava rocks read as orange squares, there are no mud tyre tracks, and the Glacier tunnels have no gantries.
+Nothing ran on the Pi. Frame time, texture sharpness and weather density are measured on a dev machine only. Known soft spots: the Rainforest gorge reads weakly from the deck, there are no mud tyre tracks, the Glacier tunnels have no gantries, and where a stepped rock wall starts next to open terrain the terrain's own hill slope shows as a thin tilted sheet in the distance.
+
+Second round: Cinder Rim has a lit palette with glowing seams, lava rivers (the ground water and valley sheets are painted as lava) under the gorge bridge, beside the lobe and in the crater below the rim, and a geothermal plant; Rainforest Spur has a lifted palette, repainted ground and leafy-mound plants instead of flat fronds; Redrock Canyon has clean banded cliffs, fluted terrain cuts and a Desert Junction (motel, diner, gas station, rail trestle with a train); Fjord Shelf has a village with a church spire and fish racks, more waterfalls, snow banks and a lighthouse. Measured with the autopilot at skill 2 (traffic and three rivals): lap times Glacier about 203 s, Fjord 172 to 180 s (the jetty fork about 215 s), Redrock 197 to 217 s, Rainforest 224 to 237 s (the cut-off fork 242 s), Cinder 129 to 181 s.
 
 ## Sunward Coast
 
