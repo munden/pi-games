@@ -79,29 +79,64 @@ static void place(WLTex *lt, int role, PG_Image *im)
 }
 
 /* ---------------------------------------------------------------- facades: 64 x 64 = 4 bays x 4 floors */
+static void dimpx(PG_Image *im, int x, int y, float k)
+{
+    if (x >= 0 && y >= 0 && x < im->w && y < im->h) im->px[y * im->w + x] = shd(im->px[y * im->w + x], k);
+}
+static void mixpx(PG_Image *im, int x, int y, uint32_t c, float t)
+{
+    if (x >= 0 && y >= 0 && x < im->w && y < im->h) im->px[y * im->w + x] = lt_mix(im->px[y * im->w + x], c, t);
+}
+/* one window.  States (picked per window, so no two neighbours repeat): dark glass with a sky reflection, warm light, warm light behind a
+ * half-drawn curtain, cool light (a screen), blinds, closed shutters.  Every opening is recessed: shadow along the top and the near
+ * side, a sill below; a lit window throws a faint glow onto the wall around it. */
 static void window(PG_Image *im, int x, int y, int w, int h, const WPal *p, uint32_t seed, int force_lit)
 {
-    int lit = force_lit >= 0 ? force_lit : (w_hf(seed) < p->lit_frac);
+    float r = w_hf(seed + 3u);
+    int st;                                   /* 0 dark, 1 warm, 2 warm + curtain, 3 blinds, 4 cool, 5 shutters */
+    if (force_lit >= 0) st = force_lit ? 1 : 0;
+    else if (r < p->lit_frac * 0.55f) st = 1;
+    else if (r < p->lit_frac * 0.80f) st = 2;
+    else if (r < p->lit_frac * 0.92f) st = 4;
+    else if (r < p->lit_frac * 0.92f + 0.12f) st = 3;
+    else if (r < p->lit_frac * 0.92f + 0.20f) st = 5;
+    else st = 0;
     uint32_t glass = rgb(p->glass[1]);
+    uint32_t base = rgb(p->lit[st == 4 ? 1 : (w_hf(seed + 7) < 0.7f ? 0 : 1)]);
     uint32_t c;
-    if (lit) {
-        uint32_t base = rgb(p->lit[w_hf(seed + 7) < 0.7f ? 0 : 1]);
-        for (int j = 0; j < h; j++) {
-            float g = 0.78f + 0.22f * (1.0f - (float)j / (float)h);
-            for (int i = 0; i < w; i++) put(im, x + i, y + j, shd(base, g * (0.92f + 0.12f * w_hf(seed + (uint32_t)(i * 7 + j)))));
+    for (int j = 0; j < h; j++) {
+        float gj = (float)j / (float)h;
+        for (int i = 0; i < w; i++) {
+            if (st == 1 || st == 2 || st == 4) {
+                float g = 0.74f + 0.26f * (1.0f - gj);                                    /* ceiling light: brighter at the top of the room */
+                put(im, x + i, y + j, shd(base, g * (0.92f + 0.12f * w_hf(seed + (uint32_t)(i * 7 + j)))));
+            } else if (st == 5) {
+                float line = (i % 3 == 2) ? 0.7f : 1.0f;                                  /* slatted shutters */
+                put(im, x + i, y + j, shd(lt_mix(rgb(p->accent), rgb(p->wall[1]), 0.25f), 0.7f * line * (1.0f - 0.35f * p->dusk)));
+            } else {
+                float g = 1.1f - 0.7f * gj;                                               /* sky reflection fades downward */
+                c = lt_mix(shd(glass, 0.85f), lt_mix(glass, rgb(p->glass[0]), 0.7f), g);
+                put(im, x + i, y + j, shd(c, 1.0f - 0.45f * p->dusk * 0.5f));
+            }
         }
-        if (w >= 6 && h >= 8) { rct(im, x + w / 2, y, 1, h, shd(base, 0.55f)); rct(im, x, y + h / 2, w, 1, shd(base, 0.6f)); }   /* frame bars */
-    } else {
-        for (int j = 0; j < h; j++) {
-            float g = 1.1f - 0.7f * (float)j / (float)h;                                  /* sky reflection fades downward */
-            c = lt_mix(shd(glass, 0.85f), lt_mix(glass, rgb(p->glass[0]), 0.7f), g);
-            for (int i = 0; i < w; i++) put(im, x + i, y + j, shd(c, 1.0f - 0.45f * p->dusk * 0.5f));
-        }
-        if (w >= 6) rct(im, x + w / 2, y, 1, h, shd(rgb(p->trim), 0.7f));
     }
+    if (st == 2 && w >= 5) {                                                              /* a curtain drawn over one side */
+        uint32_t cur = shd(rgb(p->awning[(seed >> 3) & 3]), 0.8f);
+        int cw = w / 3 + 1;
+        for (int j = 0; j < h; j++) for (int i = 0; i < cw; i++) put(im, x + ((seed & 1u) ? i : w - 1 - i), y + j, shd(cur, 0.85f + 0.15f * (float)((i + j) & 1)));
+    }
+    if (st == 3) for (int j = 1; j < h; j += 2) rct(im, x, y + j, w, 1, shd(rgb(p->trim), 0.75f));   /* blinds */
+    if ((st == 1 || st == 2 || st == 4) && w >= 6 && h >= 8) { rct(im, x + w / 2, y, 1, h, shd(base, 0.55f)); rct(im, x, y + h / 2, w, 1, shd(base, 0.6f)); }
+    if (st == 0 && w >= 6) rct(im, x + w / 2, y, 1, h, shd(rgb(p->trim), 0.7f));
+    for (int i = 0; i < w; i++) { dimpx(im, x + i, y, 0.5f); if (h > 4) dimpx(im, x + i, y + 1, 0.75f); }   /* the reveal: shadow under the lintel */
+    for (int j = 0; j < h; j++) dimpx(im, x, y + j, 0.78f);
     uint32_t tr = shd(rgb(p->trim), 1.0f - 0.5f * p->dusk);                                /* frame + sill */
     rct(im, x - 1, y - 1, w + 2, 1, shd(tr, 0.8f)); rct(im, x - 1, y + h, w + 2, 2, tr);
     rct(im, x - 1, y, 1, h, shd(tr, 0.85f)); rct(im, x + w, y, 1, h, shd(tr, 0.85f));
+    if (st == 1 || st == 2 || st == 4) {                                                   /* light spill on the wall around the opening */
+        for (int i = -2; i < w + 2; i++) { mixpx(im, x + i, y - 2, base, 0.16f); mixpx(im, x + i, y + h + 2, base, 0.22f); }
+        for (int j = -1; j < h + 2; j++) { mixpx(im, x - 2, y + j, base, 0.16f); mixpx(im, x + w + 1, y + j, base, 0.16f); }
+    }
 }
 static void wall_fill(PG_Image *im, uint32_t base, uint32_t seed, float grain)
 {

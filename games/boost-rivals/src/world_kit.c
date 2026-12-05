@@ -32,6 +32,7 @@ const char *w_kit_prop_name(int prop) { return prop > 0 && prop < KP_COUNT ? K_P
 static PG_V3 hdir(const BR_TrackPoint *t) { return pg_v3_norm(pg_v3(-t->tan.z, 0, t->tan.x)); }
 static PG_V3 fdir(const BR_TrackPoint *t) { return pg_v3_norm(pg_v3(t->tan.x, 0, t->tan.z)); }
 
+static void kit_audit(void);
 static int is_tree(int p) { return p == KP_PALM || p == KP_PINE || p == KP_BROAD || p == KP_CYPRESS; }
 static int is_lamp(int p) { return p == KP_LAMP_COBRA || p == KP_LAMP_DOUBLE || p == KP_LAMP_GLOBE; }
 
@@ -121,7 +122,7 @@ static void gen_rules(const WLoc *l)
                 float o = r->setback + (w_hf(hs + 3u) * 2.0f - 1.0f) * r->jit_o;
                 if (o < 0 && r->side != RS_MEDIAN) o = 0;
                 int skip = 0;
-                if (side > 0 && r->side != RS_MEDIAN && !(r->flags & RF_ROAD))     /* the fork's road lies on the right: keep clear of it */
+                if (side > 0 && r->side != RS_MEDIAN && !(r->flags & (RF_ROAD | RF_ANYSIDE)))     /* the fork's road lies on the right: keep clear of it (the gore's own props are ANYSIDE) */
                     for (int b = 0; b < T->nbr; b++)
                         if (ss > T->br[b].s_from - 24.0f && ss < T->br[b].s_to + 24.0f && o < 46.0f) skip = 1;
                 for (int j = 0; j < T->njn; j++)                              /* keep clear of cross streets */
@@ -293,6 +294,7 @@ void w_kit_load(const WLoc *l)
     gen_auto(l);
     qsort(PL, (size_t)NPL, sizeof *PL, cmp_pl);
     build_landmarks(l);
+    kit_audit();
     int counts[KP_COUNT];
     memset(counts, 0, sizeof counts);
     for (int i = 0; i < NPL; i++) counts[PL[i].prop]++;
@@ -309,6 +311,32 @@ static int lower_bound(float s)
     int lo = 0, hi = NPL;
     while (lo < hi) { int m = (lo + hi) >> 1; if (PL[m].s < s) lo = m + 1; else hi = m; }
     return lo;
+}
+
+/* the empty-stretch audit (logged at every load): any 150 m of the spine with no prop of 3.5 m radius or more within 25 m of the road edge
+ * on either side is reported, merged into stretches.  A deliberate open vista is fine, but it has to be a decision and show up here. */
+static void kit_audit(void)
+{
+    float L = br_track_length();
+    int n = 0;
+    float r0 = -1.0f, r1 = -1.0f;
+    for (float a = 0.0f; a + 150.0f <= L + 0.1f; a += 25.0f) {
+        BR_TrackPoint t; br_track_at(a + 75.0f, &t);
+        if (t.flags & BR_TF_TUNNEL) continue;
+        int near[2] = { 0, 0 };
+        for (int i = lower_bound(a); i < NPL && PL[i].s < a + 150.0f; i++) {
+            const KPl *p = &PL[i];
+            if ((p->flags & KF_LAMP) || K_PROPS[p->prop].radius < 3.5f) continue;
+            if (!(p->flags & KF_ABSD) && p->o > 25.0f) continue;
+            near[p->side > 0]++;
+        }
+        if (near[0] || near[1]) continue;
+        if (r0 >= 0.0f && a <= r1) { r1 = a + 150.0f; continue; }
+        if (r0 >= 0.0f) { pg_log("kit audit: EMPTY s=%d..%d (%d m)", (int)r0, (int)r1, (int)(r1 - r0)); n++; }
+        r0 = a; r1 = a + 150.0f;
+    }
+    if (r0 >= 0.0f) { pg_log("kit audit: EMPTY s=%d..%d (%d m)", (int)r0, (int)r1, (int)(r1 - r0)); n++; }
+    pg_log("kit audit: %d empty stretch(es) of >= 150 m", n);
 }
 
 /* fill the context of placement k; returns 0 when it cannot stand */

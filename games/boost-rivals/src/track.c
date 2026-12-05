@@ -212,6 +212,40 @@ static void ground_strip(BR_MB **mb, const PG_V3 p[4], const PG_Color c[4], int 
     }
 }
 
+/* Beside a fork the ground of one road must not run under (and, with the painter's order, over) the other road: distance from the cell
+ * point A, along the side's lateral direction, to the nearest surface of any other strand of the fork (1e9 when none is near).  Build time only. */
+static float other_road_gap(const BR_TrackPoint *A, int side, float s_a)
+{
+    float best = 1e9f;
+    int nbr = br_track_branch_count();
+    PG_V3 hA = hright(A), tA = pg_v3_norm(pg_v3(A->tan.x, 0, A->tan.z));
+    for (int i = 0; i < nbr; i++) {
+        BR_Branch bb;
+        if (!br_track_branch(i, &bb)) continue;
+        float base, from, to;
+        if (A->strand == 0) {
+            if (s_a < bb.s_from - 90.0f || s_a > bb.s_to + 90.0f) continue;
+            base = bb.s_enter; from = 0.0f; to = bb.len;
+        } else if (A->strand == bb.strand) {
+            base = 0.0f; from = bb.s_from - 90.0f; to = bb.s_to + 90.0f;
+            if (from < 0.0f) from = 0.0f;
+        } else continue;
+        for (float u = from; u <= to; u += 8.0f) {
+            BR_TrackPoint Q;
+            br_track_at(base + u, &Q);
+            PG_V3 hQ = hright(&Q);
+            PG_V3 e[2] = { pg_v3_add(Q.pos, pg_v3_scale(hQ, Q.el)), pg_v3_add(Q.pos, pg_v3_scale(hQ, Q.er)) };
+            for (int k = 0; k < 2; k++) {
+                PG_V3 dlt = pg_v3_sub(e[k], A->pos);
+                if (fabsf(pg_v3_dot(dlt, tA)) > 36.0f) continue;
+                float lat = pg_v3_dot(dlt, hA) * (float)side;
+                if (lat > 0.2f && lat < best) best = lat;
+            }
+        }
+    }
+    return best;
+}
+
 static void ground_cell(BR_MB **mb, float s_a, float cell, int lod)
 {
     BR_TrackPoint A, B;
@@ -237,6 +271,15 @@ static void ground_cell(BR_MB **mb, float s_a, float cell, int lod)
         float yeA = rowp(&A, side * wA).y, yeB = rowp(&B, side * wB).y;
         int na = ground_profile(type, yeA, ga), nb = ground_profile(typeB, yeB, gb);
         int n = na < nb ? na : nb;
+        if (w_kit_active() && !tun) {                           /* a kit location's fork: stop the ground at the other road's edge */
+            float capA = other_road_gap(&A, side, s_a) - (wA + 0.35f) - 0.8f, capB = other_road_gap(&B, side, s_b) - (wB + 0.35f) - 0.8f;
+            if (capA < 1e8f || capB < 1e8f) {
+                if (capA < 0.4f && capB < 0.4f) continue;
+                if (capA < 0.4f) capA = 0.4f;
+                if (capB < 0.4f) capB = 0.4f;
+                for (int i = 0; i < n; i++) { if (ga[i].o > capA) ga[i].o = capA; if (gb[i].o > capB) gb[i].o = capB; }
+            }
+        }
         PG_V3 hA = hright(&A), hB = hright(&B);
         PG_V3 sa = pg_v3_add(pg_v3(A.pos.x, 0, A.pos.z), pg_v3_scale(hA, side * (wA + 0.35f))), sb = pg_v3_add(pg_v3(B.pos.x, 0, B.pos.z), pg_v3_scale(hB, side * (wB + 0.35f)));
         for (int i = 0; i + 1 < n; i++) {

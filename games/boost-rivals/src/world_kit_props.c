@@ -13,13 +13,47 @@ static float lerpf(float a, float b, float t) { return a + (b - a) * t; }
 
 /* ---------------------------------------------------------------- generic building */
 enum { ROOF_FLAT, ROOF_HIP, ROOF_GABLE };
+/* rooftop clutter on a flat roof at height H: stair head, a water tank on legs, aerial, boxes (nearer LODs only) */
+static void roof_clutter(KCtx *c, float hd, float hw, float H)
+{
+    if (c->lod > 1) return;
+    float k = kr(c, 21);
+    kbox(c, KR_CONC, KR_ROOF_FLAT, hd * 0.55f, hw * (kr(c, 22) - 0.5f), 1.4f, 1.8f, H, H + 2.5f, 3, 3, 0.9f, 1 | 2 | 4 | 8 | 16);      /* stair head */
+    if (c->lod == 1) return;
+    if (k < 0.6f) {                                                  /* a water tank on four legs */
+        float tz = hw * (0.35f + 0.3f * kr(c, 23)) * (k < 0.3f ? 1.0f : -1.0f);
+        for (int i = 0; i < 4; i++) kprismv(c, KR_STEEL, hd * 0.2f + ((i & 1) ? 0.9f : -0.9f), tz + ((i & 2) ? 0.9f : -0.9f), H, H + 1.3f, 0.07f, 0.07f, 3, 0.9f, 0);
+        kprismv(c, KR_BARK, hd * 0.2f, tz, H + 1.3f, H + 3.4f, 1.3f, 1.3f, 7, 0.95f, 1);
+    } else {                                                         /* a cluster of vents and an aerial */
+        for (int i = 0; i < 3; i++) kbox(c, KR_STEEL, KR_STEEL, -hd * 0.3f + (float)i * 1.4f, hw * (0.2f + 0.2f * (float)i) - hw * 0.3f, 0.5f, 0.6f, H, H + 0.9f, 2, 2, 0.9f, 1 | 4 | 8 | 16);
+        kprismv(c, KR_POLE, hd * 0.2f, -hw * 0.5f, H, H + 6.0f, 0.07f, 0.04f, 3, 1.0f, 0);
+    }
+}
+/* balconies on one floor: slab and rail, projecting towards the road */
+static void balconies(KCtx *c, float hw, float y0, int n)
+{
+    for (int i = 0; i < n; i++) {
+        float z = hw - (hw * 2.0f / (float)n) * ((float)i + 0.5f);
+        kbox(c, KR_CONC, KR_CONC, -0.85f, z, 0.9f, 1.5f, y0, y0 + 0.22f, 3, 3, 0.95f, 1 | 4 | 8 | 16);
+        if (c->lod == 0) {
+            kwall(c, KR_STEEL, -1.75f, z + 1.5f, -1.75f, z - 1.5f, y0 + 0.22f, y0 + 1.05f, 0, 0, 0.9f, 1);
+            kwall(c, KR_STEEL, -1.75f, z + 1.5f, 0.0f, z + 1.5f, y0 + 0.22f, y0 + 1.05f, 0, 0, 0.85f, 1);
+            kwall(c, KR_STEEL, -1.75f, z - 1.5f, 0.0f, z - 1.5f, y0 + 0.22f, y0 + 1.05f, 0, 0, 0.85f, 1);
+        }
+    }
+}
 static void building(KCtx *c, float w, float dpt, int floors, int fac, int roof, int shop)
 {
     float H = (float)floors * 3.0f, hw = w * 0.5f, hd = dpt * 0.5f, g = 0.0f;
     int lod = c->lod;
+    /* a varied building line: some fronts stand back, so the street has depth and the corners have shadows */
+    float xo = (c->var & 3) == 1 ? 1.8f : (c->var & 3) == 2 ? 0.9f : 0.0f;
+    PG_V3 o0 = c->o;
+    if (xo > 0.0f) c->o = pg_v3_add(c->o, pg_v3_scale(c->U, xo));
+    float mul = 0.86f + 0.2f * kr(c, 5);
     kskirt(c, hd, 0, hd, hw, 0.3f);
     float y0 = 0.0f;
-    if (shop) {                                                   /* a shop front on the road face, awnings in front */
+    if (shop) {                                                   /* a shop front on the road face, awnings and signs in front */
         int nb = (int)(w / 7.0f);
         if (nb < 1) nb = 1;
         float bw = w / (float)nb;
@@ -30,29 +64,57 @@ static void building(KCtx *c, float w, float dpt, int floors, int fac, int roof,
                 int ar = KR_AWN0 + ((c->var + b * 3) & 3);
                 PG_V3 a = kp(c, 0, 3.1f, z0 - 0.15f), bb = kp(c, 0, 3.1f, z1 + 0.15f), cc = kp(c, -1.7f, 2.45f, z1 + 0.15f), d = kp(c, -1.7f, 2.45f, z0 - 0.15f);
                 kquad(c, ar, a, bb, cc, d, 1.05f, pg_v3(0, 1, 0), 1);
+                /* the fascia sign above the shop window, and for some bays a blade sign on a bracket */
+                kwall(c, KR_SIGN0 + ((c->var + b * 5) & 3), -0.08f, z0 - 0.3f, -0.08f, z1 + 0.3f, 3.3f, 4.2f, 0, 0, 1.1f, 0);
+                if (kr(c, 30 + b) < 0.55f) {
+                    float bz = (kr(c, 40 + b) < 0.5f) ? z0 - 0.2f : z1 + 0.2f;
+                    kquad(c, KR_NEON0 + ((c->var + b) & 3), kp(c, -0.1f, 4.4f, bz), kp(c, -1.15f, 4.4f, bz), kp(c, -1.15f, 5.6f, bz), kp(c, -0.1f, 5.6f, bz), 1.15f, pg_v3(0, 0, 1), 1);
+                }
             }
         }
         y0 = 3.5f; g = 3.5f;
-        if (floors > 1) kwall(c, fac, 0, hw, 0, -hw, y0, H, 14, 12, 1.0f, 0);
-    } else kwall(c, fac, 0, hw, 0, -hw, 0, H, 14, 12, 1.0f, 0);
+        if (floors > 1) kwall(c, fac, 0, hw, 0, -hw, y0, H, 14, 12, mul, 0);
+    } else kwall(c, fac, 0, hw, 0, -hw, 0, H, 14, 12, mul, 0);
     (void)g;
-    if (lod <= 1) {
-        kwall(c, shop ? KR_WALL : fac, 0, -hw, dpt, -hw, 0, H, 14, 12, 0.84f, 0);
-        kwall(c, shop ? KR_WALL : fac, dpt, hw, 0, hw, 0, H, 14, 12, 0.88f, 0);
+    if (lod <= 1) {                                               /* the side walls: windows above the shop level, so no blank flank faces the street */
+        float ys = shop ? 3.5f : 0.0f;
+        if (shop) {
+            kwall(c, KR_WALL, 0, -hw, dpt, -hw, 0, ys, 14, 12, 0.8f, 0);
+            kwall(c, KR_WALL, dpt, hw, 0, hw, 0, ys, 14, 12, 0.85f, 0);
+        }
+        if (!shop || floors > 1) {
+            kwall(c, fac, 0, -hw, dpt, -hw, ys, H, 14, 12, 0.84f * mul, 0);
+            kwall(c, fac, dpt, hw, 0, hw, ys, H, 14, 12, 0.88f * mul, 0);
+        }
     }
     if (lod == 0) kwall(c, KR_WALL, dpt, -hw, dpt, hw, 0, H, 14, 12, 0.78f, 0);
+    if (lod <= 1) {                                               /* plinth and cornice: the building has a top and a bottom */
+        kbox(c, KR_CONC, KR_CONC, -0.12f, 0, 0.14f, hw + 0.1f, 0, 0.7f, 4, 4, 0.8f, 1 | 4 | 8 | 16);
+        kbox(c, KR_CONC, KR_CONC, -0.35f, 0, 0.45f, hw + 0.2f, H - 0.45f, H + 0.15f, 4, 4, 0.95f, 1 | 4 | 8 | 16);
+    }
+    if (lod == 0 && floors >= 2) {                                /* balconies above the street */
+        int nbal = 1 + (int)(w / 12.0f);
+        if (!shop && (c->var & 1)) balconies(c, hw, 3.2f, nbal);
+        if (floors >= 3 && ((c->var >> 1) & 1)) balconies(c, hw, 6.2f, nbal);
+        if (shop && floors >= 3 && (c->var & 2)) balconies(c, hw, 6.5f, nbal);
+    }
     switch (roof) {
-    case ROOF_HIP: kroof_hip(c, KR_ROOF_TILE, hd, 0, hd + 0.5f, hw + 0.5f, H, 3.2f, 0.6f, 1.0f); break;
+    case ROOF_HIP:
+        kroof_hip(c, KR_ROOF_TILE, hd, 0, hd + 0.5f, hw + 0.5f, H, 3.2f, 0.6f, 1.0f);
+        if (lod <= 1) kbox(c, KR_BRICK, KR_CONC, hd * 0.7f, hw * (kr(c, 25) - 0.5f), 0.55f, 0.55f, H + 0.5f, H + 3.4f, 1.2f, 2.0f, 0.9f, 1 | 2 | 4 | 8 | 16);   /* chimney */
+        break;
     case ROOF_GABLE: kroof_gable(c, KR_ROOF_TILE, KR_WALL, hd, 0, hd + 0.4f, hw + 0.4f, H, 3.0f, 1.0f); break;
     default:
         kroof_flat(c, KR_ROOF_FLAT, hd, 0, hd, hw, H, 1.0f);
-        if (lod == 0) {                                           /* parapet + cornice */
+        if (lod == 0) {                                           /* parapet */
             kbox(c, KR_CONC, -1, hd, hw - 0.15f, hd + 0.15f, 0.15f, H, H + 0.8f, 4, 4, 0.95f, 1 | 2 | 4 | 8);
             kbox(c, KR_CONC, -1, hd, -hw + 0.15f, hd + 0.15f, 0.15f, H, H + 0.8f, 4, 4, 0.95f, 1 | 2 | 4 | 8);
             kbox(c, KR_CONC, -1, 0.15f, 0, 0.15f, hw, H, H + 0.8f, 4, 4, 0.98f, 1 | 4 | 8);
         }
+        roof_clutter(c, hd, hw, H);
         break;
     }
+    c->o = o0;
     (void)y0;
 }
 
@@ -356,9 +418,11 @@ static void st_cones(KCtx *c)
 }
 static void st_fence(KCtx *c)
 {
-    float L = c->p0 > 2 ? c->p0 : 8.0f;
-    kwall(c, KR_POLE, 0, L * 0.5f, 0, -L * 0.5f, 0.3f, 1.4f, 0, 0, 0.9f, 1);
-    if (c->lod == 0) for (int i = 0; i < 3; i++) kprismv(c, KR_STEEL, 0, -L * 0.5f + (float)i * L * 0.5f, 0, 1.5f, 0.07f, 0.07f, 3, 0.9f, 0);
+    float L = c->p0 > 2 ? c->p0 : 8.0f;                              /* two rails on posts: see-through, reads as a fence from any angle */
+    kbox(c, KR_STEEL, KR_STEEL, 0, 0, 0.03f, L * 0.5f, 0.55f, 0.62f, 0, 0, 0.9f, 1 | 4 | 8 | 16);
+    kbox(c, KR_STEEL, KR_STEEL, 0, 0, 0.03f, L * 0.5f, 1.25f, 1.32f, 0, 0, 0.9f, 1 | 4 | 8 | 16);
+    int np = c->lod == 0 ? 5 : (c->lod == 1 ? 3 : 2);
+    for (int i = 0; i < np; i++) kprismv(c, KR_POLE, 0, -L * 0.5f + (float)i * L / (float)(np - 1), 0, 1.4f, 0.07f, 0.07f, 3, 0.9f, 0);
 }
 static void st_hedge(KCtx *c)
 {
