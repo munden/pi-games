@@ -32,22 +32,29 @@
 #define TURN_H         3.4f
 #define TURN_R        80.0f
 #define BOARD_Z     (-262.0f)
-#define RING_R        10.5f           /* major radius: outer diameter 26 cm */
-#define RING_T         2.5f           /* tube radius */
+#define RING_R        10.2f           /* major radius: outer diameter 26 cm */
+#define RING_T         2.8f           /* tube radius (5.6 cm rope) */
 #define LVL_DY         5.4f
-#define BOT_TOP       40.6f           /* neck top of the unit bottle */
+#define BOT_TOP       44.7f           /* top of the crown cap of the unit bottle */
 #define MAX_B          14
 #define MAX_RINGS      24
 #define MAX_SPARE       4
 #define CRATE_X        78.0f
 
-/* the bottle profile (radius, y) from the bottom up: a soda bottle with a fat collar that a ring rests on */
+/* the bottle profile (radius, y) from the bottom up: rounded heel, slightly waisted body, an ogee shoulder whose swell
+ * is what a ring comes to rest on, a long slim neck, a rolled lip and a crown cap.  The labelled variant has the same
+ * outline plus four extra points that make crisp label edges (colours are baked per vertex). */
 static const float k_prof[] = {
-    6.3f, 0.0f,  7.2f, 22.0f,  8.7f, 24.5f,  8.7f, 26.5f,  5.2f, 30.5f,
-    2.4f, 35.5f, 2.4f, 38.0f,  3.2f, 38.6f,  3.2f, 40.2f,  2.5f, 40.6f
+    4.8f, 0.0f,  6.4f, 1.6f,  6.9f, 4.5f,  6.6f, 14.0f,  6.9f, 23.0f,  8.0f, 25.8f,  8.7f, 27.8f,  8.0f, 30.4f,
+    5.8f, 33.4f, 3.3f, 36.2f,  2.4f, 38.8f,  2.4f, 41.6f,  3.5f, 42.5f,  3.7f, 44.2f,  3.0f, 44.7f
 };
-#define PN 10
-static const float k_prof_lo[] = { 6.5f, 0, 7.2f, 23, 8.7f, 26, 2.6f, 34, 2.4f, 40 };
+#define PN 15
+static const float k_prof_lab[] = {
+    4.8f, 0.0f,  6.4f, 1.6f,  6.9f, 4.5f,  6.85f, 7.8f,  6.85f, 8.2f,  6.65f, 17.6f,  6.65f, 18.0f,  6.9f, 23.0f,  8.0f, 25.8f,  8.7f, 27.8f,
+    8.0f, 30.4f, 5.8f, 33.4f,  3.3f, 36.2f,  2.4f, 38.8f,  2.4f, 41.6f,  3.5f, 42.5f,  3.7f, 44.2f,  3.0f, 44.7f
+};
+#define PNL 18
+static const float k_prof_lo[] = { 6.5f, 0, 7.2f, 23, 8.7f, 27, 2.6f, 36, 2.4f, 44 };
 
 /* ------------------------------------------------------------------ state */
 enum { S_IN, S_PLAY, S_PRIZE, S_OUT };
@@ -84,10 +91,11 @@ static float    g_st, g_clock, g_rot, g_spin, g_sp, g_base, g_idle, g_turn_k, g_
 static bool     g_turn, g_active;
 static PG_V3    g_spare_p[MAX_SPARE];
 
-static PG_Mesh *g_bot[3][5], *g_jack, *g_bot_lo;
-static PG_Mesh *g_ring_hi, *g_ring_mid, *g_ring_xs;
-static PG_Mesh *g_felt, *g_rim, *g_band, *g_board, *g_board_trim, *g_crate, *g_peg, *g_rail, *g_turn_top, *g_turn_side;
-static PG_Tex   g_t_ring, g_t_felt, g_t_turn;
+static PG_Mesh *g_bot[5], *g_jack, *g_bot_lo, *g_bot_prop;
+static PG_Mesh *g_ring_hi, *g_ring_xs;
+static PG_Mesh *g_trim_h, *g_trim_v, *g_box_a, *g_box_b, *g_box_c, *g_barrel;
+static PG_Mesh *g_felt, *g_rim, *g_band, *g_board, *g_crate, *g_peg, *g_rail, *g_turn_top, *g_turn_side;
+static PG_Tex   g_t_ring, g_t_felt, g_t_turn, g_t_glass, g_t_glass_lab, g_t_board;
 
 static const uint8_t k_jewel[3][5][3] = {
     { { 36, 196, 110 }, { 255, 170, 40 }, { 50, 100, 240 }, { 226, 36, 62 }, { 90, 225, 225 } },
@@ -104,19 +112,88 @@ static inline float back_out(float u) { u = clampf(u, 0, 1) - 1.0f; return 1.0f 
 /* ------------------------------------------------------------------ textures */
 static PG_Tex finish(PG_Image *im) { pg_img_ps1(im); PG_Tex t = pg3d_texture(im); pg_img_free(im); return t; }
 
-static PG_Tex paint_ring(void)
+static PG_Tex paint_ring(void)                                                    /* two-tone twisted rope with a gloss line */
 {
     PG_Image *im = pg_img_new(64, 64, 0xFFFFFFFFu);
     for (int y = 0; y < 64; y++)
         for (int x = 0; x < 64; x++) {
-            float k = (((x + 2 * y) & 15) < 8) ? 1.0f : 0.52f;                    /* twisted two-tone rope */
+            float q = (float)(x + 2 * y) / 16.0f;
+            int strand = (int)floorf(q) & 1;
+            float f = q - floorf(q);
+            float w = sinf(PG_PI * f);                                              /* rounded strand, dark creases between */
+            float tone = strand ? 0.62f : 1.0f;
             float v = (float)y / 64.0f;
-            float band = expf(-powf((v - 0.2f) / 0.06f, 2.0f));                   /* gloss along the top of the tube */
-            float sh = 1.0f - 0.28f * sstep((v - 0.55f) / 0.35f);
-            float c = clampf(k * sh + 0.38f * band, 0, 1.25f) * 255.0f;
+            float band = expf(-powf((v - 0.22f) / 0.07f, 2.0f));
+            float sh = 1.0f - 0.30f * sstep((v - 0.55f) / 0.35f);
+            float c = (tone * (0.50f + 0.50f * powf(w, 0.6f)) * sh + 0.42f * band * (0.5f + 0.5f * w)) * 255.0f;
             uint8_t g = (uint8_t)clampf(c, 0, 255);
             im->px[y * 64 + x] = PG_ARGB(255, g, g, g);
         }
+    return finish(im);
+}
+
+static float arc_v(const float *p, int n, int k)                                  /* v of profile point k as mw_mesh_lathe computes it */
+{
+    float acc = 0, at = 0;
+    for (int i = 1; i < n; i++) {
+        float dr = p[i * 2] - p[i * 2 - 2], dy = p[i * 2 + 1] - p[i * 2 - 1];
+        acc += sqrtf(dr * dr + dy * dy);
+        if (i == k) at = acc;
+    }
+    return k == 0 ? 0.0f : at / acc;
+}
+
+static PG_Tex paint_glass(bool label)                                             /* u around (0.5 = facing us), v up the profile */
+{
+    PG_Image *im = pg_img_new(64, 128, 0xFFFFFFFFu);
+    float va = arc_v(k_prof_lab, PNL, 4), vb = arc_v(k_prof_lab, PNL, 5);
+    for (int y = 0; y < 128; y++)
+        for (int x = 0; x < 64; x++) {
+            float u = (float)x / 63.0f, v = (float)y / 127.0f;
+            float g = 0.80f;
+            if (v < 0.06f) g *= 0.84f;                                              /* thick glass at the heel */
+            g += 0.15f * (expf(-powf((u - 0.25f) / 0.05f, 2.0f)) + expf(-powf((u - 0.75f) / 0.05f, 2.0f)));   /* rim light */
+            float span = sstep((v - 0.08f) / 0.07f) * (1.0f - sstep((v - 0.80f) / 0.12f));
+            g += 0.55f * expf(-powf((u - 0.31f) / 0.016f, 2.0f)) * span;            /* narrow bright streak */
+            g += 0.24f * expf(-powf((u - 0.69f) / 0.04f, 2.0f)) * span;             /* softer second streak */
+            uint8_t c8 = (uint8_t)clampf(g * 255.0f, 0, 255);
+            uint32_t col = PG_ARGB(255, c8, c8, c8);
+            if (label && v > va && v < vb) {
+                float lv = (v - va) / (vb - va);
+                float n = 0.96f + 0.04f * sinf((float)(x * 7 + y * 3));
+                int r = (int)(246 * n), gg = (int)(236 * n), bb = (int)(206 * n);
+                if (lv < 0.15f || lv > 0.85f) { r = 196; gg = 40; bb = 84; }
+                else if ((lv > 0.16f && lv < 0.19f) || (lv > 0.81f && lv < 0.84f)) { r = 232; gg = 176; bb = 50; }
+                col = PG_ARGB(255, r, gg, bb);
+            }
+            im->px[y * 64 + x] = col;
+        }
+    if (label) {                                                                    /* a gold star on the front of the label */
+        float cy = (va + vb) * 0.5f * 128.0f, R = (vb - va) * 128.0f * 0.30f;
+        pg_img_star(im, 32.0f, cy, R, R * 0.45f, 5, -PG_PI * 0.5f, 0xFFE8A82Cu);
+        pg_img_star(im, 0.0f, cy, R, R * 0.45f, 5, -PG_PI * 0.5f, 0xFFE8A82Cu);
+        pg_img_star(im, 64.0f, cy, R, R * 0.45f, 5, -PG_PI * 0.5f, 0xFFE8A82Cu);
+    }
+    return finish(im);
+}
+
+static PG_Tex paint_board(void)                                                   /* harlequin carnival panel */
+{
+    PG_Image *im = pg_img_new(128, 64, 0xFFFFFFFFu);
+    for (int y = 0; y < 64; y++)
+        for (int x = 0; x < 128; x++) {
+            float sx = (float)x / 10.67f, sy = (float)y / 16.0f;
+            int a = (int)floorf(sx + sy), b = (int)floorf(sx - sy + 16.0f);
+            bool m = ((a + b) & 1) != 0;
+            float fa = sx + sy - floorf(sx + sy), fb = sx - sy - floorf(sx - sy);
+            float edge = fminf(fminf(fa, 1.0f - fa), fminf(fb, 1.0f - fb));
+            uint32_t c = m ? 0xFFC0206Cu : 0xFFF6DC96u;
+            float lum = 0.86f + 0.14f * (1.0f - (float)y / 63.0f);
+            c = pg_argb_scale(c, lum);
+            if (edge < 0.07f) c = 0xFFE0A030u;
+            im->px[y * 128 + x] = c;
+        }
+    for (int i = 0; i < 6; i++) pg_img_star(im, 10.0f + 21.3f * (float)i, 32.0f, 4.0f, 1.8f, 5, -PG_PI * 0.5f, 0xFFFFF2B0u);
     return finish(im);
 }
 
@@ -128,6 +205,14 @@ static PG_Tex paint_felt(void)
         pg_img_line(im, (float)(k * 16 + 90), 0, (float)(k * 16 - 40), 128, 1.2f, 0xFF1D8148u);
     }
     pg_img_noise(im, 11, 9);
+    for (int y = 0; y < 128; y++)                                                  /* a soft pool of light in the middle */
+        for (int x = 0; x < 128; x++) {
+            float dx = ((float)x - 64.0f) / 64.0f, dy = ((float)y - 64.0f) / 64.0f;
+            float k = 1.0f + 0.34f * expf(-(dx * dx + dy * dy) * 2.6f);
+            uint32_t c = im->px[y * 128 + x];
+            int r = (int)(((c >> 16) & 255) * k), g = (int)(((c >> 8) & 255) * k), b = (int)((c & 255) * k);
+            im->px[y * 128 + x] = PG_ARGB(255, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
+        }
     for (int i = 0; i < 4; i++) pg_img_star(im, 64.0f + (float)((i & 1) * 2 - 1) * 30.0f, 64.0f + (float)((i >> 1) * 2 - 1) * 30.0f, 6.0f, 2.6f, 5, 0.0f, 0xFF2A9356u);
     pg_img_frame(im, 0, 0, 128, 128, 9, 0xFF0C3A24u);                             /* painted border: deep green, gold, cream */
     pg_img_frame(im, 9, 9, 110, 110, 3, 0xFFE9B23Cu);
@@ -157,14 +242,32 @@ static PG_Tex paint_turn(void)                                                  
 }
 
 /* ------------------------------------------------------------------ meshes */
-static PG_Mesh *bottle_mesh(const uint8_t *body, const uint8_t *cap)
+static PG_Color mixw(const uint8_t *c, float shade, float white)
 {
-    PG_Mesh *m = mw_mesh_lathe(k_prof, PN, 12, false, true);
+    float r = c[0] * shade, g = c[1] * shade, b = c[2] * shade;
+    r += (255.0f - r) * white; g += (255.0f - g) * white; b += (255.0f - b) * white;
+    return pg_rgb((uint8_t)clampf(r, 0, 255), (uint8_t)clampf(g, 0, 255), (uint8_t)clampf(b, 0, 255));
+}
+
+/* Colours are baked per vertex: a dark saturated body, a bright streak on the column of vertices that faces the key
+ * light, a softer one opposite, rim light at the silhouette columns, a paler neck, a paper label, a metal crown. */
+static PG_Mesh *bottle_mesh(const uint8_t *body, const uint8_t *cap, int segs, bool label, int variant)
+{
+    static const uint8_t paper[4][3] = { { 255, 250, 236 }, { 255, 228, 168 }, { 255, 208, 220 }, { 206, 244, 240 } };
+    PG_Mesh *m = mw_mesh_lathe(label ? k_prof_lab : k_prof, label ? PNL : PN, segs, false, true);
+    float y0 = label ? k_prof_lab[4 * 2 + 1] : 0, y1 = label ? k_prof_lab[5 * 2 + 1] : 0;
+    int ks1 = (int)(0.31f * (float)segs + 0.5f), ks2 = (int)(0.69f * (float)segs + 0.5f);
     for (int i = 0; i < m->nv; i++) {
-        bool top = m->v[i].y >= 38.5f;
-        const uint8_t *c = top ? cap : body;
-        float shade = top ? 1.0f : 0.78f + 0.22f * clampf(m->v[i].y / 30.0f, 0, 1);     /* a little darker at the foot */
-        m->v[i].c = pg_rgb((uint8_t)(c[0] * shade), (uint8_t)(c[1] * shade), (uint8_t)(c[2] * shade));
+        float y = m->v[i].y;
+        int k = (int)(m->v[i].u * (float)segs + 0.5f);
+        if (y >= 42.4f) { float sh = 0.8f + 0.2f * (k == ks1 ? 1.0f : 0.0f); m->v[i].c = mixw(cap, sh, k == ks1 ? 0.3f : 0.0f); continue; }
+        if (label && y > y0 - 0.01f && y < y1 + 0.01f) { m->v[i].c = mixw(paper[variant & 3], 0.95f, 0.0f); continue; }
+        float shade = 0.70f + 0.30f * clampf(y / 24.0f, 0, 1);                      /* darker at the heel */
+        float white = 0.30f * sstep((y - 31.0f) / 7.0f);                             /* thinner glass up the neck */
+        if (k == segs / 4 || k == (3 * segs) / 4) white += 0.16f;
+        if (k == ks1) white += 0.55f * (y > 3.0f ? 1.0f : 0.3f);
+        if (k == ks2) white += 0.20f;
+        m->v[i].c = mixw(body, shade, clampf(white, 0, 0.85f));
     }
     return m;
 }
@@ -185,6 +288,15 @@ static PG_Mesh *stripe_band(float hx, float y0, float y1, float z, int n, PG_Col
         nv += 4;
     }
     return pg_mesh_build(v, nv, ix, ni);
+}
+
+static bool col_label(int c) { return c != 1 && c != 4; }
+static void make_bottles(int set, int segs)
+{
+    for (int c = 0; c < 5; c++) { pg_mesh_free(g_bot[c]); g_bot[c] = bottle_mesh(k_jewel[set][c], k_cap[set], segs, col_label(c), c); }
+    static const uint8_t gold[3] = { 255, 196, 40 }, ruby[3] = { 230, 40, 60 };
+    pg_mesh_free(g_jack);
+    g_jack = bottle_mesh(gold, ruby, segs, true, 1);
 }
 
 /* ------------------------------------------------------------------ layouts */
@@ -242,6 +354,7 @@ static void build_round(int r)
     }
     }
     g_nb = n;
+    make_bottles(r % 3, n <= 9 ? 16 : n <= 10 ? 14 : 12);
     g_base = TABLE_TOP + (g_turn ? TURN_H : 0.0f);
     g_rot = 0;
     for (int i = 0; i < n; i++) {
@@ -442,17 +555,21 @@ static void ring_update(Ring *r)
 static void init(void)
 {
     g_t_ring = paint_ring(); g_t_felt = paint_felt(); g_t_turn = paint_turn();
-    for (int s = 0; s < 3; s++) for (int c = 0; c < 5; c++) g_bot[s][c] = bottle_mesh(k_jewel[s][c], k_cap[s]);
-    { static const uint8_t gold[3] = { 255, 196, 40 }, ruby[3] = { 230, 40, 60 }; g_jack = bottle_mesh(gold, ruby); }
+    g_t_glass = paint_glass(false); g_t_glass_lab = paint_glass(true); g_t_board = paint_board();
     g_bot_lo = mw_mesh_lathe(k_prof_lo, 5, 6, false, false);
+    g_bot_prop = mw_mesh_lathe(k_prof_lo, 5, 8, false, true);
     g_ring_hi = pg_mesh_torus(RING_R, RING_T, 16, 8);
-    g_ring_mid = pg_mesh_torus(RING_R, RING_T, 10, 6);
-    g_ring_xs = pg_mesh_torus(RING_R, RING_T, 8, 5);
+    g_ring_xs = pg_mesh_torus(RING_R, RING_T, 12, 6);
     g_felt = pg_mesh_floor(TABLE_HX - 4.0f, TABLE_HD - 4.0f, 4, 3);
     g_rim = pg_mesh_bevel_box(TABLE_HX + 2.0f, 2.0f, TABLE_HD + 2.0f, 0.9f);
     g_band = stripe_band(TABLE_HX + 2.0f, 58.0f, TABLE_TOP - 4.0f, TABLE_ZC + TABLE_HD + 1.5f, 14, pg_rgb(196, 36, 112), pg_rgb(240, 212, 140));
-    g_board = pg_mesh_bevel_box(TABLE_HX + 2.0f, 27.0f, 3.0f, 1.4f);
-    g_board_trim = pg_mesh_box(TABLE_HX + 4.0f, 2.2f, 4.2f);
+    g_board = pg_mesh_bevel_box(TABLE_HX + 2.0f, 40.0f, 3.0f, 1.4f);
+    g_trim_h = pg_mesh_bevel_box(TABLE_HX + 6.0f, 2.6f, 4.4f, 1.0f);
+    g_trim_v = pg_mesh_bevel_box(2.6f, 40.0f, 4.4f, 1.0f);
+    g_box_a = pg_mesh_bevel_box(13.0f, 5.0f, 11.0f, 1.2f);
+    g_box_b = pg_mesh_bevel_box(12.0f, 8.0f, 10.0f, 1.4f);
+    g_box_c = pg_mesh_bevel_box(10.5f, 6.5f, 9.0f, 1.2f);
+    { static const float bar[] = { 9.5f, 0.0f, 11.8f, 8.0f, 12.6f, 17.0f, 11.8f, 26.0f, 9.5f, 34.0f }; g_barrel = mw_mesh_lathe(bar, 5, 12, false, true); }
     g_crate = pg_mesh_bevel_box(15.0f, 7.0f, 10.0f, 1.4f);
     g_peg = pg_mesh_cylinder(1.1f, 5.0f, 6);
     g_rail = pg_mesh_bevel_box(2.0f, 6.0f, 64.0f, 0.9f);
@@ -467,10 +584,11 @@ static void init(void)
 
 static void shutdown(void)
 {
-    for (int s = 0; s < 3; s++) for (int c = 0; c < 5; c++) pg_mesh_free(g_bot[s][c]);
-    pg_mesh_free(g_jack); pg_mesh_free(g_bot_lo);
-    pg_mesh_free(g_ring_hi); pg_mesh_free(g_ring_mid); pg_mesh_free(g_ring_xs);
-    pg_mesh_free(g_felt); pg_mesh_free(g_rim); pg_mesh_free(g_band); pg_mesh_free(g_board); pg_mesh_free(g_board_trim);
+    for (int c = 0; c < 5; c++) { pg_mesh_free(g_bot[c]); g_bot[c] = NULL; }
+    pg_mesh_free(g_jack); g_jack = NULL; pg_mesh_free(g_bot_lo); pg_mesh_free(g_bot_prop);
+    pg_mesh_free(g_ring_hi); pg_mesh_free(g_ring_xs);
+    pg_mesh_free(g_trim_h); pg_mesh_free(g_trim_v); pg_mesh_free(g_box_a); pg_mesh_free(g_box_b); pg_mesh_free(g_box_c); pg_mesh_free(g_barrel);
+    pg_mesh_free(g_felt); pg_mesh_free(g_rim); pg_mesh_free(g_band); pg_mesh_free(g_board);
     pg_mesh_free(g_crate); pg_mesh_free(g_peg); pg_mesh_free(g_rail); pg_mesh_free(g_turn_top); pg_mesh_free(g_turn_side);
 }
 
@@ -583,7 +701,7 @@ static void ball(MwBall *b, float dt)
             if (sp > 60.0f) mw_snd_soft(sp);
             if (sp > 100.0f) { b->v.x *= 0.6f; b->v.z *= 0.6f; }        /* a ring does not skate across felt */
         }
-        mw_ball_vs_box(b, pg_v3(-TABLE_HX - 2, 0, BOARD_Z - 3.5f), pg_v3(TABLE_HX + 2, TABLE_TOP + 56.0f, BOARD_Z + 3.5f), 0.3f, NULL);
+        mw_ball_vs_box(b, pg_v3(-TABLE_HX - 2, 0, BOARD_Z - 3.5f), pg_v3(TABLE_HX + 2, TABLE_TOP + 82.0f, BOARD_Z + 3.5f), 0.3f, NULL);
     }
     bool on = fabsf(b->p.x) < TABLE_HX && fabsf(b->p.z - TABLE_ZC) < TABLE_HD && fabsf(b->p.y - b->r - g_base) < 0.9f;
     if (on) {
@@ -671,10 +789,14 @@ static void draw_table(bool detailed)
 {
     PG_M4 id;
     /* backboard (behind everything), then the table back to front */
-    id = pg_m4_translate(0, TABLE_TOP + 27.0f, BOARD_Z);
-    mw_mesh(g_board, mw_tex(MW_TEX_STARS), &id, pg_rgb(150, 40, 110), PG3D_BG);
-    id = pg_m4_translate(0, TABLE_TOP + 56.0f, BOARD_Z);
-    mw_mesh(g_board_trim, mw_tex(MW_TEX_PAINT), &id, pg_rgb(236, 178, 62), PG3D_BG);
+    id = pg_m4_translate(0, TABLE_TOP + 40.0f, BOARD_Z);
+    mw_mesh(g_board, g_t_board, &id, MW_WHITE, PG3D_BG);
+    for (int k = 0; k < 2; k++) {                                                  /* gold frame */
+        id = pg_m4_translate(0, TABLE_TOP + (k ? 82.0f : 1.0f), BOARD_Z + 0.6f);
+        mw_mesh(g_trim_h, mw_tex(MW_TEX_PAINT), &id, pg_rgb(240, 184, 60), PG3D_BG);
+        id = pg_m4_translate(k ? TABLE_HX + 2.0f : -TABLE_HX - 2.0f, TABLE_TOP + 41.0f, BOARD_Z + 0.6f);
+        mw_mesh(g_trim_v, mw_tex(MW_TEX_PAINT), &id, pg_rgb(240, 184, 60), PG3D_BG);
+    }
     id = pg_m4_identity();
     mw_mesh(g_band, mw_tex(MW_TEX_CANVAS), &id, MW_WHITE, PG3D_BG);
     id = pg_m4_translate(0, TABLE_TOP - 2.0f, TABLE_ZC);
@@ -703,35 +825,54 @@ static void draw_bottle(const Bottle *b, bool lo)
         mw_mesh(g_bot_lo, mw_tex(MW_TEX_GLASS), &m, pg_rgb(c[0], c[1], c[2]), 0);
         return;
     }
-    mw_mesh(b->jack ? g_jack : g_bot[set][b->col], mw_tex(MW_TEX_GLASS), &m, MW_WHITE, 0);
+    mw_mesh(b->jack ? g_jack : g_bot[b->col], (b->jack || col_label(b->col)) ? g_t_glass_lab : g_t_glass, &m, MW_WHITE, 0);
     float R = 8.5f * b->sxz * g;
-    mw_shine(pg_v3(b->x, g_base + 14.0f * sy, b->z), R, 0.55f);
-    mw_shine(pg_v3(b->x, g_base + 29.0f * sy, b->z), R * 0.8f, 0.4f + 0.12f * sinf(g_clock * 2.0f + b->ax));
-    mw_shadow(b->x, g_base + 0.3f, b->z, (12.0f + 4.0f * (b->sy - 1.0f)) * b->sxz * g, 0.6f);
+    mw_shine(pg_v3(b->x, g_base + 14.0f * sy, b->z), R, 0.45f);
+    mw_shine(pg_v3(b->x, g_base + 29.0f * sy, b->z), R * 0.8f, 0.35f + 0.12f * sinf(g_clock * 2.0f + b->ax));
+    mw_shadow(b->x, g_base + 0.3f, b->z, (15.0f + 5.0f * (b->sy - 1.0f)) * b->sxz * g, 0.85f);
+}
+
+static void floor_prop(const PG_Mesh *m, PG_Tex tex, float x, float y, float z, float yaw, PG_Color tint, float shadow_r)
+{
+    PG_M4 M = pg_m4_mul(pg_m4_translate(x, y, z), pg_m4_rot_y(yaw));
+    mw_mesh(m, tex, &M, tint, 0);
+    mw_shadow(x, 0.3f, z, shadow_r, 0.6f);
 }
 
 static void draw_dressing(void)
 {
-    PG_M4 m = pg_m4_translate(CRATE_X, MW_COUNTER_Y + 7.0f, -19.0f);
-    mw_mesh(g_crate, mw_tex(MW_TEX_WOOD_DARK), &m, pg_rgb(255, 235, 215), PG3D_BG);
-    static const float cx[3] = { -6, 5, -1 }, cz[3] = { 1, 1, -2 }, cr[3] = { 0.0f, 1.2f, 2.4f };
-    for (int i = 0; i < 3; i++)
-        draw_ring(g_ring_xs, pg_v3(CRATE_X + cx[i] * 0.6f, MW_COUNTER_Y + 14.0f + 0.6f * RING_T + (float)i * 3.0f, -19.0f + cz[i] * 0.6f), cr[i], 0.05f, (float)i, 0.6f, i + 1);
+    /* spare rings on the counter, in a low crate */
+    PG_M4 m = pg_m4_translate(CRATE_X, MW_COUNTER_Y + 5.0f, -19.0f);
+    mw_mesh(g_box_a, mw_tex(MW_TEX_WOOD_DARK), &m, pg_rgb(255, 235, 215), PG3D_BG);
+    for (int i = 0; i < 2; i++)
+        draw_ring(g_ring_xs, pg_v3(CRATE_X + (i ? 3.0f : -3.0f), MW_COUNTER_Y + 10.0f + RING_T * 0.7f + (float)i * 3.0f, -19.0f + (i ? 1.0f : -1.0f)), 0.4f + (float)i, 0.05f, (float)i, 0.7f, i + 1);
     /* peg rails on the side walls, spare rings hanging and swaying a little */
     for (int side = 0; side < 2; side++) {
         float sx = side ? 158.0f : -158.0f, dir = side ? -1.0f : 1.0f;
         PG_M4 rm = pg_m4_translate(sx, 168.0f, -190.0f);
         mw_mesh(g_rail, mw_tex(MW_TEX_WOOD_DARK), &rm, pg_rgb(255, 230, 210), PG3D_BG);
-        for (int i = 0; i < 3 - side; i++) {
-            float z = -190.0f + (float)(i - 1) * 40.0f + (side ? 20.0f : 0.0f);
+        for (int i = 0; i < 2; i++) {
+            float z = -190.0f + (float)(i * 2 - 1) * 24.0f;
             PG_M4 pm = pg_m4_mul(pg_m4_translate(sx + dir * 4.5f, 170.0f, z), pg_m4_rot_z(PG_PI * 0.5f));
             mw_mesh(g_peg, mw_tex(MW_TEX_WOOD), &pm, pg_rgb(236, 178, 62), PG3D_BG);
             float sw = 0.1f * sinf(g_clock * 1.3f + (float)(i + 3 * side));
-            PG_M4 hm = pg_m4_mul(pg_m4_translate(sx + dir * 4.5f, 170.0f, z), pg_m4_mul(pg_m4_rot_x(sw), pg_m4_mul(pg_m4_translate(0, -RING_R - RING_T + 1.0f, 0), pg_m4_mul(pg_m4_rot_z(PG_PI * 0.5f), pg_m4_scale(0.9f, 0.9f, 0.9f)))));
+            PG_M4 hm = pg_m4_mul(pg_m4_translate(sx + dir * 4.5f, 170.0f, z), pg_m4_mul(pg_m4_rot_x(sw), pg_m4_mul(pg_m4_translate(0, -RING_R - RING_T + 1.0f, 0), pg_m4_mul(pg_m4_rot_z(PG_PI * 0.5f), pg_m4_scale(0.85f, 0.85f, 0.85f)))));
             const uint8_t *c = k_ringcol[(i + side * 2) & 3];
             mw_mesh(g_ring_xs, g_t_ring, &hm, pg_rgb(c[0], c[1], c[2]), 0);
         }
     }
+    /* floor props beside the table: a crate of spare bottles, ring boxes, a striped barrel */
+    floor_prop(g_box_a, mw_tex(MW_TEX_WOOD_DARK), -141.0f, 5.0f, -192.0f, 0.1f, pg_rgb(255, 235, 215), 20.0f);
+    for (int i = 0; i < 3; i++) {
+        PG_M4 bm = pg_m4_mul(pg_m4_translate(-141.0f + (float)(i - 1) * 8.5f, 8.0f, -192.0f + (i & 1 ? 3.0f : -3.0f)), pg_m4_scale(0.72f, 0.72f, 0.72f));
+        const uint8_t *c = k_jewel[g_round % 3][(i * 2 + 1) % 5];
+        mw_mesh(g_bot_prop, g_t_glass, &bm, pg_rgb(c[0], c[1], c[2]), 0);
+    }
+    floor_prop(g_box_b, mw_tex(MW_TEX_PAINT), -142.0f, 8.0f, -236.0f, 0.0f, pg_rgb(196, 36, 112), 22.0f);
+    floor_prop(g_box_c, mw_tex(MW_TEX_PAINT), -141.0f, 22.5f, -236.0f, 0.35f, pg_rgb(240, 184, 60), 0.0f);
+    floor_prop(g_barrel, mw_tex(MW_TEX_STRIPES), 141.0f, 0.0f, -192.0f, 0.0f, pg_rgb(196, 36, 112), 24.0f);
+    floor_prop(g_box_b, mw_tex(MW_TEX_PAINT), 142.0f, 8.0f, -236.0f, 0.0f, pg_rgb(240, 184, 60), 22.0f);
+    floor_prop(g_box_c, mw_tex(MW_TEX_PAINT), 141.0f, 22.5f, -236.0f, -0.3f, pg_rgb(60, 150, 100), 0.0f);
 }
 
 static void draw(bool active)
@@ -747,7 +888,7 @@ static void draw(bool active)
         Ring *r = &g_rg[i];
         if (r->st == R_FREE || (r->st == R_LEAVE && r->t < r->delay && false)) continue;
         if (r->scale <= 0.02f) continue;
-        draw_ring(g_ring_mid, r->p, r->yaw, r->tilt, r->tdir, r->scale, r->color);
+        draw_ring(g_ring_hi, r->p, r->yaw, r->tilt, r->tdir, r->scale, r->color);
         if (r->st == R_LOOSE || r->st == R_SLIDE) mw_shadow(r->p.x, g_base + 0.35f, r->p.z, 13.0f * r->scale, 0.5f);
         else if (r->st == R_LEAVE) mw_shadow(r->p.x, g_base + 0.35f, r->p.z, 14.0f * r->scale, 0.35f * r->scale);
     }
@@ -763,8 +904,15 @@ static void draw(bool active)
         if (g_state == S_PLAY && g_idle > 40.0f && bottle_rings(i) == 0) {
             float k = 0.5f + 0.5f * sinf(g_clock * 2.6f + (float)i);
             float fade = clampf((g_idle - 40.0f) / 4.0f, 0, 1);
-            mw_sprite(pg3d_builtin(PG3D_TEX_GLOW), top, 60.0f, 60.0f, 0, pg_rgba(255, 240, 170, (uint8_t)((110 + 130 * k) * fade)), PG3D_ADDITIVE);
+            mw_sprite(pg3d_builtin(PG3D_TEX_GLOW), top, 48.0f, 48.0f, 0, pg_rgba(255, 236, 160, (uint8_t)((50 + 80 * k) * fade)), PG3D_ADDITIVE);
         }
+    }
+    for (int i = 0; i < 13; i++) {                                                 /* warm bulbs along the top of the panel */
+        float bx = -TABLE_HX + 2.0f + (float)i * (2.0f * (TABLE_HX - 2.0f) / 12.0f);
+        PG_V3 bp = pg_v3(bx, TABLE_TOP + 78.5f, BOARD_Z + 5.5f);
+        float tw = 0.78f + 0.22f * sinf(g_clock * 3.0f - (float)i * 0.8f);
+        mw_sprite(pg3d_builtin(PG3D_TEX_GLOW), bp, 26.0f, 26.0f, 0, pg_rgba(255, 190, 90, (uint8_t)(120 * tw)), PG3D_ADDITIVE);
+        mw_sprite(pg3d_builtin(PG3D_TEX_DISC), bp, 7.0f, 7.0f, 0, pg_rgba(255, 244, 200, (uint8_t)(255 * tw)), PG3D_ADDITIVE);
     }
     draw_dressing();
 }
@@ -777,7 +925,7 @@ static void draw_ball(const MwBall *b)
     float s = b->r / MW_BALL_R;
     PG_V3 p = pg_v3(b->p.x, b->p.y - 4.0f * s, b->p.z);
     float tilt = amp * (0.17f + 0.07f * sinf(b->age * 9.0f));
-    draw_ring(b->age < 1.0f ? g_ring_hi : g_ring_mid, p, yaw, tilt, b->age * 7.0f + (float)b->serial, s, b->color);
+    draw_ring(g_ring_hi, p, yaw, tilt, b->age * 7.0f + (float)b->serial, s, b->color);
     /* shadow on the table, the counter or the floor, whichever is below */
     float fy = -1;
     if (fabsf(p.x) < TABLE_HX && fabsf(p.z - TABLE_ZC) < TABLE_HD && p.y > g_base) fy = g_base;
@@ -793,5 +941,5 @@ const MwBooth mw_booth_rings = {
     "rings",
     { { 196, 36, 112, 255 }, { 242, 214, 140, 255 }, { 104, 40, 92, 255 }, { 150, 30, 90, 255 } },
     init, shutdown, enter, update, ball, aim, hint, draw, draw_ball,
-    { { 0, 196, 118 }, { 0, 62, -172 }, 46 }
+    { { 0, 190, 135 }, { 0, 80, -190 }, 48 }
 };
