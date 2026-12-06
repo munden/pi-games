@@ -11,12 +11,15 @@
 #define MAXATT   200
 #define MAXGL    28
 #define MAXPART  150
-#define GROW_G   0.10f          /* growth: dR = G * s^2 / R */
+#define GROW_G   0.10f          /* growth: dR = G * s^2 / R, times grow_damp() for a big ball */
+#define GROW_DAMP_R 12.0f
+#define GROW_DAMP_P 0.9f
 #define BTN_X    888.0f
 #define BTN_Y    466.0f
 #define BTN_R    52.0f
 
 static const float GOAL_R[GOALS] = { 2.0f, 3.6f, 6.4f, 11.0f, 19.0f, 31.0f, 50.0f, 74.0f };
+#define FINAL_R  100.0f         /* after the last goal (every building can be picked up) the ring fills once more, then the finale */
 
 /* ---------------------------------------------------------------- state */
 typedef struct {
@@ -53,6 +56,8 @@ static int  chime_n; static struct { int t, step; float vol; } chimes[12];
 static float picked_total;
 static bool dbg_bot; static float bot_tx, bot_tz; static int bot_cd;
 static float last_cpu_budget;
+static int  town_picked;                                /* town things (buildings) picked up this run, for the log */
+static float fx_heat;                                   /* recent pickup effects; decays: a busy moment gets smaller, fainter effects */
 static int  clump_tris, clump_full, clump_n;          /* last frame: clump mesh triangles, items at full detail, items drawn (bot log) */
 
 /* ---------------------------------------------------------------- math */
@@ -136,6 +141,7 @@ static void new_run(void)
     att_n = 0; goal = 0; pop_cd = 0;
     memset(glints, 0, sizeof glints); state = ST_PLAY; fin_t = 0; picked_total = 0; chime_n = 0;
     memset(parts, 0, sizeof parts);
+    fx_heat = 0; town_picked = 0;
     cam_boost = 0; idle_t = 0; goal_pop = 0;
     float dbg = dbg_start_size();
     if (dbg > 1.0f && run_no == 0) {
@@ -165,7 +171,8 @@ static float cam_target_unit(void)
 {
     float rm = goal > 0 ? GOAL_R[goal - 1] : 1.0f;
     if (rm > B.R) rm = B.R;
-    return powf(B.R, 0.65f) * powf(rm, 0.35f);
+    float close = 1.0f - 0.15f * clampf((B.R - 19.0f) / 55.0f, 0, 1);   /* street and town: a little closer, so buildings read big */
+    return powf(B.R, 0.65f) * powf(rm, 0.35f) * close;
 }
 static void cam_compute(void)
 {
@@ -306,11 +313,14 @@ static void glint_add(const Att *a, int kind)
     PG_V3 n = l > 1e-5f ? pg_v3_scale(a->p, 1.0f / l) : pg_v3(0, 1, 0);
     Glint *g = &glints[slot];
     g->kind = kind;
-    if (kind == GL_FLASH) { g->lp = pg_v3_add(a->p, pg_v3_scale(n, a->s * 0.5f)); g->life = g->life0 = 0.3f; g->size = a->s * 1.0f + 0.08f * B.R; }
+    if (kind == GL_FLASH) { g->lp = pg_v3_add(a->p, pg_v3_scale(n, a->s * 0.5f)); g->life = g->life0 = 0.3f; g->size = fminf(a->s * 1.0f + 0.08f * B.R, 0.45f * cam_unit()); }
     else { g->lp = pg_v3_add(a->p, pg_v3_scale(n, a->s * pg_rand_range(0.3f, 0.8f))); g->life = g->life0 = 0.45f; g->size = a->s * 0.7f + 0.08f * B.R; }
 }
 
-static void grow(float s) { B.Rt += GROW_G * (1.0f + 3.0f / (B.R * B.R)) * s * s / B.R; }      /* the first pickups count extra: quick early reward */
+/* The first pickups count extra (quick early reward). From the backyard on each pickup counts for less: the bigger ball
+ * sweeps up far more per second, and without this the street and the town (whole buildings) would be over in seconds. */
+static float grow_damp(void) { return B.R <= GROW_DAMP_R ? 1.0f : powf(GROW_DAMP_R / B.R, GROW_DAMP_P); }
+static void grow(float s) { B.Rt += GROW_G * (1.0f + 3.0f / (B.R * B.R)) * grow_damp() * s * s / B.R; }
 
 /* hop, sparkles, a flash where it stuck, and (unless an animal speaks for itself) a pickup chirp */
 static void pick_fx(PG_V3 p, float s, const Att *a, bool chirp)
@@ -320,10 +330,14 @@ static void pick_fx(PG_V3 p, float s, const Att *a, bool chirp)
     int cls = size_class(s);
     if (chirp && cls > snd_cls) snd_cls = cls;
     float U = cam_unit();
-    int nst = 3 + (int)(clampf(s / B.R, 0, 0.5f) * 8.0f);
-    burst(p, nst, 2.2f * U, 0.28f * U + s * 0.35f, false);
-    spawn(K_GLOW, p, pg_v3(0, 0, 0), 0.35f, s * 2.0f + 0.5f * U, pg_rgba(255, 235, 150, 200));
-    if (a && s >= 0.08f * B.R) glint_add(a, GL_FLASH);
+    /* sizes are capped against the camera scale (so a house does not light up half the screen), and when many things
+     * stick at once each effect is smaller and fainter, so the clump never disappears under a white haze */
+    float busy = 1.0f / (1.0f + 0.6f * fx_heat);
+    fx_heat += 1.0f;
+    int nst = (int)((3.0f + clampf(s / B.R, 0, 0.5f) * 8.0f) * busy + 0.5f);
+    if (nst > 0) burst(p, nst, 2.2f * U, fminf(0.28f * U + s * 0.35f, 0.38f * U), false);
+    if (busy > 0.25f) spawn(K_GLOW, p, pg_v3(0, 0, 0), 0.35f, fminf(s * 2.0f + 0.5f * U, 0.6f * U), pg_rgba(255, 235, 150, (uint8_t)(170.0f * busy)));
+    if (a && s >= 0.08f * B.R && busy > 0.3f) glint_add(a, GL_FLASH);
 }
 
 static void pick(Obj *o)
@@ -334,6 +348,7 @@ static void pick(Obj *o)
     float ry[9] = { o->cs, 0, o->sn, 0, 1, 0, -o->sn, 0, o->cs };
     Att *a = o->s >= 0.02f * B.R ? attach(o->type, o->var, o->s, wp, ry, 0) : NULL;
     grow(o->s);
+    if (ti->zone == NZONES - 1) town_picked++;
     picked_total += o->s;
     pick_fx(wp, o->s, a, true);
 }
@@ -571,6 +586,7 @@ static void update(void)
     if (bump_cd > 0) bump_cd--;
     if (pick_cd > 0) pick_cd--;
     if (pop_cd > 0) pop_cd--;
+    fx_heat *= expf(-2.5f * dt);
     snd_cls = -1;
 
     float dx = 0, dz = 0, amt = 0;
@@ -666,9 +682,9 @@ static void update(void)
     /* milestones and finale */
     if (state == ST_PLAY) {
         if (goal < GOALS && B.Rt >= GOAL_R[goal]) milestone();
-        if (goal >= GOALS) {
+        if (goal >= GOALS && B.Rt >= FINAL_R) {
             state = ST_FINALE; fin_t = 0;
-            pg_log("finale: size %.1f", (double)B.R);
+            pg_log("finale: size %.1f at %.0f s, %d town buildings picked up", (double)B.R, (double)pg_time(), town_picked);
             for (int i = 0; i < 7; i++) chime(i * 2 - 2, 0.32f, i * 9);
             burst(pg_v3(B.x, B.R, B.z), 40, 5.0f * cam_unit(), 0.6f * cam_unit(), true);
         }
@@ -979,8 +995,10 @@ static void draw_ball(float U)
 
     /* stuck things: recent ones first so they always get triangles; buried ones are skipped. They simplify as the run goes
      * on: a new pickup shows its full mesh for 3 s, then the coarse version, and a box once it has sunk into the clump; the
-     * clump's allowance also shrinks with every goal, so the ball costs less the bigger it gets. */
-    int budget = (int)(7000.0f * (1.0f - 0.06f * (float)goal)), used = 0;
+     * clump's allowance also shrinks with every goal, so the ball costs less the bigger it gets. Full models may use 40% of
+     * it and coarse ones up to 80%; the rest go in as boxes, so a big clump still shows a lot of things (whole buildings at
+     * the end) instead of a few detailed ones on a bare core. */
+    int budget = 7000 - 250 * goal, used = 0;
     clump_full = clump_n = 0;
     float t = pg_time();
     PG_V3 tcam = pg_v3_norm(pg_v3_sub(C.eye, pos));
@@ -1005,7 +1023,8 @@ static void draw_ball(float U)
         bool sunk = att_buried(a) < 0.3f * a->s;
         int lod = sunk || px < 6.0f ? 2 : ((a->age < 3.0f && px >= 8.0f) || px >= 110.0f) ? 0 : 1;    /* 0 full, 1 coarse, 2 box */
         const int tri_of[3] = { ti->tris[a->var], ti->midtris[a->var], 12 };
-        while (lod < 2 && used + tri_of[lod] > budget) lod++;                                        /* over budget: simpler */
+        const int cap_of[3] = { budget * 2 / 5, budget * 4 / 5, budget };
+        while (lod < 2 && used + tri_of[lod] > cap_of[lod]) lod++;                                   /* over its share: simpler */
         if (used + tri_of[lod] > budget) continue;
         used += tri_of[lod];
         PG_M4 pm = m4_from(rw, a->s * pop, wp);
@@ -1118,7 +1137,7 @@ static void draw_hud(SDL_Renderer *r)
     /* meter ring with the next goal's picture */
     pg_disc(r, rx, ry, rr + 8, pg_rgba(16, 20, 44, 170));
     pg_ring(r, rx, ry, rr, 7, pg_rgba(255, 255, 255, 50));
-    float prev = goal > 0 ? GOAL_R[goal - 1] : 1.0f, next = goal < GOALS ? GOAL_R[goal] : GOAL_R[GOALS - 1];
+    float prev = goal > 0 ? GOAL_R[goal - 1] : 1.0f, next = goal < GOALS ? GOAL_R[goal] : FINAL_R;
     float p = clampf((B.R - prev) / (next - prev), 0, 1);
     if (p > 0.01f) arc(r, rx, ry, rr, -PG_PI * 0.5f, -PG_PI * 0.5f + PG_TAU * p, 7, pg_rgb(255, 205, 60));
     float pop = 1.0f + 0.35f * goal_pop;

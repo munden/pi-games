@@ -2,8 +2,9 @@
 
 Roll a sticky ball around one big world. Anything smaller than the ball sticks to it and makes it grow;
 bigger things are solid and bounce you off with a thud. Start among crumbs, coins and toy bricks on a table, then
-shoes, chairs and bikes, cars and trees, and finally houses and towers. After the last big goal the ball lifts off
-as a little ringed planet and a new run starts with a new layout.
+shoes, chairs and bikes, cars and trees, and finally whole houses, barns, lighthouses and towers. Once everything in
+the town can be picked up, the ring fills one last time; then the ball lifts off as a little ringed planet and a new
+run starts with a new layout.
 
 - **The clump:** picked-up things keep their shape and stick out of the ball, so it turns into a lumpy, spiky ball of
   stuff; the plain ball underneath disappears after the first goal and old things sink in as it grows. The clump
@@ -18,7 +19,14 @@ as a little ringed planet and a new run starts with a new layout.
   ball = stop). Two fingers are fine (the oldest finger steers). Big round arrow button, bottom right = new run.
 - **Controller:** left stick steers relative to the camera, right stick turns the camera, Start = new run.
   While a stick steers the controller pointer is switched off; touch keeps working.
-- **Goals:** the ring bottom left fills toward the next picture (brick, duck, shoe, bike, sofa, tree, house, tower).
+- **Goals:** the ring bottom left fills toward the next picture (brick, duck, shoe, bike, sofa, tree, house, tower);
+  after the tower it fills once more toward the finale (ball radius 100; buildings are radius 22-32).
+- **Pacing (maintainer decision):** above radius 12 each pickup counts for less (growth x (12/R)^0.9), because the
+  big ball sweeps up far more per second. Without it the street and town were over in about 10 s; the building stage
+  needs time to be the climax. With the bot (which plays faster than a child) the street now takes about 22 s and
+  the building stage about 36 s with about 190 buildings picked up; a whole run takes it about 130 s. Pickup flashes
+  are capped against the camera scale and get smaller and fainter when many things stick at once, and the camera
+  comes up to 15% closer in the street and town.
 - **World:** 5 zones (table, carpet, backyard, street, town), about 8,000 objects from 61 types (6 of them animals) built from boxes,
   spheres, cylinders, cones and tori. Objects are generated each run; a spatial grid keeps only what is near drawn,
   with a box LOD for far/small things, alpha haze instead of fog, and a feedback-controlled triangle budget.
@@ -29,8 +37,9 @@ as a little ringed planet and a new run starts with a new layout.
 - **The clump simplifies as the run goes on (maintainer decision):** every object also has a coarse version (same
   shape and texture from coarser spheres, cylinders and rings, about 43% of the triangles). A new pickup shows its
   full model for 3 s, then the coarse one, and a box once it has sunk into the clump. The clump's triangle allowance
-  starts at 7,000 and shrinks by 420 with every goal, and the plain core switches to a low-detail sphere once it is
-  covered, so the ball costs less the bigger it gets and the saved triangles go to the world.
+  starts at 7,000 and shrinks by 250 with every goal (5,000 at the end); full models may use 40% of it and coarse
+  ones up to 80%, the rest go in as boxes, so the clump keeps about 100+ things visible (whole buildings at the
+  end). The plain core switches to a low-detail sphere once it is covered.
 - **Camera:** low and close behind the ball, it pulls back gradually as the ball grows and a little more at each
   goal; things between the camera and the ball fade so the ball is never hidden.
 - **Sound:** a short rising chirp per pickup (high for small things, low for big ones, all in C major pentatonic),
@@ -46,7 +55,7 @@ Maintainer decisions for this game (they override the matching general rules in 
   HUD art, levels, music or art style are copied from it.
 
 Developer helpers (environment variables, headless runs only): `ROLLUP_START=<radius>` starts at a bigger size (e.g.
-45 for the house zone, 74 for the finale), `ROLLUP_BOT=1` lets a simple bot play (logs milestones and the clump's
+45 for the house zone, 95 for just before the finale), `ROLLUP_BOT=1` lets a simple bot play (logs milestones and the clump's
 triangle use), `ROLLUP_LOOK=<animal>` (mouse, chick, puppy, sheep, cow, elephant) starts next to the first animal of
 that kind.
 
