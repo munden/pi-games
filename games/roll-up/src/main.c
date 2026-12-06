@@ -1,19 +1,25 @@
 /* Roll Up - roll a sticky ball around a world of things; whatever is smaller than the ball sticks and makes it bigger.
  * Start among crumbs and coins on a tabletop, end by rolling up houses and towers, then lift off as a little planet.
- * Controls: hold a finger anywhere, the ball rolls toward it (further finger = faster). A controller's left stick works too. */
+ * Controls: hold a finger anywhere, the ball rolls toward it (further finger = faster). A controller's left stick works too.
+ * Things stick out of the ball where they were picked up, so it grows into a lumpy clump that bumps along; animals walk
+ * about and hurry off once the ball can roll them up; a hard bump pops a few things off (the ball never shrinks). */
 #include "rollup.h"
 #include <stdlib.h>
 #include <string.h>
 
 #define GOALS    8
-#define MAXATT   56
+#define MAXATT   200
+#define MAXGL    28
 #define MAXPART  150
-#define GROW_G   0.10f          /* growth: dR = G * s^2 / R */
+#define GROW_G   0.10f          /* growth: dR = G * s^2 / R, times grow_damp() for a big ball */
+#define GROW_DAMP_R 12.0f
+#define GROW_DAMP_P 0.9f
 #define BTN_X    888.0f
 #define BTN_Y    466.0f
 #define BTN_R    52.0f
 
 static const float GOAL_R[GOALS] = { 2.0f, 3.6f, 6.4f, 11.0f, 19.0f, 31.0f, 50.0f, 74.0f };
+#define FINAL_R  100.0f         /* after the last goal (every building can be picked up) the ring fills once more, then the finale */
 
 /* ---------------------------------------------------------------- state */
 typedef struct {
@@ -21,8 +27,11 @@ typedef struct {
     float lift;                 /* finale: height above the ground in units of R */
     float rot[9];               /* ball orientation, row-major, ball-local -> world */
     float hop, hopv, sq, sqx, sqz;
+    float lump, lumpv;          /* lift from things sticking out underneath: the clump bumps along as it rolls */
 } Ball;
-typedef struct { uint16_t type; uint8_t var; float s; PG_V3 p; float m[9]; float age; } Att;
+typedef struct { uint16_t type; uint8_t var, anim; float s; PG_V3 p; float m[9]; float age, wig; } Att;
+typedef struct { PG_V3 lp; float life, life0, size; int kind; } Glint;   /* rides on the ball: lp is ball-local */
+enum { GL_TWINKLE, GL_FLASH };
 typedef struct { PG_V3 p, v; float life, life0, size, spin; PG_Color c; int kind; } Part;
 typedef struct { PG_V3 eye, target, fwd, right, up; float focal; } Cam;
 enum { K_STAR, K_DUST, K_CONF, K_GLOW };
@@ -30,18 +39,26 @@ enum { ST_PLAY, ST_FINALE };
 
 static Ball B;
 static Att  att[MAXATT];
-static int  att_n, att_head;
+static int  att_n;
+static Glint glints[MAXGL];
+static int  pop_cd;
 static Part parts[MAXPART];
 static Cam  C;
 static int  goal, state, run_no;
 static float fin_t, fade, cam_u, cam_boost, cam_yaw, cam_fx, cam_fz, idle_t, goal_pop;
-static float tri_t0 = 8.0f, tri_t1 = 2.4f, tri_cap = 9000.0f;
+/* level of detail: full mesh from tri_t0 px, a box from tri_t1 px; tri_cap (mesh triangles before back-face culling) is
+ * steered so the frame lands near tri_goal real triangles, and tri_goal itself backs off if the device runs slow */
+#define TRI_GOAL 16000.0f
+static float tri_t0 = 6.0f, tri_t1 = 1.8f, tri_cap = 18000.0f, tri_goal = TRI_GOAL;
 static bool ign[PG_MAX_TOUCH];
 static int  pad_quiet, bump_cd, pick_cd, snd_cls;
 static int  chime_n; static struct { int t, step; float vol; } chimes[12];
 static float picked_total;
 static bool dbg_bot; static float bot_tx, bot_tz; static int bot_cd;
 static float last_cpu_budget;
+static int  town_picked;                                /* town things (buildings) picked up this run, for the log */
+static float fx_heat;                                   /* recent pickup effects; decays: a busy moment gets smaller, fainter effects */
+static int  clump_tris, clump_full, clump_n;          /* last frame: clump mesh triangles, items at full detail, items drawn (bot log) */
 
 /* ---------------------------------------------------------------- math */
 static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -121,14 +138,25 @@ static void new_run(void)
     world_generate();
     memset(&B, 0, sizeof B);
     B.R = B.Rt = 1.0f; m3_ident(B.rot);
-    att_n = att_head = 0; goal = 0; state = ST_PLAY; fin_t = 0; picked_total = 0; chime_n = 0;
+    att_n = 0; goal = 0; pop_cd = 0;
+    memset(glints, 0, sizeof glints); state = ST_PLAY; fin_t = 0; picked_total = 0; chime_n = 0;
     memset(parts, 0, sizeof parts);
+    fx_heat = 0; town_picked = 0;
     cam_boost = 0; idle_t = 0; goal_pop = 0;
     float dbg = dbg_start_size();
     if (dbg > 1.0f && run_no == 0) {
         B.R = B.Rt = dbg;
         B.x = dbg < 2.7f ? 0 : dbg < 8 ? 80 : dbg < 20 ? 200 : dbg < 40 ? 520 : 1000; B.z = B.x * 0.3f;
         while (goal < GOALS && B.Rt >= GOAL_R[goal]) goal++;
+    }
+    const char *look = getenv("ROLLUP_LOOK");            /* developer helper: start next to the first animal of this kind */
+    if (look && run_no == 0) {
+        int t = art_type_by_name(look);
+        for (int i = 0; i < g_nmovers; i++) if (g_movers[i].alive && g_movers[i].type == t) {
+            Mover *m = &g_movers[i];
+            B.x = m->x + B.R * 1.4f + m->s * 0.9f; B.z = m->z + B.R * 1.2f + m->s * 0.9f; m->yaw = m->tyaw = 0.7f; m->timer = 30; m->want = 0;
+            break;
+        }
     }
     cam_snap();
     fade = run_no > 0 ? 1.0f : 0.0f;
@@ -137,13 +165,22 @@ static void new_run(void)
 }
 
 /* ---------------------------------------------------------------- camera */
+/* The camera's scale follows the ball, but stepped by the goals: between two goals the ball slowly fills more of the
+ * screen, and when a goal is reached the camera eases back so the world opens up again. */
+static float cam_target_unit(void)
+{
+    float rm = goal > 0 ? GOAL_R[goal - 1] : 1.0f;
+    if (rm > B.R) rm = B.R;
+    float close = 1.0f - 0.15f * clampf((B.R - 19.0f) / 55.0f, 0, 1);   /* street and town: a little closer, so buildings read big */
+    return powf(B.R, 0.65f) * powf(rm, 0.35f) * close;
+}
 static void cam_compute(void)
 {
     float U = cam_unit(), yaw = cam_yaw + 0.045f * sinf(pg_time() * 0.37f);
     float sy = sinf(yaw), cy = cosf(yaw), fy = B.lift * B.R * 0.85f;
-    float D = 6.3f * U, H = 3.3f * U;
+    float D = 5.6f * U, H = 2.9f * U;                       /* close and low behind the ball */
     C.eye = pg_v3(cam_fx + sy * D, fy + H, cam_fz + cy * D);
-    C.target = pg_v3(cam_fx - sy * 2.2f * U, fy + 1.6f * U, cam_fz - cy * 2.2f * U);
+    C.target = pg_v3(cam_fx - sy * 2.2f * U, fy + 1.5f * U, cam_fz - cy * 2.2f * U);
     C.fwd = pg_v3_norm(pg_v3_sub(C.target, C.eye));
     C.right = pg_v3_norm(pg_v3_cross(C.fwd, pg_v3(0, 1, 0)));
     C.up = pg_v3_cross(C.right, C.fwd);
@@ -151,7 +188,7 @@ static void cam_compute(void)
 }
 static void cam_snap(void)
 {
-    cam_u = B.R; cam_fx = B.x; cam_fz = B.z; cam_yaw = 0;
+    cam_u = cam_target_unit(); cam_fx = B.x; cam_fz = B.z; cam_yaw = 0;
     cam_compute();
 }
 static bool project(PG_V3 p, float *sx, float *sy)
@@ -232,42 +269,167 @@ static bool steer_bot(float *dx, float *dz, float *amt)
 }
 
 /* ---------------------------------------------------------------- pickup / bump */
-static void attach(const Obj *o, float oy)
+/* The drawn core is smaller than the ball's reach once things start sticking: the clump's outline is made of the things
+ * themselves, and they stay in view until the core grows over them. */
+static float core_r(void) { return B.R * (0.9f - 0.28f * clampf(B.R - 1.0f, 0, 1)); }
+static float att_buried(const Att *a) { return sqrtf(pg_v3_dot(a->p, a->p)) + a->s * 0.6f - core_r(); }   /* < 0: under the surface */
+static PG_V3 ball_centre(void) { return pg_v3(B.x, core_r() + B.lump, B.z); }
+
+static Att *att_slot(void)
 {
-    TypeInfo *ti = &g_types[o->type];
-    float by = B.R;
-    PG_V3 n = pg_v3_norm(pg_v3(o->x - B.x, oy - by, o->z - B.z));
-    float D = B.R * 0.9f + 0.1f * o->s;
-    Att *a = &att[att_head];
-    a->type = o->type; a->var = o->var; a->s = o->s * 0.96f; a->age = 0;
+    if (att_n < MAXATT) return &att[att_n++];
+    int best = 0; float bv = 1e30f;                                    /* full: reuse the most deeply buried one */
+    for (int i = 0; i < att_n; i++) { float b = att_buried(&att[i]); if (b < bv) { bv = b; best = i; } }
+    return &att[best];
+}
+
+/* Stick something to the ball where it touched. Its centre sits just outside the core, so it pokes out by about half
+ * its size; as the ball grows its surface rises over older things and buries them. mw: its orientation, row-major. */
+static Att *attach(int type, int var, float s, PG_V3 wp, const float *mw, int anim)
+{
+    PG_V3 d = pg_v3_sub(wp, ball_centre());
+    float l = sqrtf(pg_v3_dot(d, d));
+    PG_V3 n = l > 1e-5f ? pg_v3_scale(d, 1.0f / l) : pg_v3(0, -1, 0);
+    /* spread things a little off the rolling band, so the whole clump fills up and not just one stripe */
+    n = pg_v3_norm(pg_v3_add(n, pg_v3(pg_rand_range(-0.55f, 0.55f), pg_rand_range(-0.3f, 0.3f), pg_rand_range(-0.55f, 0.55f))));
+    float D = B.R * 0.95f + 0.05f * s;
+    Att *a = att_slot();
+    a->type = (uint16_t)type; a->var = (uint8_t)var; a->anim = (uint8_t)anim; a->s = s * 0.96f; a->age = 0; a->wig = pg_rand_range(0, PG_TAU);
     a->p = m3_apply_t(B.rot, pg_v3_scale(n, D));
-    float ry[9] = { o->cs, 0, o->sn, 0, 1, 0, -o->sn, 0, o->cs };
     float rt[9] = { B.rot[0], B.rot[3], B.rot[6], B.rot[1], B.rot[4], B.rot[7], B.rot[2], B.rot[5], B.rot[8] };
-    m3_mul(a->m, rt, ry);
-    att_head = (att_head + 1) % MAXATT; if (att_n < MAXATT) att_n++;
-    (void)ti;
+    m3_mul(a->m, rt, mw);
+    return a;
+}
+
+static void glint_add(const Att *a, int kind)
+{
+    int slot = -1; float least = 1e9f;
+    for (int i = 0; i < MAXGL; i++) {
+        if (glints[i].life <= 0) { slot = i; break; }
+        if (glints[i].life < least) { least = glints[i].life; slot = i; }
+    }
+    if (slot < 0 || (kind == GL_TWINKLE && glints[slot].life > 0)) return;      /* twinkles never push out a flash */
+    float l = sqrtf(pg_v3_dot(a->p, a->p));
+    PG_V3 n = l > 1e-5f ? pg_v3_scale(a->p, 1.0f / l) : pg_v3(0, 1, 0);
+    Glint *g = &glints[slot];
+    g->kind = kind;
+    if (kind == GL_FLASH) { g->lp = pg_v3_add(a->p, pg_v3_scale(n, a->s * 0.5f)); g->life = g->life0 = 0.3f; g->size = fminf(a->s * 1.0f + 0.08f * B.R, 0.45f * cam_unit()); }
+    else { g->lp = pg_v3_add(a->p, pg_v3_scale(n, a->s * pg_rand_range(0.3f, 0.8f))); g->life = g->life0 = 0.45f; g->size = a->s * 0.7f + 0.08f * B.R; }
+}
+
+/* The first pickups count extra (quick early reward). From the backyard on each pickup counts for less: the bigger ball
+ * sweeps up far more per second, and without this the street and the town (whole buildings) would be over in seconds. */
+static float grow_damp(void) { return B.R <= GROW_DAMP_R ? 1.0f : powf(GROW_DAMP_R / B.R, GROW_DAMP_P); }
+static void grow(float s) { B.Rt += GROW_G * (1.0f + 3.0f / (B.R * B.R)) * grow_damp() * s * s / B.R; }
+
+/* hop, sparkles, a flash where it stuck, and (unless an animal speaks for itself) a pickup chirp */
+static void pick_fx(PG_V3 p, float s, const Att *a, bool chirp)
+{
+    if (s < 0.04f * B.R) return;                            /* dust-sized next to the ball: grows it, but no fuss */
+    B.hopv += 0.9f + clampf(s / B.R, 0, 0.5f);
+    int cls = size_class(s);
+    if (chirp && cls > snd_cls) snd_cls = cls;
+    float U = cam_unit();
+    /* sizes are capped against the camera scale (so a house does not light up half the screen), and when many things
+     * stick at once each effect is smaller and fainter, so the clump never disappears under a white haze */
+    float busy = 1.0f / (1.0f + 0.6f * fx_heat);
+    fx_heat += 1.0f;
+    int nst = (int)((3.0f + clampf(s / B.R, 0, 0.5f) * 8.0f) * busy + 0.5f);
+    if (nst > 0) burst(p, nst, 2.2f * U, fminf(0.28f * U + s * 0.35f, 0.38f * U), false);
+    if (busy > 0.25f) spawn(K_GLOW, p, pg_v3(0, 0, 0), 0.35f, fminf(s * 2.0f + 0.5f * U, 0.6f * U), pg_rgba(255, 235, 150, (uint8_t)(170.0f * busy)));
+    if (a && s >= 0.08f * B.R && busy > 0.3f) glint_add(a, GL_FLASH);
 }
 
 static void pick(Obj *o)
 {
     TypeInfo *ti = &g_types[o->type];
     o->alive = 0;
-    float oy = ti->halfh * o->s;
-    if (o->s >= 0.025f * B.R) attach(o, oy);
-    B.Rt += GROW_G * (1.0f + 3.0f / (B.R * B.R)) * o->s * o->s / B.R;      /* the first pickups count extra: quick early reward */
+    PG_V3 wp = pg_v3(o->x, ti->halfh * o->s, o->z);
+    float ry[9] = { o->cs, 0, o->sn, 0, 1, 0, -o->sn, 0, o->cs };
+    Att *a = o->s >= 0.02f * B.R ? attach(o->type, o->var, o->s, wp, ry, 0) : NULL;
+    grow(o->s);
+    if (ti->zone == NZONES - 1) town_picked++;
     picked_total += o->s;
-    if (o->s < 0.04f * B.R) return;                         /* dust-sized next to the ball: grows it, but no fuss */
-    B.hopv += 0.9f + clampf(o->s / B.R, 0, 0.5f);
-    int cls = size_class(o->s);
-    if (cls > snd_cls) snd_cls = cls;
-    PG_V3 p = pg_v3(o->x, oy, o->z);
-    float U = cam_unit();
-    int nst = 3 + (int)(clampf(o->s / B.R, 0, 0.5f) * 8.0f);
-    burst(p, nst, 2.2f * U, 0.28f * U + o->s * 0.35f, false);
-    spawn(K_GLOW, p, pg_v3(0, 0, 0), 0.35f, o->s * 2.0f + 0.5f * U, pg_rgba(255, 235, 150, 200));
+    pick_fx(wp, o->s, a, true);
 }
 
-static void bump(const Obj *o, float nx, float nz, float vn)
+static void pick_critter(Mover *m)
+{
+    const TypeInfo *ti = &g_types[m->type];
+    m->alive = 0;
+    PG_V3 wp = pg_v3(m->x, ti->halfh * m->s, m->z);
+    float cs = cosf(m->yaw), sn = sinf(m->yaw);
+    float ry[9] = { cs, 0, sn, 0, 1, 0, -sn, 0, cs };
+    Att *a = attach(m->type, m->var, m->s, wp, ry, ti->anim);
+    grow(m->s);
+    picked_total += m->s;
+    pick_fx(wp, m->s, a, false);
+    snd_animal(ti->anim);
+}
+
+/* something that popped off earlier: it sticks again, but it already made the ball grow once */
+static void repick_loose(Mover *m)
+{
+    m->alive = 0;
+    PG_V3 wp = pg_v3(m->x, m->y, m->z);
+    Att *a = attach(m->type, m->var, m->s / 0.96f, wp, m->m, g_types[m->type].anim);
+    pick_fx(wp, m->s, a, true);
+}
+
+static Mover *mover_new_loose(void)
+{
+    int loose = 0, free_i = -1;
+    for (int i = 0; i < MAX_MOVERS; i++) {
+        if (g_movers[i].alive) { if (g_movers[i].kind == MV_LOOSE) loose++; }
+        else if (free_i < 0) free_i = i;
+    }
+    if (loose >= MAX_LOOSE || free_i < 0) return NULL;
+    if (free_i >= g_nmovers) g_nmovers = free_i + 1;
+    Mover *m = &g_movers[free_i];
+    memset(m, 0, sizeof *m);
+    m->alive = 1; m->kind = MV_LOOSE;
+    return m;
+}
+
+/* A hard bump shakes two or three things loose. They tumble off backwards and can be rolled up again straight away;
+ * the ball keeps its size (maintainer decision: nothing is lost). */
+static void pop_off(float nx, float nz, float speed)
+{
+    if (pop_cd > 0 || att_n < 8 || state != ST_PLAY) return;
+    PG_V3 c = ball_centre();
+    float U = cam_unit();
+    int n = speed > 0.8f * vmax() ? 3 : 2, done = 0;
+    for (int k = 0; k < n; k++) {
+        int best = -1; float bv = -1e9f;
+        for (int i = 0; i < att_n; i++) {
+            const Att *a = &att[i];
+            float bur = att_buried(a);
+            if (a->age < 1.0f || bur < 0.3f * a->s || a->s < 0.06f * B.R) continue;      /* must stick out and be worth seeing */
+            PG_V3 w = m3_apply(B.rot, a->p);
+            float l = sqrtf(pg_v3_dot(w, w)) + 1e-5f;
+            float sc = bur / B.R + 0.6f * (w.x * nx + w.z * nz) / l + pg_rand_range(0, 0.2f);     /* prefer the side that hit */
+            if (sc > bv) { bv = sc; best = i; }
+        }
+        if (best < 0) break;
+        Mover *m = mover_new_loose();
+        if (!m) break;
+        Att a = att[best];
+        att[best] = att[--att_n];
+        PG_V3 w = pg_v3_add(c, m3_apply(B.rot, a.p));
+        m->x = w.x; m->y = w.y; m->z = w.z; m->type = a.type; m->var = a.var; m->s = a.s;
+        m3_mul(m->m, B.rot, a.m);
+        float side = pg_rand_range(-1, 1);
+        m->vx = (-nx * 2.2f - nz * side * 1.3f) * U + B.vx * 0.25f;
+        m->vz = (-nz * 2.2f + nx * side * 1.3f) * U + B.vz * 0.25f;
+        m->vy = pg_rand_range(3.4f, 4.6f) * U;
+        float ax = pg_rand_range(-1, 1), ay = pg_rand_range(-1, 1), az = pg_rand_range(-1, 1), al = sqrtf(ax * ax + ay * ay + az * az) + 1e-4f;
+        m->ax = ax / al; m->ay = ay / al; m->az = az / al; m->w = pg_rand_range(4.0f, 9.0f);
+        done++;
+    }
+    if (done) { pop_cd = 100; pg_sfx_boing(0.3f, 1.15f); }
+}
+
+static void bump(float nx, float nz, float vn)
 {
     float U = cam_unit();
     B.sq = clampf(0.08f + (-vn) / vmax() * 0.14f, 0.06f, 0.2f); B.sqx = nx; B.sqz = nz;
@@ -277,10 +439,21 @@ static void bump(const Obj *o, float nx, float nz, float vn)
         for (int i = 0; i < 6; i++) {
             float a = pg_rand_range(0, PG_TAU);
             PG_V3 p = pg_v3(B.x - nx * B.R * 0.9f, B.R * 0.15f, B.z - nz * B.R * 0.9f);
-            spawn(K_DUST, p, pg_v3(cosf(a) * 0.9f * U + nx * 0.8f * U * 0, pg_rand_range(0.4f, 1.0f) * U, sinf(a) * 0.9f * U), pg_rand_range(0.5f, 0.9f), 0.7f * U * pg_rand_range(0.8f, 1.3f), pg_rgba(205, 180, 140, 110));
+            spawn(K_DUST, p, pg_v3(cosf(a) * 0.9f * U, pg_rand_range(0.4f, 1.0f) * U, sinf(a) * 0.9f * U), pg_rand_range(0.5f, 0.9f), 0.7f * U * pg_rand_range(0.8f, 1.3f), pg_rgba(205, 180, 140, 110));
         }
     }
-    (void)o;
+    if (-vn > 0.5f * vmax()) pop_off(nx, nz, -vn);
+}
+
+/* push the ball out of something solid at (ox,oz) with footprint radius foot */
+static void solid(float ox, float oz, float foot)
+{
+    float dx = ox - B.x, dz = oz - B.z, d = sqrtf(dx * dx + dz * dz);
+    if (d >= B.R * 0.94f + foot || d <= 1e-4f) return;
+    float nx = dx / d, nz = dz / d, pen = B.R * 0.94f + foot - d;
+    B.x -= nx * pen; B.z -= nz * pen;
+    float vn = B.vx * nx + B.vz * nz;
+    if (vn > 0) { bump(nx, nz, -vn); B.vx -= (1.0f + 0.45f) * vn * nx; B.vz -= (1.0f + 0.45f) * vn * nz; }
 }
 
 static void collide(void)
@@ -298,17 +471,87 @@ static void collide(void)
                 float dx = o->x - B.x, dz = o->z - B.z, foot = ti->foot * o->s;
                 float reach = B.R + foot + 0.5f;
                 if (fabsf(dx) > reach || fabsf(dz) > reach) continue;
-                float d = sqrtf(dx * dx + dz * dz);
                 if (o->s <= PICK_RATIO * B.R) {
-                    if (d < B.R * 0.92f + foot * 0.6f) pick(o);
-                } else if (d < B.R * 0.94f + foot && d > 1e-4f) {
-                    float nx = dx / d, nz = dz / d, pen = B.R * 0.94f + foot - d;
-                    B.x -= nx * pen; B.z -= nz * pen;
-                    float vn = B.vx * nx + B.vz * nz;
-                    if (vn > 0) { bump(o, nx, nz, -vn); B.vx -= (1.0f + 0.45f) * vn * nx; B.vz -= (1.0f + 0.45f) * vn * nz; }
-                }
+                    if (sqrtf(dx * dx + dz * dz) < B.R * 0.92f + foot * 0.6f) pick(o);
+                } else solid(o->x, o->z, foot);
             }
         }
+    for (int i = 0; i < g_nmovers; i++) {
+        Mover *m = &g_movers[i];
+        if (!m->alive) continue;
+        const TypeInfo *ti = &g_types[m->type];
+        float dx = m->x - B.x, dz = m->z - B.z, foot = ti->foot * m->s, reach = B.R + foot + 0.5f;
+        if (fabsf(dx) > reach || fabsf(dz) > reach) continue;
+        float d = sqrtf(dx * dx + dz * dz);
+        if (m->kind == MV_LOOSE) {
+            if (m->age > 0.5f && m->s <= PICK_RATIO * B.R && d < B.R * 0.95f + m->s * 0.5f && m->y < 2.2f * B.R) repick_loose(m);
+        } else if (m->s <= PICK_RATIO * B.R) {
+            if (d < B.R * 0.92f + foot * 0.6f) pick_critter(m);
+        } else solid(m->x, m->z, foot);
+    }
+}
+
+/* animals wander, pause, and hurry away (slower than the ball) once the ball is big enough to roll them up;
+ * loose things fly, tumble and settle, and an animal that was shaken loose walks off again */
+static void movers_update(float dt)
+{
+    float vm = vmax(), U = cam_unit();
+    for (int i = 0; i < g_nmovers; i++) {
+        Mover *m = &g_movers[i];
+        if (!m->alive) continue;
+        const TypeInfo *ti = &g_types[m->type];
+        m->age += dt;
+        if (m->kind == MV_LOOSE) {
+            if (m->rest) continue;
+            m->vy -= 14.0f * U * dt;
+            m->x += m->vx * dt; m->y += m->vy * dt; m->z += m->vz * dt;
+            float rm[9], o[9];
+            m3_axis(rm, m->ax, m->ay, m->az, m->w * dt); m3_mul(o, rm, m->m); memcpy(m->m, o, sizeof o);
+            float floor_y = ti->halfh * m->s * 0.8f;
+            if (m->y < floor_y) {
+                m->y = floor_y;
+                if (m->vy < 0) m->vy = -m->vy * 0.35f;
+                m->vx *= 0.7f; m->vz *= 0.7f; m->w *= 0.6f;
+                if (m->vy < 1.2f * U) {
+                    m->rest = 1; m->vy = m->vx = m->vz = 0;
+                    if (ti->anim) {                               /* back on its feet and off it goes */
+                        m->kind = MV_CRITTER; m->yaw = m->tyaw = atan2f(m->m[2], m->m[8]); m->y = 0; m->timer = 0.4f; m->spd = 0; m->want = 0;
+                    }
+                }
+            }
+            float lim = WORLD_HALF - 6.0f;
+            m->x = clampf(m->x, -lim, lim); m->z = clampf(m->z, -lim, lim);
+            continue;
+        }
+        float dx = m->x - B.x, dz = m->z - B.z;
+        bool can = state == ST_PLAY && m->s <= PICK_RATIO * B.R;
+        if (can && dx * dx + dz * dz < 36.0f * B.R * B.R) {
+            m->tyaw = atan2f(dx, dz); m->want = fminf(1.4f * m->s + 0.6f, 0.3f * vm); m->flee = 1;
+        } else {
+            m->flee = 0;
+            m->timer -= dt;
+            if (m->timer <= 0) {
+                m->timer = pg_rand_range(1.5f, 4.5f);
+                if (pg_rand_range(0, 1) < 0.3f) m->want = 0;
+                else { m->want = 0.5f * m->s + 0.15f; m->tyaw = m->yaw + pg_rand_range(-1.4f, 1.4f); }
+            }
+        }
+        float lim = WORLD_HALF - 40.0f;
+        if (fabsf(m->x) > lim || fabsf(m->z) > lim) m->tyaw = atan2f(-m->x, -m->z);
+        float da = remainderf(m->tyaw - m->yaw, PG_TAU), tr = (m->flee ? 4.0f : 2.0f) * dt;
+        m->yaw += clampf(da, -tr, tr);
+        m->spd += (m->want - m->spd) * (1.0f - expf(-4.0f * dt));
+        float sx = sinf(m->yaw), cz = cosf(m->yaw);
+        float nx = m->x + sx * m->spd * dt, nz = m->z + cz * m->spd * dt;
+        if (((pg_ticks() + (uint32_t)i) & 7) == 0 && m->spd > 0.01f) {
+            float foot = ti->foot * m->s;
+            if (world_blocked(nx + sx * foot, nz + cz * foot, foot * 0.6f, m->s)) {
+                m->tyaw = m->yaw + PG_PI + pg_rand_range(-0.8f, 0.8f); m->want *= 0.5f; m->timer = 1.0f; nx = m->x; nz = m->z;
+            }
+        }
+        m->x = nx; m->z = nz;
+        m->gait += m->spd / fmaxf(m->s, 0.1f) * dt * 4.0f;
+    }
 }
 
 /* ---------------------------------------------------------------- update */
@@ -328,7 +571,7 @@ static void milestone(void)
 {
     pg_log("milestone %d: size %.1f at %.0f s", goal + 1, (double)B.Rt, (double)pg_time());
     goal++;
-    goal_pop = 1.0f; cam_boost = 0.32f;
+    goal_pop = 1.0f; cam_boost = 0.06f;           /* the stepped camera scale does the big pull-back */
     float U = cam_unit();
     PG_V3 c = pg_v3(B.x, B.R * 1.1f, B.z);
     burst(c, 34, 4.5f * U, 0.5f * U, true);
@@ -342,6 +585,8 @@ static void update(void)
     restart_check();
     if (bump_cd > 0) bump_cd--;
     if (pick_cd > 0) pick_cd--;
+    if (pop_cd > 0) pop_cd--;
+    fx_heat *= expf(-2.5f * dt);
     snd_cls = -1;
 
     float dx = 0, dz = 0, amt = 0;
@@ -391,9 +636,34 @@ static void update(void)
         float rm[9]; m3_axis(rm, 0, 1, 0, 0.5f * dt); m3_mul(B.rot, rm, B.rot);
     }
     static int ortho; if ((++ortho & 15) == 0) m3_orthonormalize(B.rot);
+    /* lumps: whatever sticks out lowest lifts the ball, so the clump bumps along; it drops back under gravity */
+    {
+        float low = 0;
+        for (int i = 0; i < att_n; i++) {
+            const Att *a = &att[i];
+            float wy = B.rot[3] * a->p.x + B.rot[4] * a->p.y + B.rot[5] * a->p.z;
+            float e = -wy + a->s * 0.5f - core_r();
+            if (e > low) low = e;
+        }
+        float want = state == ST_PLAY ? fminf(low, 0.35f * B.R) : 0.0f;
+        if (want >= B.lump) { B.lumpv = fminf((want - B.lump) / dt * 0.5f, 3.0f * B.R); B.lump = want; }
+        else { B.lumpv -= 45.0f * B.R * dt; B.lump += B.lumpv * dt; if (B.lump < want) { B.lump = want; B.lumpv = 0; } }
+    }
     B.hopv += (-B.hop * 150.0f - B.hopv * 9.0f) * dt; B.hop += B.hopv * dt; B.hop = clampf(B.hop, -0.2f, 0.35f);
     B.sq *= expf(-7.0f * dt);
     for (int i = 0; i < att_n; i++) att[i].age += dt;
+    for (int i = 0; i < MAXGL; i++) if (glints[i].life > 0) glints[i].life -= dt;
+    /* little glints come and go over the clump (each fades in and out; a few at a time, never a strobe) */
+    if (att_n > 0 && (pg_ticks() % 5) == 0) {
+        PG_V3 tc = pg_v3_sub(C.eye, ball_centre());
+        for (int tries = 0; tries < 3; tries++) {
+            const Att *a = &att[pg_rand_int(0, att_n - 1)];
+            if (a->s < 0.05f * B.R || att_buried(a) < 0.2f * a->s || pg_v3_dot(m3_apply(B.rot, a->p), tc) <= 0) continue;
+            glint_add(a, GL_TWINKLE);
+            break;
+        }
+    }
+    movers_update(dt);
 
     /* dust trail when rolling fast */
     if (state == ST_PLAY && sp > 0.55f * vm && (pg_ticks() % 5) == 0) {
@@ -402,22 +672,19 @@ static void update(void)
     }
 
     /* pickup sound: one per tick, biggest class, rate limited */
-    if (snd_cls >= 0 && pick_cd <= 0 && (snd_cls >= 3 || (pg_ticks() & 1) == 0)) {
-        float hz = pg_note_hz(9 - (int)(snd_cls * 1.5f));
-        pg_tone(PG_WAVE_BELL, hz, hz * 0.985f, 110.0f + (float)snd_cls * 16.0f, clampf(0.10f + (float)snd_cls * 0.03f, 0.1f, 0.34f));
-        pick_cd = 4;
-    }
+    if (snd_cls >= 0 && pick_cd <= 0) { snd_pickup(snd_cls); pick_cd = 3; }
+    snd_tick(state == ST_PLAY ? clampf(sp / (0.25f * vm), 0, 1) : 0.0f, state == ST_FINALE);
     for (int i = 0; i < chime_n; ) {
         if (--chimes[i].t <= 0) { pg_sfx_chime(chimes[i].step, chimes[i].vol); chimes[i] = chimes[--chime_n]; } else i++;
     }
 
-    if (dbg_bot && (pg_ticks() % 300) == 0) pg_log("bot t=%d R=%.2f pos=(%.0f,%.0f) v=%.1f target=(%.0f,%.0f) picked=%.0f", (int)pg_ticks(), (double)B.R, (double)B.x, (double)B.z, (double)sp, (double)bot_tx, (double)bot_tz, (double)picked_total);
+    if (dbg_bot && (pg_ticks() % 300) == 0) pg_log("bot t=%d R=%.2f pos=(%.0f,%.0f) v=%.1f target=(%.0f,%.0f) picked=%.0f att=%d clump=%d tris (%d of %d full)", (int)pg_ticks(), (double)B.R, (double)B.x, (double)B.z, (double)sp, (double)bot_tx, (double)bot_tz, (double)picked_total, att_n, clump_tris, clump_full, clump_n);
     /* milestones and finale */
     if (state == ST_PLAY) {
         if (goal < GOALS && B.Rt >= GOAL_R[goal]) milestone();
-        if (goal >= GOALS) {
+        if (goal >= GOALS && B.Rt >= FINAL_R) {
             state = ST_FINALE; fin_t = 0;
-            pg_log("finale: size %.1f", (double)B.R);
+            pg_log("finale: size %.1f at %.0f s, %d town buildings picked up", (double)B.R, (double)pg_time(), town_picked);
             for (int i = 0; i < 7; i++) chime(i * 2 - 2, 0.32f, i * 9);
             burst(pg_v3(B.x, B.R, B.z), 40, 5.0f * cam_unit(), 0.6f * cam_unit(), true);
         }
@@ -447,7 +714,7 @@ static void update(void)
     }
 
     /* camera */
-    cam_u += (B.R - cam_u) * (1.0f - expf(-2.2f * dt));
+    cam_u += (cam_target_unit() - cam_u) * (1.0f - expf(-1.8f * dt));
     float lead = state == ST_PLAY ? 0.33f : 0.0f;
     float kf = 1.0f - expf(-5.0f * dt);
     cam_fx += (B.x + B.vx * lead - cam_fx) * kf; cam_fz += (B.z + B.vz * lead - cam_fz) * kf;
@@ -574,8 +841,28 @@ static void draw_hills_ring(float U, float fog_end)
     }
 }
 
+/* things between the camera and the ball fade out, so the ball is never lost behind a lamp or a chair */
+static PG_V3 occ_eye, occ_dir; static float occ_len;
+static void occ_setup(void)
+{
+    occ_eye = C.eye;
+    PG_V3 eb = pg_v3_sub(pg_v3(B.x, B.R, B.z), C.eye);
+    occ_len = sqrtf(pg_v3_dot(eb, eb));
+    occ_dir = occ_len > 1e-4f ? pg_v3_scale(eb, 1.0f / occ_len) : pg_v3(0, 0, -1);
+}
+static float occ_alpha(float x, float y, float z, float s)
+{
+    PG_V3 d = pg_v3(x - occ_eye.x, y - occ_eye.y, z - occ_eye.z);
+    float t = pg_v3_dot(d, occ_dir);
+    if (t <= 0 || t > occ_len - B.R * 0.6f) return 1.0f;
+    PG_V3 q = pg_v3_sub(d, pg_v3_scale(occ_dir, t));
+    float perp = sqrtf(pg_v3_dot(q, q)), lim = s * 0.9f + B.R * 0.9f;
+    return perp >= lim ? 1.0f : 0.3f + 0.7f * clampf((perp - lim * 0.7f) / (lim * 0.3f), 0, 1);
+}
+
+#define MAXCAND 9000
 typedef struct { int idx; float px; } Cand;
-static Cand cands[4000];
+static Cand cands[MAXCAND];
 
 static int draw_world(float U, float fog_end)
 {
@@ -587,7 +874,7 @@ static int draw_world(float U, float fog_end)
     for (int cz = cz0; cz <= cz1; cz++)
         for (int cx = cx0; cx <= cx1; cx++) {
             int n; const uint16_t *ids = world_cell(cx, cz, &n);
-            for (int k = 0; k < n && ncand < 4000; k++) {
+            for (int k = 0; k < n && ncand < MAXCAND; k++) {
                 const Obj *o = &g_objs[ids[k]];
                 if (!o->alive || o->s < tiny) continue;
                 const TypeInfo *ti = &g_types[o->type];
@@ -605,18 +892,61 @@ static int draw_world(float U, float fog_end)
                 cands[ncand].idx = (int)ids[k]; cands[ncand].px = px; ncand++;
             }
         }
+    for (int i = 0; i < g_nmovers && ncand < MAXCAND; i++) {          /* animals and loose things join the same list */
+        const Mover *m = &g_movers[i];
+        if (!m->alive) continue;
+        const TypeInfo *ti = &g_types[m->type];
+        float s = m->s, oy = m->kind == MV_LOOSE ? m->y : ti->halfh * s;
+        PG_V3 rel = pg_v3(m->x - C.eye.x, oy - C.eye.y, m->z - C.eye.z);
+        float depth = pg_v3_dot(rel, C.fwd);
+        if (depth < -s) continue;
+        float dist = sqrtf(pg_v3_dot(rel, rel));
+        if (dist - s > fog_end || fabsf(pg_v3_dot(rel, C.right)) > depth * 0.95f + s * 1.6f) continue;
+        float px = s * focal / (dist > s ? dist : s);
+        if (px < tri_t1) continue;
+        cands[ncand].idx = -1 - i; cands[ncand].px = px * 1.5f; ncand++;     /* a little priority: they are alive */
+    }
     int used = 0;                 /* estimated visible triangles (back faces are culled by the SDK, so scale) */
     int glows = 0;
     PG_Tex glow = pg3d_builtin(PG3D_TEX_GLOW);
     float pulse = 0.5f + 0.5f * sinf(pg_time() * 5.0f);
     /* nearest / biggest first: counting sort by log2 of the apparent size */
-    static int bucket[4000], order[4000];
+    static int bucket[MAXCAND], order[MAXCAND];
     int cnt[33] = { 0 };
     for (int c = 0; c < ncand; c++) { int q = (int)(log2f(cands[c].px) * 2.0f); q = q < 0 ? 0 : q > 31 ? 31 : q; bucket[c] = 31 - q; cnt[bucket[c] + 1]++; }
     for (int i = 0; i < 32; i++) cnt[i + 1] += cnt[i];
     for (int c = 0; c < ncand; c++) order[cnt[bucket[c]]++] = c;
     for (int oi = 0; oi < ncand; oi++) {
             int c = order[oi];
+            if (cands[c].idx < 0) {
+                const Mover *m = &g_movers[-1 - cands[c].idx];
+                const TypeInfo *ti = &g_types[m->type];
+                float s = m->s, oy = m->kind == MV_LOOSE ? m->y : ti->halfh * s, px = cands[c].px / 1.5f;
+                float hz = haze_alpha(haze_dist(m->x, m->z, U) - s * 0.5f, U);
+                if (hz < 0.04f) continue;
+                if (state == ST_PLAY) hz *= occ_alpha(m->x, oy, m->z, s);
+                int lod = px >= tri_t0 ? 0 : 1, tr = lod == 0 ? ti->tris[m->var] : ti->lodtris[m->var];
+                if (used + tr > (int)tri_cap) { if (lod == 0 && used + 12 <= (int)tri_cap) { lod = 1; tr = 12; } else continue; }
+                used += tr;
+                PG_M4 M;
+                if (m->kind == MV_LOOSE) M = m4_from(m->m, s, pg_v3(m->x, oy, m->z));
+                else {
+                    float walk = clampf(m->spd / (0.3f * s + 0.1f), 0, 1);
+                    float bob = fabsf(sinf(m->gait)) * 0.09f * s * walk, yaw = m->yaw + 0.12f * sinf(m->gait) * walk;     /* waddle */
+                    M = m4_yaw(cosf(yaw), sinf(yaw), s, m->x, oy + bob, m->z);
+                }
+                pg3d_mesh(lod == 0 ? ti->mesh[m->var] : ti->lod[m->var], g_sheet[ti->sheet], &M, hz > 0.98f ? WHITE : pg_rgba(255, 255, 255, (uint8_t)(255.0f * hz)), 0);
+                if (px >= 7) pg3d_blob_shadow(m->x, 0.02f, m->z, ti->foot * s * 1.25f + 0.15f * s, (px > 40 ? 0.45f : 0.35f) * hz);
+                if (state == ST_PLAY && s <= PICK_RATIO * B.R && glows < 40 && px > 5) {
+                    float dx = m->x - B.x, dz = m->z - B.z;
+                    if (dx * dx + dz * dz < 64.0f * B.R * B.R) {
+                        glows++;
+                        float gs = fmaxf(s * 2.2f, 0.18f * U) * (0.9f + 0.25f * pulse);
+                        pg3d_sprite(glow, pg_v3(m->x, oy * 0.35f + 0.02f, m->z), gs, gs, 0, pg_rgba(255, 228, 110, (uint8_t)(70 + 60 * pulse)), PG3D_ADDITIVE | PG3D_NOFOG);
+                    }
+                }
+                continue;
+            }
             bool big = cands[c].px >= tri_t0;
             const Obj *o = &g_objs[cands[c].idx];
             const TypeInfo *ti = &g_types[o->type];
@@ -628,6 +958,7 @@ static int draw_world(float U, float fog_end)
             PG_Mesh *mesh = lod == 0 ? ti->mesh[o->var] : ti->lod[o->var];
             float hz = haze_alpha(haze_dist(o->x, o->z, U) - o->s * 0.5f, U);
             if (hz < 0.04f) continue;
+            if (state == ST_PLAY) hz *= occ_alpha(o->x, oy, o->z, o->s);
             pg3d_mesh(mesh, g_sheet[ti->sheet], &m, hz > 0.98f ? WHITE : pg_rgba(255, 255, 255, (uint8_t)(255.0f * hz)), 0);
             if (cands[c].px >= 7) {
                 float fr = ti->foot * o->s;
@@ -647,37 +978,79 @@ static int draw_world(float U, float fog_end)
 
 static void draw_ball(float U)
 {
-    float y = B.R * (1.0f + 0.12f * B.hop + 0.018f * sinf(pg_time() * 2.4f)) + B.lift * B.R * 0.85f;
+    float Rc0 = core_r();
+    float y = Rc0 + B.R * (0.12f * B.hop + 0.018f * sinf(pg_time() * 2.4f)) + B.lump + B.lift * B.R * 0.85f;
     PG_V3 pos = pg_v3(B.x, y, B.z);
-    float Rc = B.R * 0.9f * (1.0f + 0.10f * B.hop);
+    float Rc = Rc0 * (1.0f + 0.10f * B.hop);
     /* squash along the bump normal, volume preserving */
     float q = B.sq, nx = B.sqx, nz = B.sqz;
     float sw[9] = { 1 + q * 0.5f - 1.5f * q * nx * nx, 0, -1.5f * q * nx * nz, 0, 1 + q * 0.5f, 0, -1.5f * q * nx * nz, 0, 1 + q * 0.5f - 1.5f * q * nz * nz };
     float A[9];
     m3_mul(A, sw, B.rot);
     PG_M4 m = m4_from(A, Rc, pos);
-    pg3d_mesh(g_mesh_ball, g_tex_ball, &m, WHITE, 0);
+    if (goal >= 1) pg3d_mesh(g_mesh_ball_lo, g_tex_junk, &m, pg_rgb(214, 206, 200), 0);  /* covered: coarser and darker, gaps read as depth */
+    else pg3d_mesh(g_mesh_ball, g_tex_ball, &m, WHITE, 0);
     pg3d_shine(pos, Rc, 0.35f);
     if (state == ST_PLAY || B.lift < 1) pg3d_blob_shadow(B.x, 0.02f, B.z, B.R * 1.35f, 0.55f);
 
-    int budget = 2200, used = 0;
-    for (int n = 0; n < att_n; n++) {
-        int i = (att_head - 1 - n + MAXATT * 2) % MAXATT;
+    /* stuck things: recent ones first so they always get triangles; buried ones are skipped. They simplify as the run goes
+     * on: a new pickup shows its full mesh for 3 s, then the coarse version, and a box once it has sunk into the clump; the
+     * clump's allowance also shrinks with every goal, so the ball costs less the bigger it gets. Full models may use 40% of
+     * it and coarse ones up to 80%; the rest go in as boxes, so a big clump still shows a lot of things (whole buildings at
+     * the end) instead of a few detailed ones on a bare core. */
+    int budget = 7000 - 250 * goal, used = 0;
+    clump_full = clump_n = 0;
+    float t = pg_time();
+    PG_V3 tcam = pg_v3_norm(pg_v3_sub(C.eye, pos));
+    for (int pass = 0; pass < 2; pass++)
+    for (int i = 0; i < att_n; i++) {
         const Att *a = &att[i];
+        if ((a->age < 3.0f) != (pass == 0) || att_buried(a) < -0.02f * B.R) continue;
         const TypeInfo *ti = &g_types[a->type];
-        PG_V3 wp = pg_v3_add(pos, m3_apply(B.rot, a->p));
+        PG_V3 wl = m3_apply(B.rot, a->p), wp = pg_v3_add(pos, wl);
+        if (a->s < 0.25f * B.R && pg_v3_dot(wl, tcam) < -0.35f * sqrtf(pg_v3_dot(wl, wl))) continue;    /* hidden behind the core */
         float pop = 1.0f + 0.35f * clampf(1.0f - a->age / 0.25f, 0, 1);
         float rw[9];
         m3_mul(rw, B.rot, a->m);
+        if (a->anim) {                                         /* animals keep wriggling on the ball */
+            float wg[9], tmp[9];
+            m3_axis(wg, 0, 0, 1, 0.3f * sinf(t * 6.5f + a->wig));
+            m3_mul(tmp, rw, wg); memcpy(rw, tmp, sizeof tmp);
+        }
         PG_V3 d = pg_v3_sub(wp, C.eye);
         float dist = sqrtf(pg_v3_dot(d, d)), px = a->s * C.focal / (dist > a->s ? dist : a->s);
         if (px < 2.5f) continue;
-        int lod = px >= tri_t0 * 0.8f ? 0 : 1;
-        int tr = lod == 0 ? ti->tris[a->var] : 12;
-        if (used + tr > budget) { if (lod == 0 && used + 12 <= budget) { lod = 1; tr = 12; } else continue; }
-        used += tr;
+        bool sunk = att_buried(a) < 0.3f * a->s;
+        int lod = sunk || px < 6.0f ? 2 : ((a->age < 3.0f && px >= 8.0f) || px >= 110.0f) ? 0 : 1;    /* 0 full, 1 coarse, 2 box */
+        const int tri_of[3] = { ti->tris[a->var], ti->midtris[a->var], 12 };
+        const int cap_of[3] = { budget * 2 / 5, budget * 4 / 5, budget };
+        while (lod < 2 && used + tri_of[lod] > cap_of[lod]) lod++;                                   /* over its share: simpler */
+        if (used + tri_of[lod] > budget) continue;
+        used += tri_of[lod];
         PG_M4 pm = m4_from(rw, a->s * pop, wp);
-        pg3d_mesh(lod == 0 ? ti->mesh[a->var] : ti->lod[a->var], g_sheet[ti->sheet], &pm, WHITE, 0);
+        PG_Mesh *mesh = lod == 0 ? ti->mesh[a->var] : lod == 1 ? ti->mid[a->var] : ti->lod[a->var];
+        pg3d_mesh(mesh, g_sheet[ti->sheet], &pm, WHITE, 0);
+        clump_full += lod == 0; clump_n++;
+    }
+    clump_tris = used;
+    /* glints and pickup flashes ride on the ball */
+    PG_Tex glow = pg3d_builtin(PG3D_TEX_GLOW), star = pg3d_builtin(PG3D_TEX_STAR);
+    for (int i = 0; i < MAXGL; i++) {
+        const Glint *g = &glints[i];
+        if (g->life <= 0) continue;
+        PG_V3 wp = pg_v3_add(pos, m3_apply(B.rot, g->lp));
+        float k = 1.0f - g->life / g->life0;
+        if (g->kind == GL_FLASH) {
+            float sz = g->size * (0.5f + 0.8f * k), al = 1.0f - k;
+            pg3d_sprite(star, wp, sz, sz, k * 1.5f, pg_rgba(255, 214, 70, (uint8_t)(255 * al)), PG3D_ADDITIVE | PG3D_NOFOG);
+            pg3d_sprite(glow, wp, sz * 1.2f, sz * 1.2f, 0, pg_rgba(255, 240, 160, (uint8_t)(110 * al)), PG3D_ADDITIVE | PG3D_NOFOG);
+        } else {
+            float env = sinf(PG_PI * k), sz = g->size * (0.4f + 0.6f * env);
+            PG_Color c = pg_rgba(255, 255, 255, (uint8_t)(230 * env));
+            pg3d_sprite(glow, wp, sz * 1.7f, sz * 0.16f, 0, c, PG3D_ADDITIVE | PG3D_NOFOG);
+            pg3d_sprite(glow, wp, sz * 0.16f, sz * 1.7f, 0, c, PG3D_ADDITIVE | PG3D_NOFOG);
+            pg3d_sprite(glow, wp, sz * 0.5f, sz * 0.5f, 0, pg_alpha(c, 0.8f), PG3D_ADDITIVE | PG3D_NOFOG);
+        }
     }
     (void)U;
     if (state == ST_FINALE && fin_t > 0.8f) {                  /* planet ring and a small moon */
@@ -764,7 +1137,7 @@ static void draw_hud(SDL_Renderer *r)
     /* meter ring with the next goal's picture */
     pg_disc(r, rx, ry, rr + 8, pg_rgba(16, 20, 44, 170));
     pg_ring(r, rx, ry, rr, 7, pg_rgba(255, 255, 255, 50));
-    float prev = goal > 0 ? GOAL_R[goal - 1] : 1.0f, next = goal < GOALS ? GOAL_R[goal] : GOAL_R[GOALS - 1];
+    float prev = goal > 0 ? GOAL_R[goal - 1] : 1.0f, next = goal < GOALS ? GOAL_R[goal] : FINAL_R;
     float p = clampf((B.R - prev) / (next - prev), 0, 1);
     if (p > 0.01f) arc(r, rx, ry, rr, -PG_PI * 0.5f, -PG_PI * 0.5f + PG_TAU * p, 7, pg_rgb(255, 205, 60));
     float pop = 1.0f + 0.35f * goal_pop;
@@ -802,6 +1175,7 @@ static void render(SDL_Renderer *r)
     draw_clouds(U);
     draw_ground(U);
     if (B.lift < 2.0f) draw_hills_ring(U, fog_end);
+    occ_setup();
     int used = draw_world(U, fog_end);
     draw_ball(U);
     draw_cue(U);
@@ -809,8 +1183,11 @@ static void render(SDL_Renderer *r)
     pg3d_end(r);
     /* adapt level of detail to the triangle budget (feedback from last frame's real count) */
     int tr = pg3d_last_tris();
-    if (tr > 8400) tri_cap *= 0.8f; else if (tr > 7400) tri_cap *= 0.97f; else if (tr < 6400) tri_cap *= 1.02f;
-    tri_cap = clampf(tri_cap, 3000.0f, 24000.0f);
+    float fm = pg_frame_ms();                                  /* the game's own CPU per frame (headless: without the software rasteriser) */
+    if (fm > 11.0f) tri_goal *= 0.99f; else if (fm < 9.0f) tri_goal *= 1.003f;
+    tri_goal = clampf(tri_goal, 6000.0f, TRI_GOAL);
+    if (tr > tri_goal * 1.1f) tri_cap *= 0.8f; else if (tr > tri_goal) tri_cap *= 0.97f; else if (tr < tri_goal * 0.88f) tri_cap *= 1.02f;
+    tri_cap = clampf(tri_cap, 3000.0f, 40000.0f);
     last_cpu_budget = (float)used;
     draw_hud(r);
 }
@@ -818,6 +1195,7 @@ static void render(SDL_Renderer *r)
 static int init(SDL_Renderer *r)
 {
     art_init(r);
+    snd_init();
     dbg_bot = getenv("ROLLUP_BOT") != NULL;
     pg_pad_pointer(true);
     new_run();

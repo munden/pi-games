@@ -1,0 +1,41 @@
+# Smoke / screenshot script: two controllers set up a BLOCKS versus match (levels 5 and 9), play randomly,
+# then ten fingers fuzz the screen (touch does nothing in this controller-only game and must not break it).
+pad 4 0 axis lx 0
+pad 4 1 axis lx 0
+pad 10 0 press start
+pad 24 0 press down
+pad 34 0 press right
+pad 44 0 press start
+pad 60 0 press right
+pad 68 0 press right
+pad 76 0 press right
+pad 84 0 press right
+pad 92 0 press right
+pad 104 0 press a
+pad 60 1 press right
+pad 68 1 press right
+pad 76 1 press right
+pad 84 1 press right
+pad 92 1 press right
+pad 100 1 press right
+pad 108 1 press right
+pad 116 1 press right
+pad 124 1 press right
+pad 136 1 press a
+pad 200 0 press left
+pad 211 0 press a
+pad 223 0 down down
+pad 258 0 up down
+pad 270 0 down down
+pad 296 0 up down
+pad 203 1 press b
+pad 211 1 down down
+pad 221 1 up down
+pad 231 1 down right
+pad 251 1 up right
+pad 258 1 down down
+pad 275 1 up down
+pad 283 1 press a
+pad 294 1 down right
+pad 331 1 up right
+fuzz 230 60 10

@@ -1,0 +1,17 @@
+# Icon pose: one controller starts a solo GERMS game at level 12, the first capsule drifts left and turns.
+pad 4 0 axis lx 0
+pad 10 0 press start
+pad 24 0 press right
+pad 36 0 press start
+pad 50 0 press left
+pad 58 0 press left
+pad 66 0 press left
+pad 74 0 press left
+pad 82 0 press left
+pad 90 0 press left
+pad 98 0 press left
+pad 106 0 press left
+pad 114 0 press left
+pad 124 0 press a
+pad 200 0 press left
+pad 214 0 press b

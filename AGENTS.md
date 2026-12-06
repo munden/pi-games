@@ -74,6 +74,7 @@ child rules of section 3 are replaced as stated, and everything else in this fil
 
 | Game | What changes |
 |---|---|
+| `drop-duel` | A controller-only falling-piece puzzle game (two modes, solo or two-player versus) for adults and older children. No touch play is required: with no controller connected it shows a picture asking for one. Text, numbers, scores, levels, game over, losing a round, and music during play are allowed. Rules 1 to 8 and 14 do not apply. Still required: no full-screen flashes or strobing (rule 10), friendly content (rule 11), private (rule 12), `vol` <= 0.8 and the master volume untouched, music can be switched off in the pause menu, the SDK's exit (hold Start + Back, or both top corners) is never blocked, and the top corners stay free of touch controls. |
 | `boost-rivals` | A controller-only arcade racer for adults (plan: `docs/plans/boost-rivals.md`). No touch play is required: with no controller connected it shows a picture asking for one. Text, numbers, timers, scores, medals, losing an event, fast pacing, camera shake, slow-motion crash cameras and music during play are all allowed. Rules 1 to 8, 11 and 14 do not apply, and sounds may be longer than 1.5 s. Still required: no full-screen flashes or strobing (rule 10), no people shown in crashes, private (rule 12), `vol` <= 0.8 and the master volume untouched, music can be switched off in the pause menu, the SDK's exit (hold Start + Back, or both top corners) is never blocked, and the top corners stay free of touch controls. |
 
 ## 4. The look: "PlayStation 1 or better"
