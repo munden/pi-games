@@ -787,10 +787,14 @@ static void pad_open_index(int idx)
     char name[48]; snprintf(name, sizeof name, "%s", nm && nm[0] ? nm : "Controller");
     char guid[33]; SDL_JoystickGetGUIDString(SDL_JoystickGetDeviceGUID(idx), guid, sizeof guid);
     if (pgpi_name_is_sensor(name)) { pad_reject(id); return; }
+    const char *path = SDL_JoystickPathForIndex(idx);
+    if (pgpi_name_is_touch(name) || pgpi_node_is_touch(pad_sysroot, path, 0)) {        /* the touch frame must never become a pad (a pad moves a pointer and can leave the game) */
+        pg_log("ignoring joystick '%s': it is a touch screen", name);
+        pad_reject(id); return;
+    }
     bool mapped = SDL_IsGameController(idx) == SDL_TRUE;
     if (!mapped && !pad_generic_map(idx, name, guid, SDL_JoystickGetDeviceVendor(idx))) { pad_reject(id); return; }
     char mac[13] = "";
-    const char *path = SDL_JoystickPathForIndex(idx);
     if (path) pgpi_input_mac(pad_sysroot, path, mac);
     int slot = pad_pick_slot(guid, mac);
     if (slot < 0) return;                              /* four pads are open already; it is picked up when one leaves */

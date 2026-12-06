@@ -25,6 +25,8 @@ enum { PGPI_ST_UNKNOWN, PGPI_ST_CHARGING, PGPI_ST_DISCHARGING, PGPI_ST_FULL, PGP
 typedef struct { char name[64], model[64]; char mac[13]; int capacity; int status; } PGPI_Battery;   /* mac: 12 lowercase hex or "" */
 void pgpi_mac_norm(const char *s, char out[13]);                       /* "AA:bb-cc..." -> "aabbcc..."; "" if not 12 hex digits */
 int  pgpi_scan_batteries(const char *sysroot, PGPI_Battery *out, int max);   /* controller batteries only; sysroot NULL = "/sys" */
+bool pgpi_name_is_touch(const char *name);         /* "... Touch Controller", "Multi-Touch", "Digitizer": the screen, never a pad */
+bool pgpi_node_is_touch(const char *sysroot, const char *devpath, int kernel_bits);   /* /dev/input/eventN is a touch screen */
 bool pgpi_input_mac(const char *sysroot, const char *devpath, char mac[13]); /* uniq of /dev/input/eventN or /dev/hidrawN */
 /* index into b[] of the battery that belongs to a pad, -1 if none. npads_open = how many pads are open in total. */
 int  pgpi_pick_battery(const PGPI_Battery *b, int nb, const char *mac, int npads_open);

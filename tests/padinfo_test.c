@@ -128,6 +128,17 @@ int main(void)
     mk("class/input/event8/device/name", "Mouse\n");
     pgpi_scan_input(root, devroot, 64, &sc);
     assert(sc.pads == 0 && sc.padlike_names == 0 && pgpi_diag(&sc, 0, line, sizeof line) == 1);
+    /* a touch frame whose name says "Controller", and one with multi-touch axes: never pads, never handed to SDL as a joystick */
+    mk("class/input/event6/device/name", "SiS HID Touch Controller\n");
+    mk("class/input/event6/device/capabilities/key", "400 0 0 0 0 0\n");            /* BTN_TOUCH (330) */
+    mk("class/input/event6/device/capabilities/abs", "260800000000003\n");          /* X, Y, MT slot / position / tracking id */
+    mk("class/input/event8/device/name", "USB IR Frame Joystick\n");
+    mk("class/input/event8/device/capabilities/key", "400 0 0 0 0 0\n");
+    mk("class/input/event8/device/capabilities/abs", "260800000000003\n");
+    pgpi_scan_input(root, devroot, 64, &sc);
+    assert(sc.pads == 0 && !sc.readable_pad_path[0]);
+    assert(pgpi_node_is_touch(root, "/dev/input/event6", 64) && pgpi_node_is_touch(root, "/dev/input/event8", 64));
+    assert(!pgpi_node_is_touch(root, "/dev/input/event0", 64) && pgpi_name_is_touch("ILITEK Multi-Touch-V5000") && !pgpi_name_is_touch("Xbox Wireless Controller"));
     pgpi_scan_input("/nonexistent-root", "/nonexistent-dev", 64, &sc);
     assert(sc.nodes == 0 && pgpi_diag(&sc, 0, line, sizeof line) == 1 && strstr(line, "no input devices"));
     /* 32-bit words: BTN_SOUTH (304) = word 9 from the right, bit 16 */

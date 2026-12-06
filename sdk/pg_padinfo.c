@@ -69,6 +69,15 @@ bool pgpi_name_is_sensor(const char *n)
     return false;
 }
 
+/* a touch screen / touch frame ("SiS HID Touch Controller", "ILITEK Multi-Touch"): never a pad, whatever else its name says */
+bool pgpi_name_is_touch(const char *n)
+{
+    static const char *const bad[] = { "touch", "digitizer", "stylus", "tablet" };
+    if (!n) return false;
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) if (has_ci(n, bad[i])) return true;
+    return false;
+}
+
 bool pgpi_name_is_padlike(const char *n)
 {
     static const char *const good[] = { "controller", "gamepad", "game pad", "dualsense", "dualshock", "xbox", "8bitdo", "stadia", "joy-con",
@@ -244,6 +253,24 @@ static bool cap_bit(const char *s, int bit, int bits)
     return idx >= 0 && idx < n && ((w[idx] >> (bit % bits)) & 1u);
 }
 
+/* Is /dev/input/eventN a touch screen? Its name says so, or it reports multi-touch positions (ABS_MT_POSITION_X) and has no
+ * gamepad face button. Such a node must never be opened as a controller: it is the screen the child plays on. */
+bool pgpi_node_is_touch(const char *sysroot, const char *devpath, int kernel_bits)
+{
+    if (!devpath) return false;
+    const char *base = strrchr(devpath, '/');
+    base = base ? base + 1 : devpath;
+    if (strncmp(base, "event", 5)) return false;
+    if (kernel_bits != 32 && kernel_bits != 64) kernel_bits = pgpi_kernel_bits();
+    char p[320], v[1024];
+    snprintf(p, sizeof p, "%s/class/input/%s/device/name", sysroot ? sysroot : "/sys", base);
+    if (read_file(p, v, sizeof v) && pgpi_name_is_touch(v) && !pgpi_name_is_sensor(v)) return true;
+    snprintf(p, sizeof p, "%s/class/input/%s/device/capabilities/abs", sysroot ? sysroot : "/sys", base);
+    if (!read_file(p, v, sizeof v) || !cap_bit(v, 0x35, kernel_bits)) return false;
+    snprintf(p, sizeof p, "%s/class/input/%s/device/capabilities/key", sysroot ? sysroot : "/sys", base);
+    return !(read_file(p, v, sizeof v) && cap_bit(v, 0x130, kernel_bits));
+}
+
 void pgpi_scan_input(const char *sysroot, const char *devroot, int kernel_bits, PGPI_Scan *s)
 {
     char base[256], p[400], name[96], caps[1024];
@@ -279,6 +306,10 @@ void pgpi_scan_input(const char *sysroot, const char *devroot, int kernel_bits, 
             pad = key_pad && abs_xy;
         }
         bool sensor = pgpi_name_is_sensor(name);
+        if (!sensor) {                                                           /* the touch frame is never a pad */
+            char ev[300]; snprintf(ev, sizeof ev, "/dev/input/%s", e->d_name);
+            if (pgpi_node_is_touch(sysroot, ev, kernel_bits)) continue;
+        }
         if (!pad && !sensor && pgpi_name_is_padlike(name)) pad = true;          /* capabilities unreadable or unusual: trust the name */
         if (sensor) { if (pgpi_name_is_padlike(name)) s->padlike_names++; continue; }
         if (!pad) continue;
