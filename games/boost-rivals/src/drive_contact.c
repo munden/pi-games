@@ -38,6 +38,31 @@
 #define WALL_WRECK_ANGLE   0.50f     /* blunt wall hit: rad between travel and the wall (29 degrees) */
 #define WALL_WRECK_SPEED   10.0f     /* ... and m/s into the wall (36 km/h) */
 
+
+/* ---------------------------------------------------------------- crash resilience
+ * Owner feedback from the real device: "a single hit and you explode".  A hit is no longer a wreck by itself.  Every racer has a damage
+ * reserve (0..1) that heavy hits fill and that drains again in a few seconds; a wreck happens when it overflows, or on one genuinely
+ * catastrophic hit (near head-on at a very high closing speed, a nearly square hit on a heavy vehicle at speed, a near-perpendicular wall
+ * hit at speed).  After any heavy hit a short grace period lets no further hit wreck the car (chain hits cannot explode you), and a respawn
+ * already ghosts the car for two seconds.  Hits that wreck a car which somebody is credited for (a shove into a wall or traffic, a rival
+ * under pressure) keep the old takedown rules: only self-inflicted wrecks and everything that happens to the player are hardened. */
+#define RES_LIGHT        6.0f      /* load (m/s) below which a hit is just a bump: no damage */
+#define RES_HEAVY       12.0f      /* load from which a hit costs speed, shakes the car and starts the grace period */
+#define RES_GRACE        1.7f      /* s after a heavy hit in which no further hit can wreck the car (catastrophic ones excepted) */
+#define CAT_HEADON      55.0f      /* m/s closing: near head-on (hulls within 53 degrees of square on both cars) with oncoming traffic or a racer */
+#define CAT_HEAVY       30.0f      /* m/s closing into a bus or truck hit nearly square */
+#define CAT_OBST        42.0f      /* m/s closing into a wreck / stopped car hit nearly square */
+#define CAT_WALL_ANG     1.10f     /* rad between travel and the wall (63 degrees) ... */
+#define CAT_WALL_V      30.0f      /* ... and m/s into the wall */
+#define PUNT_V           7.0f      /* m/s relative speed from which a light traffic car is knocked out of the way (it becomes a tumbling wreck) */
+#define OOC_PLAYER_S     0.5f      /* s the player's steering is taken by a hard shove (the autopilot used 1.3) */
+#define AMP_SHOVED       1.8f      /* a hit while shoved or out of control counts this much more (the player's "hard secondary impact") */
+
+static float dmg[BR_MAX_CARS], grace[BR_MAX_CARS], pend_loss[BR_MAX_CARS], light_cd[BR_MAX_CARS];
+static struct { int cat, heavy, overflow, punts; } res_n;     /* dev counters: catastrophic wrecks, heavy hits, reserve overflows, traffic cars punted */
+static inline float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+enum { RK_TRAFFIC, RK_OBSTACLE, RK_RACER, RK_WALL };
+
 static BR_Contact last_c[BR_MAX_CARS];
 static uint8_t    pair_n[BR_MAX_CARS][BR_MAX_CARS];
 static float      pin_t[BR_MAX_CARS];                      /* seconds pinned to a wall while being pushed */
@@ -51,9 +76,96 @@ static BR_ContactFunnel funnel;
 
 typedef struct { float x, z, fx, fz, rx, rz, hl, hw, hx, hz; } Box;
 
+
+static float res_scale(void) { return AI_TUNE("RESS", 65.0f); }          /* load (m/s) above the light limit that fills the reserve */
+static float res_recover(void) { return AI_TUNE("RESR", 0.24f); }        /* reserve drained per second */
+static float res_wallk(void) { return AI_TUNE("RESW", 1.5f); }           /* a wall hit counts this much more per m/s than a car hit */
+
+/* dev: BR_RESSHOT=heavy|wall|wreck [BR_RESSHOT_N=n] [BR_RESSHOT_DELAY=ticks]: end the run a few ticks after the player's n-th such hit, so that --screenshot shows it */
+static int shot_left = -1, shot_count;
+static void shot_event(const BR_Car *c, int what)             /* 1 heavy car hit, 2 heavy wall hit, 3 wreck */
+{
+    static int want = -1, nth = 1, delay = 10;
+    if (c->role != BR_ROLE_PLAYER) return;
+    if (want < 0) {
+        const char *e = getenv("BR_RESSHOT");
+        want = !e ? 0 : !strcmp(e, "heavy") ? 1 : !strcmp(e, "wall") ? 2 : !strcmp(e, "wreck") ? 3 : 0;
+        if (getenv("BR_RESSHOT_N")) nth = atoi(getenv("BR_RESSHOT_N"));
+        if (getenv("BR_RESSHOT_DELAY")) delay = atoi(getenv("BR_RESSHOT_DELAY"));
+    }
+    if (want == what && shot_left < 0 && ++shot_count >= nth) shot_left = delay;
+}
+
+/* The judgement of one hit on a racer: 1 = this hit wrecks it.  a = how square the hit is (0..1; for a wall the angle in rad),
+ * amp = 1 normally, AMP_SHOVED while shoved or out of control (the player only). */
+static int resilient(BR_Car *c, int kind, float closing, float a, float mass, int head_on, float amp, PG_V3 at)
+{
+    int i = c->index;
+    float m = mass < 1.0f ? 1.0f : mass > 6.0f ? 6.0f : mass;
+    int cat = 0;
+    switch (kind) {
+    case RK_TRAFFIC:  cat = (head_on && a >= 0.60f && closing >= CAT_HEADON) || (mass >= 3.5f && a >= 0.85f && closing >= CAT_HEAVY); break;
+    case RK_RACER:    cat = head_on && a >= 0.60f && closing >= CAT_HEADON; break;
+    case RK_OBSTACLE: cat = a >= 0.80f && closing >= CAT_OBST; break;
+    case RK_WALL:     cat = a >= CAT_WALL_ANG && closing >= CAT_WALL_V; break;
+    }
+    if (cat) { shot_event(c, 3); res_n.cat++; if (c->role == BR_ROLE_PLAYER && getenv("BR_RESLOG")) pg_log("RESCAT t=%.1f kind=%d closing=%.1f a=%.2f mass=%.1f", br_race_clock(), kind, closing, a, mass); return 1; }
+    if (grace[i] > 0.0f) return 0;
+    float load = closing * (1.0f + 0.10f * (m - 1.0f)) * amp * (kind == RK_WALL ? res_wallk() : 1.0f);
+    if (load < RES_LIGHT) return 0;
+    if (load < RES_HEAVY) { if (light_cd[i] > 0.0f) return 0; light_cd[i] = 0.3f; }          /* bumps count once, not once per tick or per wreck in a pile */
+    dmg[i] += (load - RES_LIGHT) / res_scale();
+    if (load >= RES_HEAVY) {
+        grace[i] = RES_GRACE;
+        res_n.heavy++;
+        shot_event(c, kind == RK_WALL ? 2 : 1);
+        if (kind != RK_WALL) {                                           /* a wall hit already costs speed in car.c */
+            float keep = 1.0f - clampf(0.011f * load, 0.0f, 0.30f);
+            if (keep < pend_loss[i]) pend_loss[i] = keep;
+            if (c->role == BR_ROLE_PLAYER) {                             /* thump: sparks, a shove of rumble, the shake comes with EV_HIT_CAR */
+                float sev = clampf(load / 40.0f, 0.2f, 1.0f);
+                PG_V3 dir = pg_v3(-sinf(c->heading), 0.25f, cosf(c->heading));
+                br_fx_sparks(at, dir, 14 + (int)(26.0f * sev), 7.0f + 0.3f * fabsf(c->speed));
+                br_fx_burst(at, 0.6f + sev);
+                br_camera_shake(0.35f + 0.35f * sev);
+                br_event(EV_CRASH_IMPACT, c->index, BR_HIT_CAR_BODY, sev);
+                br_audio_impact(0.35f + 0.5f * sev, at);
+                pg_pad_rumble(br_game()->pad >= 0 ? br_game()->pad : 0, 0.5f + 0.5f * sev, 0.5f * sev, 140 + (int)(240.0f * sev));
+            }
+        }
+    }
+    if (c->role == BR_ROLE_PLAYER && getenv("BR_RESLOG")) pg_log("RESHIT tick=%llu t=%.1f s=%.0f d=%.1f v=%.1f kind=%d closing=%.1f load=%.1f a=%.2f dmg=%.2f", (unsigned long long)pg_ticks(), br_race_clock(), c->s, c->d, c->speed, kind, closing, load, a, dmg[i]);
+    if (dmg[i] > 1.0f) { shot_event(c, 3); res_n.overflow++; return 1; }
+    return 0;
+}
+/* the hardening applies to the player always, to a rival when nobody is credited for its wreck */
+static int hardened_for(const BR_Car *c, int credited) { return c->role == BR_ROLE_PLAYER || !credited; }
+static int shoved_recently(const BR_Car *c) { return c->last_hit_by >= 0 && c->last_hit_t < CREDIT_WINDOW; }
+static float amp_of(const BR_Car *c) { return c->role == BR_ROLE_PLAYER && (ooc_t[c->index] > 0.0f || shoved_recently(c)) ? AMP_SHOVED : 1.0f; }
+
+/* crash.c asks T3 to wreck a car for a landing or for running into a flying wreck: the same hardening (credited ones pass) */
+int br_contact_gate(int v, int culprit, int reason, float rel_speed)
+{
+    if (v < 0 || v >= BR_MAX_CARS || culprit >= 0) return 1;
+    BR_Car *c = &br_cars()[v];
+    if (reason == BR_WRECK_LANDING) return resilient(c, RK_OBSTACLE, rel_speed, 1.0f, 1.0f, 0, 1.0f, c->pos) || rel_speed >= 24.0f;
+    if (reason == BR_WRECK_HIT_WRECK) return resilient(c, RK_OBSTACLE, rel_speed, 0.5f, 1.5f, 0, amp_of(c), c->pos);
+    return 1;
+}
+/* a respawn: a fresh car, no damage, a little grace on top of the ghost time */
+void br_contact_respawned(int car)
+{
+    if (car < 0 || car >= BR_MAX_CARS) return;
+    dmg[car] = 0.0f; grace[car] = 1.0f; pend_loss[car] = 1.0f; ooc_t[car] = 0.0f; pin_t[car] = 0.0f;
+}
+float br_contact_damage(int car) { return car >= 0 && car < BR_MAX_CARS ? dmg[car] : 0.0f; }
+void br_contact_res_counts(int *cat, int *heavy, int *overflow, int *punts) { *cat = res_n.cat; *heavy = res_n.heavy; *overflow = res_n.overflow; *punts = res_n.punts; }
+
 void br_contact_reset(void)
 {
     memset(last_c, 0, sizeof last_c); memset(pair_n, 0, sizeof pair_n); memset(pin_t, 0, sizeof pin_t);
+    memset(dmg, 0, sizeof dmg); memset(grace, 0, sizeof grace); memset(light_cd, 0, sizeof light_cd);
+    for (int i = 0; i < BR_MAX_CARS; i++) pend_loss[i] = 1.0f;
     for (int i = 0; i < BR_MAX_CARS; i++) { pushed_t[i] = 9.0f; side_t[i] = 9.0f; ooc_t[i] = 0; ooc_len[i] = 1.0f; ooc_by[i] = -1; }
 }
 float br_contact_side_push_t(int i) { return i >= 0 && i < BR_MAX_CARS ? side_t[i] : 9.0f; }
@@ -108,7 +220,6 @@ void br_drive_contact_forget(int car)
     for (int j = 0; j < BR_MAX_CARS; j++) { pair_n[car][j] = 0; pair_n[j][car] = 0; }
 }
 
-static inline float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 static float wrap_pi(float a) { while (a > PG_PI) a -= PG_TAU; while (a < -PG_PI) a += PG_TAU; return a; }
 
 static void box_of(const BR_Car *c, Box *b)
@@ -194,10 +305,20 @@ void br_drive_wall_hit(BR_Car *c, float v_into, float ang, PG_V3 at)
 {
     if (!is_racer(c)) return;
     int shoved = c->last_hit_by >= 0 && c->last_hit_t < SHOVE_WALL_WINDOW && fabsf(c->speed) > 12.0f;
-    int blunt = v_into >= WALL_WRECK_SPEED && ang >= WALL_WRECK_ANGLE;
-    int pushed = shoved && v_into >= SHOVE_WALL_V && ang >= SHOVE_WALL_ANG;
-    int lost = ooc_t[c->index] > 0.0f && fabsf(c->speed) > 8.0f;            /* out of control: the wall finishes it */
-    int wreck = (blunt || pushed || lost) && !(c->flags & BR_CF_GHOST) && !br_drive_ghost(c->index);
+    int credited = shoved || shoved_recently(c) || (c->role == BR_ROLE_RIVAL && br_drive_pressure_by(c->index) >= 0);
+    int safe = c->flags & BR_CF_GHOST || br_drive_ghost(c->index);
+    int blunt, pushed, lost;
+    if (hardened_for(c, credited)) {            /* the player, or a rival nobody is credited for: scrapes and blunt hits bounce, only a near-perpendicular hit at speed wrecks */
+        blunt = !safe && resilient(c, RK_WALL, v_into, ang, 1.0f, 0, amp_of(c), at);
+        pushed = lost = 0;
+        if (c->role == BR_ROLE_RIVAL && ooc_t[c->index] > 0.0f && fabsf(c->speed) > 8.0f) lost = 1;   /* a rival that was shoved out of control is still finished by the wall */
+        if (c->role == BR_ROLE_RIVAL && shoved && v_into >= SHOVE_WALL_V && ang >= SHOVE_WALL_ANG) pushed = 1;
+    } else {
+        blunt = v_into >= WALL_WRECK_SPEED && ang >= WALL_WRECK_ANGLE;
+        pushed = shoved && v_into >= SHOVE_WALL_V && ang >= SHOVE_WALL_ANG;
+        lost = ooc_t[c->index] > 0.0f && fabsf(c->speed) > 8.0f;            /* out of control: the wall finishes it */
+    }
+    int wreck = (blunt || pushed || lost) && !safe;
     int culprit = shoved && wreck ? c->last_hit_by : -1;
     if (wreck && lost && ooc_by[c->index] >= 0) { culprit = ooc_by[c->index]; funnel.ooc_wreck++; }
     if (wreck && culprit < 0 && c->last_hit_by >= 0 && c->last_hit_t < CREDIT_WINDOW) culprit = c->last_hit_by;
@@ -267,19 +388,35 @@ void br_contact_update(float dt)
             int wreck_a = 0, wreck_b = 0, reason = BR_WRECK_SHUNT, culprit_a = -1, culprit_b = -1, against_a = BR_AGAINST_RIVAL, against_b = BR_AGAINST_RIVAL;
             if (ta || tb) {
                 BR_Car *R = ta ? B : A; int ri = ta ? j : i;
-                int was_shoved = R->last_hit_by >= 0 && R->last_hit_t < CREDIT_WINDOW;
-                if (is_racer(R) && !(R->flags & BR_CF_WRECKED) && rel_total >= (was_shoved ? SHOVED_TRAFFIC_V : TRAFFIC_WRECK_V)) {
+                int was_shoved = R->last_hit_by >= 0 && R->last_hit_t < CREDIT_WINDOW;   (void)ri;
+                if (is_racer(R) && !(R->flags & BR_CF_WRECKED)) {
                     int cul = R->last_hit_by >= 0 && R->last_hit_t < CREDIT_WINDOW ? R->last_hit_by : (R->role == BR_ROLE_RIVAL ? br_drive_pressure_by(ri) : -1);
-                    if (ta) { wreck_b = 1; culprit_b = cul; } else { wreck_a = 1; culprit_a = cul; }
-                    reason = BR_WRECK_TRAFFIC;
+                    BR_Car *T = ta ? A : B;
+                    int w;
+                    if (hardened_for(R, cul >= 0)) {
+                        float sq = fabsf(nx * box[ri].fx + nz * box[ri].fz);
+                        int head = box[i].hx * box[j].hx + box[i].hz * box[j].hz < -0.6f;
+                        float tang = rel_total > closing ? rel_total - closing : 0.0f;
+                        w = (first || closing >= RES_HEAVY) && resilient(R, RK_TRAFFIC, closing + 0.12f * tang, sq, T->mass, head, amp_of(R), at);
+                    } else w = rel_total >= (was_shoved ? SHOVED_TRAFFIC_V : TRAFFIC_WRECK_V);
+                    if (w) {
+                        if (ta) { wreck_b = 1; culprit_b = cul; } else { wreck_a = 1; culprit_a = cul; }
+                        reason = BR_WRECK_TRAFFIC;
+                    }
                 }
                 if (ta) { against_b = BR_AGAINST_TRAFFIC; } else { against_a = BR_AGAINST_TRAFFIC; }
             } else if (wa || wb) {
                 BR_Car *R = wa ? B : A; int ri = wa ? j : i; int wi = wa ? i : j;
                 int own_debris = cs[wi].last_hit_by == ri && cs[wi].last_hit_t < 5.0f;      /* the wreck a car has just made is no crash for that car */
-                if (is_racer(R) && rel_total >= WRECK_OBSTACLE_V && !own_debris) {
-                    int cul = is_racer(&cs[wi]) && (cs[wi].role == BR_ROLE_PLAYER || R->role == BR_ROLE_PLAYER) ? wi : -1;
-                    if (R->role == BR_ROLE_PLAYER) cul = -1;                    /* running into a wreck is the player's own crash */
+                int cul0 = is_racer(&cs[wi]) && (cs[wi].role == BR_ROLE_PLAYER || R->role == BR_ROLE_PLAYER) ? wi : -1;
+                if (R->role == BR_ROLE_PLAYER) cul0 = -1;                    /* running into a wreck is the player's own crash */
+                int hit_w = rel_total >= WRECK_OBSTACLE_V;
+                if (hit_w && hardened_for(R, cul0 >= 0)) {
+                    float sq = fabsf(nx * box[ri].fx + nz * box[ri].fz);
+                    hit_w = (first || rel_total >= RES_HEAVY) && resilient(R, RK_OBSTACLE, rel_total, sq, cs[wi].mass, 0, amp_of(R), at);
+                }
+                if (is_racer(R) && hit_w && !own_debris) {
+                    int cul = cul0;
                     if (wa) { wreck_b = 1; culprit_b = cul; } else { wreck_a = 1; culprit_a = cul; }
                     (void)ri;
                     reason = BR_WRECK_SHUNT;
@@ -288,21 +425,26 @@ void br_contact_update(float dt)
             } else if (is_racer(A) && is_racer(B)) {
                 /* mutual wrecks are rare: only head-on, or the car that hits a nearly stopped one at speed */
                 float hh = box[i].hx * box[j].hx + box[i].hz * box[j].hz;
+                float sqa = fabsf(nx * box[i].fx + nz * box[i].fz), sqb = fabsf(nx * box[j].fx + nz * box[j].fz);
                 if (hh < -0.3f && fabsf(A->speed) > 3.0f && fabsf(B->speed) > 3.0f && closing >= RACER_WRECK_V) {
-                    wreck_a = wreck_b = 1; culprit_a = j; culprit_b = i; reason = BR_WRECK_SHUNT;
+                    wreck_a = A->role != BR_ROLE_PLAYER || ((first || closing >= RES_HEAVY) && resilient(A, RK_RACER, closing, sqa, B->mass, hh < -0.6f, amp_of(A), at));
+                    wreck_b = B->role != BR_ROLE_PLAYER || ((first || closing >= RES_HEAVY) && resilient(B, RK_RACER, closing, sqb, A->mass, hh < -0.6f, amp_of(B), at));
+                    if (wreck_a) culprit_a = j;
+                    if (wreck_b) culprit_b = i;
+                    reason = BR_WRECK_SHUNT;
                 } else if (closing >= STOPPED_HIT_V) {
-                    if (fabsf(B->speed) < STOPPED_V && fabsf(A->speed) >= STOPPED_V) { wreck_a = 1; culprit_a = -1; reason = BR_WRECK_SHUNT; }
-                    else if (fabsf(A->speed) < STOPPED_V && fabsf(B->speed) >= STOPPED_V) { wreck_b = 1; culprit_b = -1; reason = BR_WRECK_SHUNT; }
+                    if (fabsf(B->speed) < STOPPED_V && fabsf(A->speed) >= STOPPED_V) { wreck_a = (first || closing >= RES_HEAVY) && resilient(A, RK_OBSTACLE, closing, sqa, B->mass, 0, amp_of(A), at); culprit_a = -1; reason = BR_WRECK_SHUNT; }
+                    else if (fabsf(A->speed) < STOPPED_V && fabsf(B->speed) >= STOPPED_V) { wreck_b = (first || closing >= RES_HEAVY) && resilient(B, RK_OBSTACLE, closing, sqb, A->mass, 0, amp_of(B), at); culprit_b = -1; reason = BR_WRECK_SHUNT; }
                 }
             }
 
             /* ---- a car that is out of control wrecks on ANY contact (not the shove that put it there), credited to the shover */
             {
                 float gone_a = ooc_len[i] - ooc_t[i], gone_b = ooc_len[j] - ooc_t[j];
-                if (is_racer(A) && ooc_t[i] > 0 && !wreck_a && !wa && (gone_a > 0.15f || ooc_by[i] != j)) {
+                if (A->role == BR_ROLE_RIVAL && ooc_t[i] > 0 && !wreck_a && !wa && (gone_a > 0.15f || ooc_by[i] != j)) {
                     wreck_a = 1; culprit_a = ooc_by[i] == i ? -1 : ooc_by[i]; reason = tb ? BR_WRECK_TRAFFIC : BR_WRECK_SHUNT; funnel.ooc_wreck++;
                 }
-                if (is_racer(B) && ooc_t[j] > 0 && !wreck_b && !wb && (gone_b > 0.15f || ooc_by[j] != i)) {
+                if (B->role == BR_ROLE_RIVAL && ooc_t[j] > 0 && !wreck_b && !wb && (gone_b > 0.15f || ooc_by[j] != i)) {
                     wreck_b = 1; culprit_b = ooc_by[j] == j ? -1 : ooc_by[j]; reason = ta ? BR_WRECK_TRAFFIC : BR_WRECK_SHUNT; funnel.ooc_wreck++;
                 }
             }
@@ -329,7 +471,7 @@ void br_contact_update(float dt)
                         float vt = clampf(dist / t_reach, 3.0f, human ? 6.0f : 10.0f);
                         float vcur = V->speed * (box[vi].hx * push_x + box[vi].hz * push_z);
                         float kick = fmaxf(0.0f, vt - vcur);
-                        float len = V->role == BR_ROLE_RIVAL ? (1.65f - 0.40f * diff - 0.25f * (cons - 0.5f)) * AI_TUNE("OOCL", 1.0f) : (human ? 0.9f : 1.3f);
+                        float len = V->role == BR_ROLE_RIVAL ? (1.65f - 0.40f * diff - 0.25f * (cons - 0.5f)) * AI_TUNE("OOCL", 1.0f) : (human ? OOC_PLAYER_S : 1.3f);
                         if (vi == j) kick_b = kick; else kick_a = kick;
                         float sp_extra = 0.30f * (lat > 0 ? 1.0f : -1.0f) * (lever >= 0 ? 1.0f : -1.0f);
                         if (vi == j) spin_extra_b = sp_extra; else spin_extra_a = sp_extra;
@@ -346,6 +488,19 @@ void br_contact_update(float dt)
                         go_ooc(V, agg == 1 ? i : j, 1.3f + 0.6f * fabsf(off) / V->half_wid - 0.3f * (V->role == BR_ROLE_RIVAL ? diff : 0.5f), 1);
                         funnel.rear++;
                     }
+                }
+            }
+
+            /* ---- a racer that survives a hit on a traffic car shoves it: the car gets a finite mass (not an immovable wall), and a light one
+             * that is hit hard is knocked out of the way as a tumbling wreck (sparks, thump and the speed loss come from the impulse) */
+            int punt = -1;
+            if ((ta || tb) && !wreck_a && !wreck_b) {
+                BR_Car *R = ta ? B : A, *T = ta ? A : B;
+                if (is_racer(R) && !(R->flags & BR_CF_WRECKED) && !(T->flags & (BR_CF_WRECKED | BR_CF_GHOST)) && rel_total >= 3.0f) {
+                    float it = 1.0f / (T->mass > 0.5f ? T->mass : 0.5f);
+                    if (ta) ima = it; else imb = it;
+                    isum = ima + imb;
+                    if (rel_total >= AI_TUNE("PUNT", PUNT_V) && T->mass < 3.0f) punt = ta ? i : j;
                 }
             }
 
@@ -385,6 +540,14 @@ void br_contact_update(float dt)
                 }
             }
 
+            if (pend_loss[i] < 1.0f) { if (!wreck_a) A->speed *= pend_loss[i]; pend_loss[i] = 1.0f; }
+            if (pend_loss[j] < 1.0f) { if (!wreck_b) B->speed *= pend_loss[j]; pend_loss[j] = 1.0f; }
+            if (punt >= 0 && !(cs[punt].flags & BR_CF_WRECKED)) {
+                cs[punt].speed *= 1.25f;                                      /* the tumble starts at 0.7 of it */
+                br_crash_begin(punt, BR_WRECK_TRAFFIC, -1);
+                res_n.punts++;
+            }
+
             if (agg == 1) pushed_t[j] = 0; else if (agg == 2) pushed_t[i] = 0;
             if (agg) {                                                    /* a sideways shove: the victim loses its steering for a moment */
                 int vi = agg == 1 ? j : i;
@@ -417,9 +580,24 @@ void br_contact_update(float dt)
 
     for (int i = 0; i < BR_MAX_CARS; i++) if (!(cs[i].flags & BR_CF_AIRBORNE)) clamp_cap(&cs[i]);
 
+    if (shot_left > 0 && --shot_left == 0) pg_quit();
+
+    {   /* the only damage cue: a thin wisp of smoke from the bonnet while the player's reserve is more than half full (it fades as it recovers) */
+        const BR_Car *p = &cs[BR_PLAYER];
+        float dm = dmg[BR_PLAYER];
+        if (p->role == BR_ROLE_PLAYER && !(p->flags & (BR_CF_WRECKED | BR_CF_GHOST)) && dm > 0.5f && (pg_ticks() & 7) == 0) {
+            float fx = sinf(p->yaw), fz = -cosf(p->yaw);
+            br_fx_smoke(pg_v3(p->pos.x + fx * p->half_len * 0.6f, p->pos.y + 0.9f, p->pos.z + fz * p->half_len * 0.6f), pg_v3(0.0f, 1.5f, 0.0f),
+                        0.7f + 0.5f * (dm - 0.5f), 1.1f, 0.18f + 0.5f * (dm - 0.5f));
+        }
+    }
+
     /* a shoved car that stays pinned to a wall while the push continues, or is pushed onto the verge, wrecks: credited to the pusher */
     for (int i = 0; i < BR_MAX_CARS; i++) {
         BR_Car *c = &cs[i];
+        if (grace[i] > 0.0f) grace[i] -= dt;
+        if (light_cd[i] > 0.0f) light_cd[i] -= dt;
+        if (dmg[i] > 0.0f) { dmg[i] -= res_recover() * dt; if (dmg[i] < 0.0f) dmg[i] = 0.0f; }
         if (pushed_t[i] < 9.0f) pushed_t[i] += dt;
         if (side_t[i] < 9.0f) side_t[i] += dt;
         if (ooc_t[i] > 0.0f) ooc_t[i] -= dt;
@@ -427,6 +605,7 @@ void br_contact_update(float dt)
         int shoved = c->last_hit_by >= 0 && c->last_hit_t < SHOVE_WALL_WINDOW && is_racer(&cs[c->last_hit_by]);
         int lost = ooc_t[i] > 0.0f;
         if (shoved && (c->flags & BR_CF_SCRAPING) && pushed_t[i] < 0.5f) { if (pin_t[i] <= 0.0f) funnel.pins++; pin_t[i] += dt; } else pin_t[i] = fmaxf(0.0f, pin_t[i] - dt);
+        if (c->role == BR_ROLE_PLAYER) { pin_t[i] = 0; if (c->flags & BR_CF_ON_VERGE && (shoved || lost) && fabsf(c->speed) > 36.0f) { br_drive_wreck(i, lost && ooc_by[i] >= 0 ? ooc_by[i] : c->last_hit_by, BR_WRECK_OFFROAD, fabsf(c->speed)); } continue; }   /* the player is never pinned or spun out of the race: only a very fast launch off the road */
         if (shoved && pin_t[i] > PIN_TIME) { pin_t[i] = 0; funnel.pin_wreck++; br_drive_wreck(i, c->last_hit_by, BR_WRECK_WALL, 8.0f); continue; }
         if ((shoved || lost) && (c->flags & BR_CF_ON_VERGE) && fabsf(c->speed) > (lost ? 12.0f : VERGE_SHOVED_V)) { br_drive_wreck(i, lost && ooc_by[i] >= 0 ? ooc_by[i] : c->last_hit_by, BR_WRECK_OFFROAD, fabsf(c->speed)); if (lost) funnel.ooc_wreck++; continue; }
         if (lost && fabsf(c->speed) > 35.0f && fabsf(c->slip) > 0.55f) { funnel.spun++; funnel.ooc_wreck++; br_drive_wreck(i, ooc_by[i], BR_WRECK_WALL, fabsf(c->speed)); continue; }   /* spun out */

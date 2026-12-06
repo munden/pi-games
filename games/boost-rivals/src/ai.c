@@ -231,6 +231,15 @@ static void think_one(BR_Car *c, AiDriver *d, float dt)
             if (is_wrong || is_stuck) {
                 if (is_wrong) g_recov_wrong++; else g_recov_stuck++;
                 if (getenv("BR_AIS_ROWS")) pg_log("AISRECOV car %d %s at s=%.0f d=%.1f v=%.1f t=%.0f int=%d vwant=%.0f vcap=%.0f fl=%x strand=%d", c->index, is_wrong ? "wrong way" : "no progress", c->s, c->d, c->speed, clock, d->intent, d->v_want, d->v_cap, (unsigned)c->flags, br_track_strand(c->s));
+                if (getenv("BR_AIS_RECDBG")) {
+                    const BR_Car *cs = br_cars();
+                    for (int j = 0; j < BR_MAX_CARS; j++) {
+                        const BR_Car *o = &cs[j];
+                        if (j == c->index || o->role == BR_ROLE_NONE) continue;
+                        float ds = br_track_delta(c->s, o->s);
+                        if (fabsf(ds) < 30.0f) pg_log("  RECNEAR car %d role %d ds=%.1f d=%.1f v=%.1f fl=%x wreck_t=%.1f", j, o->role, ds, o->d, o->speed, (unsigned)o->flags, o->wreck_t);
+                    }
+                }
                 d->wrong_t = 0; d->noprog_t = 0;
                 br_traffic_free_parked_near(c, 14.0f);
                 respawn_fair(c, 20.0f, fmaxf(18.0f, 0.55f * fabsf(br_player()->speed)));

@@ -168,6 +168,9 @@ static void ap_setup(const BR_Car *c)
     if (env.autop >= 2) ap.allow_oncoming = 1;
     if (env.autop >= 3) { ap.skill_aggr = fmaxf(ap.skill_aggr, 0.30f); ap.boost_k = 0.9f; ap.drift_p = 0.9f; ap.risk = 0.8f; ap.allow_oncoming = 1; }
     if (env.autop >= 4) ap.skill_aggr = 0.6f;
+    if (getenv("BR_AUTO_CARELESS")) {      /* dev: a careless driver for the crash-resilience measurement: full pace, sees nothing (no traffic, no rivals), weaves into both walls */
+        ap.pace_f = 0.995f; ap.notice_m = -1000.0f; ap.lapse_rate = 0; ap.mistake_rate = 0; ap.skill_aggr = 0; ap.aggr = ap.aggr_now = 0; ap.no_drift = 1;
+    }
     ai_driver_reset(&ap, c);
     ap_init = 1;
 }
@@ -182,6 +185,7 @@ static void normal_drive(BR_Car *c, BR_Controls *o, int allow_drift, int allow_b
     ap_wrecked = (c->flags & BR_CF_WRECKED) != 0;
     ap.no_boost = !allow_boost; if (!allow_drift) ap.no_drift = 1;
     ap.pace_mul = 1.0f;
+    if (getenv("BR_AUTO_CARELESS")) { ap.notice_m = -1000.0f; ap.wander = 7.5f * sinf(clk * 0.45f); }
     ai_drive(c, &ap, o, dt);
     if (ap.intent == AI_I_SHOVE || ap.intent == AI_I_REVENGE) ap_shove_clk = clk;
     {   /* a human who is wedged against a wall reverses out; so does the stand-in.  2 s without moving: back off for 1.4 s steering away from the nearer wall, 6 s: put back */
@@ -194,6 +198,18 @@ static void normal_drive(BR_Car *c, BR_Controls *o, int allow_drift, int allow_b
             if (fabsf(c->speed) < 2.0f) still_t += dt; else { still_t = 0; rev_done = 0; }
             if (still_t > 2.0f && !rev_done) { back_t = 1.4f; { BR_RoadXS xs; br_track_xs(c->s, &xs); back_dir = c->d > 0.5f * (xs.el + xs.er) ? 1.0f : -1.0f; } }
             else if (still_t > 6.0f) { still_t = 0; rev_done = 0; br_drive_respawn_ahead(c, 25.0f, 12.0f); }
+        }
+    }
+    {   /* a person who has turned round and is bouncing down the road the wrong way, or who has made no headway for a while, drives back; the stand-in is put back on the road
+         * (before crash resilience such a car was wrecked and respawned by the first wall it hit) */
+        static float wrong_t, prog_t, prog_ref;
+        if (clk < 3.0f || (c->flags & (BR_CF_WRECKED | BR_CF_GHOST))) { wrong_t = 0; prog_t = 0; prog_ref = c->s_total; }
+        else {
+            BR_TrackPoint tp; br_track_at(c->s, &tp);
+            float da = c->heading - tp.yaw; while (da > PG_PI) da -= PG_TAU; while (da < -PG_PI) da += PG_TAU;
+            wrong_t = (fabsf(da) > 2.0f && fabsf(c->speed) > 2.0f) ? wrong_t + dt : 0.0f;
+            if (c->s_total - prog_ref > 6.0f) { prog_ref = c->s_total; prog_t = 0; } else prog_t += dt;
+            if (wrong_t > 2.5f || prog_t > 8.0f) { wrong_t = 0; prog_t = 0; prog_ref = c->s_total; br_drive_respawn_ahead(c, 25.0f, 12.0f); ap.recover_t = 1.0f; ap.d_cmd = c->d; ap.d_vel = 0; }
         }
     }
     if (getenv("BR_AIS_DBG") && ((int)(clk * 60.0f) % 300) == 0 && clk < 40.0f)
