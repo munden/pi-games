@@ -1699,3 +1699,61 @@ roads of Fjord, Rainforest, Redrock and on Terracotta.  Not investigated further
 - Screenshots still missing on the final code: rivals splitting at a fork with both branches visible, and a duel with the rival in view ahead late in the race (the round 2 sheets stay in `finalvis/ai`);
   the junction sheet from round 2 is unchanged.
 
+
+## Crash resilience
+
+Playtest feedback: "a single hit and you explode, everything needs to be like 10x more resilient". The player's
+car now takes about ten times more punishment before it wrecks. All of it lives in `src/drive_contact.c`
+(hit judgement), `src/drive_race.c` (landings and flying-wreck hits are routed through the same gate),
+`src/auto.c` (dev autopilot) and `src/ai_stats.c` (an `AISRES` log line). Rival takedowns by the player still use the
+old rules; only uncredited damage was hardened.
+
+### How a hit is judged now
+
+- **Load, then reserve.** Every hit on the player gets a load in m/s (closing speed, walls count 1.5x per m/s). Below 6 m/s
+  it is a bump and costs nothing. Above that it fills a damage reserve (`load - 6`, divided by 65). The reserve drains at 0.24 per
+  second. The car wrecks only when the reserve overflows.
+- **Heavy hits (load 12 m/s or more)** cost speed, shake the car and start a **1.7 s grace period** in which no further
+  hit can wreck it. The same grace applies after a respawn (2 s of ghost, then the grace period).
+- **Catastrophic hits bypass the reserve**: near head-on at 55 m/s or more with oncoming traffic or a racer, 30 m/s square into a
+  bus or truck, 42 m/s square into a wreck or stopped car, a wall at 63 degrees or more at 30 m/s or more.
+- **Traffic is pushed aside.** A light traffic car hit at 7 m/s relative speed or more becomes a tumbling wreck (a punt) instead
+  of a wall. The player's loss of steering after a hard shove is 0.5 s (was 1.3 s). Pin, spin and verge wrecks no longer
+  apply to the player.
+- **Cue.** Light smoke comes off the car while the reserve is above about half. Nothing else on the HUD.
+- **Rivals** no longer wreck themselves on light traffic and wall contact; rival-on-rival and credited takedowns are unchanged.
+
+Dev tunables (environment, read by `AI_TUNE`): `BR_T_RESS` (65), `BR_T_RESR` (0.24), `BR_T_RESW` (1.5), `BR_T_PUNT` (7),
+`BR_T_OOCL` (rival shove length scale). Dev switches: `BR_AUTO_CARELESS=1` (autopilot ignores traffic and scrapes walls),
+`BR_RESLOG=1` (RESHIT / RESCAT lines), `BR_RESSHOT=heavy|wall|wreck` (stop a few ticks after that kind of hit, for screenshots).
+
+### Measured before and after (headless, dev autopilot, 15 roads, seeds as in the sweep scripts)
+
+| Measure | Before | After | Target |
+|---|---|---|---|
+| Player wrecks per minute, race, skill 0 / 1 / 2 | 0.64 / 0.67 / 0.65 | 0.03 / 0.06 / 0.06 | 0.06 to 0.10 |
+| Player wrecks per minute, rampage, skill 0 / 1 / 2 | 1.40 / 2.03 / 1.99 | 0.14 / 0.19 / 0.24 | |
+| Careless driver wrecks per minute (skill 1) | 4.18 | 0.98 | at most about 1 per 60-90 s (0.67 to 1.0) |
+| Rival self-wrecks per rival-minute, race | 0.14 to 0.16 | 0.012 to 0.014 | much lower |
+| Race takedowns per race, skill 0 / 1 / 2 | 10.4 / 9.1 / 7.8 | 10.5 / 9.9 / 7.6 | 6 to 12 |
+| Rampage takedowns per 3 min, skill 0 / 1 / 2 | 9.9 / 14.0 / 14.4 | 12.2 / 16.3 / 16.8 | 10 to 15 |
+| Rival takedowns of the player per race, skill 0 / 1 / 2 | 3.6 / 2.9 / 2.6 | 0.17 / 0.28 / 0.32 | 0.1 to 0.3 |
+| Duel win rate (150 each), skill 0 / 1 / 2 | 25 / 56 / 69 % | 23 / 62 / 75 % | 25-30 / 50 / 75 % |
+| Field spread (s), race, skill 0 / 1 / 2 | 5.1 / 6.8 / 5.3 | 5.8 / 5.8 / 5.8 | about the same |
+
+Event medals (120 events, skills 0 / 1 / 2, medal rate): race 70 / 89 / 91 % before, 73 / 91 / 89 % after; rampage 98 / 100 / 100 %
+before, 97 / 98 / 100 % after; duel gold 36 / 73 / 67 % before, 42 / 75 / 88 % after (16 legs per cell, noisy).
+Fault sweep (900 races over every road, route and reverse): stuck 0, wrong-way 0, "fell through" 0 before and 1 after, races with an
+unfinished car 25 before and 28 after. `src/flow_targets.c` was regenerated with the new autopilot pace (hot lap medal times are a few seconds
+slower because the autopilot no longer wrecks on its lap). No takedown or medal threshold needed retuning.
+
+### Known misses and not verified
+
+- The careless driver is at the slow edge of the target (0.98 per minute, one wreck per 61 s, instead of well inside it) and the rampage takedowns of skills 1 and 2 are
+  1 to 2 above the 10 to 15 band. Duel skill 1 is at 62 % (target 50 %). Skill 2 duel is 75 %.
+- The "safety net" (rivals teleported when a pile-up blocks the road) fires more often than before (about 12 to 35 in 900 races), because rivals
+  now crawl in queues behind wrecks instead of wrecking. Not fixed.
+- One race (Terracotta Hills, skill 2, seed 3) reports "fell through": the player's track position jumps to another strand at an overpass.
+  This is a track-engine artefact, not caused by this change.
+- **Nothing here was measured on the Pi or with a real controller.** Numbers come from the headless dev autopilot on a desktop
+  machine; how a real driver feels, frame time and the smoke cue on the real display are unverified.

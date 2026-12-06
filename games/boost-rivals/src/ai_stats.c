@@ -486,13 +486,16 @@ void br_ai_stats_run(void)
                             for (int si = 0; si < ns; si++)
                                 for (int seed = env_int("BR_AIS_SEED0", 1); seed < env_int("BR_AIS_SEED0", 1) + seeds; seed++) {
                                     double F[F_COUNT];
+                                    int rc0[4]; br_contact_res_counts(&rc0[0], &rc0[1], &rc0[2], &rc0[3]);
                                     run_race(modes[mi], track, routes[ri], revs[vi], forks[fi], cl[ci], skills[si], seed, F, full);
+                                    int rc1[4]; br_contact_res_counts(&rc1[0], &rc1[1], &rc1[2], &rc1[3]);
                                     add_group(modes[mi], track, routes[ri], revs[vi], forks[fi], cl[ci], skills[si], F);
                                     if (rows) {
                                         char lab[64]; label(lab, sizeof lab, track, routes[ri], revs[vi], forks[fi]);
                                         pg_log("AISROW %s %s cls%d sk%d seed%d: place %.0f spread %.1f gapmax %.1f rv traf %.2f wall %.2f oth %.2f rr %.0f takedowns %.0f rtp %.0f pl-crash %.0f stuck %.0f wrong %.0f overcap %.0f unfair %.0f inview %.0f fin %.0f fell %.0f wlvl %.0f medx %.0f jfair %.0f recov %.0f/%.0f time %.0f",
                                                MODE_NAME[modes[mi]], lab, cl[ci], skills[si], seed, F[F_PLACE], F[F_SPREAD], F[F_GAPMAX], F[F_RV_TRAF], F[F_RV_WALL], F[F_RV_OTH], F[F_RR], F[F_TD], F[F_RTP], F[F_PCR],
                                                F[F_STUCK], F[F_WRONG], F[F_OVERCAP], F[F_UNFAIR], F[F_VIS], F[F_FIN], F[F_FELL], F[F_WLVL], F[F_MEDX], F[F_JFAIR], F[F_RECS], F[F_RECW], F[F_TIME]);
+                                        pg_log("AISRES %s sk%d seed%d: catastrophic %d heavy %d overflow %d punts %d", lab, skills[si], seed, rc1[0] - rc0[0], rc1[1] - rc0[1], rc1[2] - rc0[2], rc1[3] - rc0[3]);
                                     }
                                 }
                     }

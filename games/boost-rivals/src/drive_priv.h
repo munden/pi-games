@@ -24,6 +24,10 @@ void  br_contact_reset(void);
 void  br_contact_update(float dt);                   /* all pairs; shoves, scrubs, wreck candidates */
 BR_Contact *br_contact_rw(int car);
 void  br_drive_contact_forget(int car);
+int   br_contact_gate(int v, int culprit, int reason, float rel_speed);   /* crash resilience: 1 = this landing / flying-wreck hit may wreck the car (drive_race.c asks) */
+void  br_contact_respawned(int car);                 /* a respawn: no damage, a little grace */
+float br_contact_damage(int car);                    /* the damage reserve 0..1 (above 1 = wrecked); the smoke cue shows it */
+void  br_contact_res_counts(int *cat, int *heavy, int *overflow, int *punts);   /* dev counters */
 
 /* ---- drive_risk.c: risk rewards, statistics */
 void  br_risk_reset(void);

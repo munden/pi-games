@@ -82,6 +82,7 @@ void br_drive_wreck(int v, int culprit, int reason, float rel_speed)
     BR_Car *cs = br_cars();
     if (!is_racer_idx(v) || R.reg[v] || R.ghost_t[v] > 0 || (cs[v].flags & BR_CF_GHOST)) return;
     if (culprit == v || (culprit >= 0 && !is_racer_idx(culprit))) culprit = -1;
+    if ((reason == BR_WRECK_LANDING || reason == BR_WRECK_HIT_WRECK) && !br_contact_gate(v, culprit, reason, rel_speed)) return;   /* crash resilience */
     BR_Car *V = &cs[v];
     if (getenv("BR_WRECKLOG")) pg_log("WRECKLOG tick=%llu victim=%d culprit=%d reason=%d", (unsigned long long)pg_ticks(), v, culprit, reason);
     R.reg[v] = 1; R.reg_t[v] = 0; R.standin[v] = 0;
@@ -210,6 +211,7 @@ void br_drive_respawn(BR_Car *c, float speed)
     R.we_ghost[i] = 1; R.ghost_t[i] = GHOST_S;
     R.reg[i] = 0; R.standin[i] = 0; R.reg_t[i] = 0;
     br_risk_clear_car(i);
+    br_contact_respawned(i);
     if (c->role == BR_ROLE_RIVAL) br_ai_respawned(i);
 }
 
