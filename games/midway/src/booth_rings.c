@@ -1,138 +1,129 @@
-/* booth_rings.c - RING TOSS.
+/* booth_rings.c - RING TOSS, rebuilt from photographs of the real carnival game.
  *
- * A felt table crowded with jewel-coloured glass bottles, seen from above.  The thing the child throws through
- * the frame is a chunky striped RING; every throw that is aimed at (or near) a bottle drops over its neck with
- * a glassy ting-ting-tick.  Rings stack (three per bottle).  When every bottle wears a ring the round is won,
- * the rings fly off and the next layout rises into place.
+ * The real game: a big shallow crate on a stand, red sides with a white painted band, packed edge to edge with a grid
+ * of glass bottles standing shoulder to shoulder; small plastic rings lie scattered on the bottle tops.  Seen from
+ * the player's side and a little above you look down across a dense field of bottle necks and crown caps.
  *
- * Rounds (cycle of five, colour sets cycle of three):
- *   1  3x3 grid          2  eight around a tall golden JACKPOT bottle      3  a lazy-susan turntable
- *   4  staggered rows    5  three heights
+ * Here: an 8 x 8 field of larger-than-life bottles (pitch 22 cm).  The child throws a plastic ring through the frame
+ * and it flies to the nearest neck (aim() snaps to the bottle under the tapped spot).  About 70% of throws drop over
+ * the neck with a ting-ting-tick and a cheer; the others "rim": the ring hops and skitters over two or three
+ * neighbouring caps with glassy clinks and then drops on a neighbour or lies across the bottle tops as set dressing.
  *
- * Everything lives in this file.  The ring is aimed with a capsule test (ray against the vertical axis of each
- * bottle), so a throw at any part of a bottle that is seen on screen rings it; near the edge of that capture
- * zone the ring "rims" (rocks on the cap) and then mostly drops on.  Throws that miss clatter off the bottles
- * and the felt, settle flat and fade.
+ * Round goal (no numbers, no timer): 5 to 9 bottles wear a GOLD cap and a softly pulsing halo.  Ring them all and
+ * the round is won (prize, rings jump off, the field ripples and a new pattern of gold caps appears).  Patterns:
+ * a row, corners + centre, a diagonal, a ring shape, random.  Every third round also has one tall golden jackpot
+ * bottle in the middle of the field.  If no gold bottle has been ringed for 40 s the capture around gold bottles
+ * grows, so a round can always be finished.
  *
- * Painter's sort: settled rings are drawn with the same mesh as flying ones; because the sort is per triangle
- * on centroid depth and the ring is wider than the shoulder it sits on, no extra splitting was needed (checked
- * in close-up screenshots, also while the camera sways).  Table, skirt, backboard, turntable and the crate are
- * PG3D_BG pieces submitted back to front.
+ * Painter's order (no depth buffer): everything inside the crate is submitted as PG3D_BG pieces in exact order:
+ * dark interior, back and side rim, then row by row from the back to the front.  Per bottle the settled rings are
+ * split into a back half (drawn before the bottle) and a front half (after it), so a ring around a neck looks right.
+ * Then the front rim and the painted front of the crate.  Flying and loose rings, glows and dressing use the sorted
+ * pass (they are above the field or in front of it).
  */
 #include "midway.h"
 #include <string.h>
 #include <math.h>
 #include <stdint.h>
 
-/* ------------------------------------------------------------------ geometry constants (booth space, cm) */
-#define TABLE_HX     120.0f
-#define TABLE_ZC    (-170.0f)
-#define TABLE_HD      85.0f
-#define TABLE_TOP     74.0f
-#define TURN_H         3.4f
-#define TURN_R        80.0f
-#define BOARD_Z     (-262.0f)
-#define RING_R        10.2f           /* major radius: outer diameter 26 cm */
-#define RING_T         2.8f           /* tube radius (5.6 cm rope) */
-#define LVL_DY         5.4f
-#define BOT_TOP       44.7f           /* top of the crown cap of the unit bottle */
-#define MAX_B          14
-#define MAX_RINGS      24
-#define MAX_SPARE       4
-#define CRATE_X        78.0f
+/* ------------------------------------------------------------------ geometry (booth space, cm) */
+#define NG          8                      /* bottles per side */
+#define NB          (NG * NG)
+#define PITCH       22.0f
+#define ZC          (-165.0f)              /* centre of the crate */
+#define CH          96.0f                  /* half size of the crate (outer) */
+#define WALL        5.0f
+#define RIM_Y       82.0f                  /* top of the crate rim */
+#define FLOOR_Y     48.0f                  /* world y of bottle-local y = 0 (the crate floor) */
+#define BOT_LO      24.0f                  /* the visible mesh starts at this local height */
+#define BOT_TOP     52.4f                  /* top of the cap, local */
+#define NECK_LOC    38.8f                  /* local height at which a ring rests on the shoulder (ring centre) */
+#define RING_R      6.2f                   /* major radius: outer diameter 16.2 cm */
+#define RING_T      1.9f                   /* tube radius */
+#define LVL_DY      3.2f
+#define MAX_RINGS   56
+#define MAX_LOOSE   28
+#define MAX_SETTLED 24
+#define MAX_STRAY   9
+#define JACK_SY     1.75f
+#define JACK_SX     1.10f
+#define NTW         9
 
-/* the bottle profile (radius, y) from the bottom up: rounded heel, slightly waisted body, an ogee shoulder whose swell
- * is what a ring comes to rest on, a long slim neck, a rolled lip and a crown cap.  The labelled variant has the same
- * outline plus four extra points that make crisp label edges (colours are baked per vertex). */
-static const float k_prof[] = {
-    4.8f, 0.0f,  6.4f, 1.6f,  6.9f, 4.5f,  6.6f, 14.0f,  6.9f, 23.0f,  8.0f, 25.8f,  8.7f, 27.8f,  8.0f, 30.4f,
-    5.8f, 33.4f, 3.3f, 36.2f,  2.4f, 38.8f,  2.4f, 41.6f,  3.5f, 42.5f,  3.7f, 44.2f,  3.0f, 44.7f
-};
-#define PN 15
-static const float k_prof_lab[] = {
-    4.8f, 0.0f,  6.4f, 1.6f,  6.9f, 4.5f,  6.85f, 7.8f,  6.85f, 8.2f,  6.65f, 17.6f,  6.65f, 18.0f,  6.9f, 23.0f,  8.0f, 25.8f,  8.7f, 27.8f,
-    8.0f, 30.4f, 5.8f, 33.4f,  3.3f, 36.2f,  2.4f, 38.8f,  2.4f, 41.6f,  3.5f, 42.5f,  3.7f, 44.2f,  3.0f, 44.7f
-};
-#define PNL 18
-static const float k_prof_lo[] = { 6.5f, 0, 7.2f, 23, 8.7f, 27, 2.6f, 36, 2.4f, 44 };
-
-/* ------------------------------------------------------------------ state */
-enum { S_IN, S_PLAY, S_PRIZE, S_OUT };
-enum { R_FREE, R_DROP, R_SET, R_RIM, R_SLIDE, R_LOOSE, R_LEAVE, R_FADE };
+enum { S_PLAY, S_PRIZE, S_OUT };
+enum { R_FREE, R_DROP, R_SET, R_HOP, R_LOOSE, R_LEAVE, R_FADE };
 
 typedef struct {
-    float ax, az;                 /* layout position relative to the table centre */
-    float x, z;                   /* current booth position */
-    float sxz, sy;
-    int   col;
-    bool  jack;
-    float grow, kick;
-    float rest_h;                 /* ring centre height above the base for level 0 */
+    float x, z, sx, sy;
+    float hop, hopt, kick;
+    int   gl, cap;                         /* glass tint, cap kind */
+    bool  gold, done, jack;
 } Bottle;
 
 typedef struct {
     int      st, b, lvl, color;
-    float    t, yaw, yr, tilt, tdir, scale, delay;
-    PG_V3    p, v, from, off;
-    uint32_t seq;
-    int      snd;
+    float    t, yaw, tilt, tdir, scale, delay;
+    PG_V3    p, v, from;
+    PG_V3    q[4];
+    int      np, snd;
     bool     ok;
+    uint32_t seq;
 } Ring;
 
 typedef struct { uint32_t serial; int target; float yaw, yr; int hits; } BState;
+typedef struct { int cell; float t, dur; } Twinkle;
+typedef struct { float x, y, z, yaw, tilt, tdir; int color; } Stray;
 
-static Bottle   g_bt[MAX_B];
-static int      g_nb;
+static Bottle   g_bt[NB];
 static Ring     g_rg[MAX_RINGS];
 static BState   g_bs[MW_MAX_BALLS];
+static Twinkle  g_tw[NTW];
+static Stray    g_stray[MAX_STRAY];
 static uint32_t g_seq;
-static int      g_round, g_state;
-static float    g_st, g_clock, g_rot, g_spin, g_sp, g_base, g_idle, g_turn_k, g_in_t, g_out_t;
-static bool     g_turn, g_active;
-static PG_V3    g_spare_p[MAX_SPARE];
+static int      g_round, g_state, g_gold_left;
+static float    g_st, g_clock, g_gold_idle, g_out_t;
+static bool     g_active;
 
-static PG_Mesh *g_bot[5], *g_jack, *g_bot_lo, *g_bot_prop;
-static PG_Mesh *g_ring_hi, *g_ring_xs;
-static PG_Mesh *g_trim_h, *g_trim_v, *g_box_a, *g_box_b, *g_box_c, *g_barrel;
-static PG_Mesh *g_felt, *g_rim, *g_band, *g_board, *g_crate, *g_peg, *g_rail, *g_turn_top, *g_turn_side;
-static PG_Tex   g_t_ring, g_t_felt, g_t_turn, g_t_glass, g_t_glass_lab, g_t_board;
+static PG_Mesh *g_bot[4][3], *g_bot6[4][3], *g_bot_lo;
+static PG_Mesh *g_ring_fly, *g_ring_loose, *g_ring_xs, *g_half_b, *g_half_f;
+static PG_Mesh *g_rim_fb, *g_rim_lr, *g_fascia, *g_inner, *g_skirt, *g_back, *g_back_trim, *g_bucket, *g_peg, *g_post, *g_post_cap;
+static PG_Tex   g_t_ring, g_t_glass, g_t_fascia;
 
-static const uint8_t k_jewel[3][5][3] = {
-    { { 36, 196, 110 }, { 255, 170, 40 }, { 50, 100, 240 }, { 226, 36, 62 }, { 90, 225, 225 } },
-    { { 156, 70, 230 }, { 255, 120, 30 }, { 150, 224, 50 }, { 250, 90, 160 }, { 30, 170, 160 } },
-    { { 170, 215, 255 }, { 255, 208, 60 }, { 240, 70, 40 }, { 40, 180, 130 }, { 120, 60, 200 } }
+static const uint8_t k_glass[4][3] = { { 98, 112, 120 }, { 58, 150, 88 }, { 196, 108, 30 }, { 46, 78, 206 } };
+static const uint8_t k_cap[3][3]   = { { 200, 206, 216 }, { 200, 36, 40 }, { 255, 198, 44 } };
+static const uint8_t k_ringcol[5][3] = { { 232, 36, 40 }, { 255, 204, 30 }, { 50, 110, 240 }, { 44, 190, 90 }, { 255, 120, 30 } };
+static const int     k_ringmap[4] = { 0, 1, 0, 2 };
+
+/* the visible upper part of a cola-bottle: body, rounded shoulder, long neck, lip, crown cap.  Everything below
+ * y = 24 is hidden by the crate and by the neighbours' shoulders, so it is not modelled */
+static const float k_prof[] = {
+    9.2f, 24.0f,  9.3f, 29.0f,  8.4f, 31.6f,  6.4f, 34.6f,  4.0f, 38.0f,  2.9f, 43.5f,  3.5f, 49.2f,  3.5f, 51.6f,  2.7f, BOT_TOP
 };
-static const uint8_t k_cap[3][3] = { { 255, 200, 70 }, { 226, 226, 238 }, { 232, 142, 84 } };
-static const uint8_t k_ringcol[4][3] = { { 236, 52, 46 }, { 48, 112, 240 }, { 255, 200, 30 }, { 50, 190, 90 } };
+#define PN 9
+static const float k_prof_lo[] = { 9.2f, 26.0f, 7.0f, 33.5f, 3.0f, 41.0f, 3.4f, BOT_TOP };
 
 static inline float clampf(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
 static inline float sstep(float x) { x = clampf(x, 0, 1); return x * x * (3 - 2 * x); }
-static inline float back_out(float u) { u = clampf(u, 0, 1) - 1.0f; return 1.0f + u * u * (2.6f * u + 1.6f); }
+static uint32_t hash32(uint32_t x) { x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16; return x; }
 
 /* ------------------------------------------------------------------ textures */
 static PG_Tex finish(PG_Image *im) { pg_img_ps1(im); PG_Tex t = pg3d_texture(im); pg_img_free(im); return t; }
 
-static PG_Tex paint_ring(void)                                                    /* two-tone twisted rope with a gloss line */
+static PG_Tex paint_ring(void)                                    /* glossy moulded plastic: highlight band, darker underside */
 {
-    PG_Image *im = pg_img_new(64, 64, 0xFFFFFFFFu);
-    for (int y = 0; y < 64; y++)
-        for (int x = 0; x < 64; x++) {
-            float q = (float)(x + 2 * y) / 16.0f;
-            int strand = (int)floorf(q) & 1;
-            float f = q - floorf(q);
-            float w = sinf(PG_PI * f);                                              /* rounded strand, dark creases between */
-            float tone = strand ? 0.62f : 1.0f;
-            float v = (float)y / 64.0f;
-            float band = expf(-powf((v - 0.22f) / 0.07f, 2.0f));
-            float sh = 1.0f - 0.30f * sstep((v - 0.55f) / 0.35f);
-            float c = (tone * (0.50f + 0.50f * powf(w, 0.6f)) * sh + 0.42f * band * (0.5f + 0.5f * w)) * 255.0f;
-            uint8_t g = (uint8_t)clampf(c, 0, 255);
-            im->px[y * 64 + x] = PG_ARGB(255, g, g, g);
+    PG_Image *im = pg_img_new(32, 32, 0xFFFFFFFFu);
+    for (int y = 0; y < 32; y++)
+        for (int x = 0; x < 32; x++) {
+            float v = (float)y / 32.0f;
+            float c = 0.80f - 0.30f * sstep((v - 0.45f) / 0.35f) * (1.0f - sstep((v - 0.85f) / 0.15f));
+            c += 0.45f * expf(-powf((v - 0.20f) / 0.06f, 2.0f)) + 0.12f * expf(-powf((v - 0.06f) / 0.05f, 2.0f));
+            if (((x + 2) & 7) == 0) c *= 0.93f;                                           /* faint mould seams */
+            uint8_t g = (uint8_t)clampf(c * 255.0f, 0, 255);
+            im->px[y * 32 + x] = PG_ARGB(255, g, g, g);
         }
     return finish(im);
 }
 
-static float arc_v(const float *p, int n, int k)                                  /* v of profile point k as mw_mesh_lathe computes it */
+static float arc_v(const float *p, int n, int k)                  /* v of profile point k, as mw_mesh_lathe computes it */
 {
     float acc = 0, at = 0;
     for (int i = 1; i < n; i++) {
@@ -143,101 +134,41 @@ static float arc_v(const float *p, int n, int k)                                
     return k == 0 ? 0.0f : at / acc;
 }
 
-static PG_Tex paint_glass(bool label)                                             /* u around (0.5 = facing us), v up the profile */
+static PG_Tex paint_glass(void)                                   /* u around (0.5 faces us), v up the profile: grey, tinted by vertices */
 {
-    PG_Image *im = pg_img_new(64, 128, 0xFFFFFFFFu);
-    float va = arc_v(k_prof_lab, PNL, 4), vb = arc_v(k_prof_lab, PNL, 5);
-    for (int y = 0; y < 128; y++)
-        for (int x = 0; x < 64; x++) {
-            float u = (float)x / 63.0f, v = (float)y / 127.0f;
-            float g = 0.80f;
-            if (v < 0.06f) g *= 0.84f;                                              /* thick glass at the heel */
-            g += 0.15f * (expf(-powf((u - 0.25f) / 0.05f, 2.0f)) + expf(-powf((u - 0.75f) / 0.05f, 2.0f)));   /* rim light */
-            float span = sstep((v - 0.08f) / 0.07f) * (1.0f - sstep((v - 0.80f) / 0.12f));
-            g += 0.55f * expf(-powf((u - 0.31f) / 0.016f, 2.0f)) * span;            /* narrow bright streak */
-            g += 0.24f * expf(-powf((u - 0.69f) / 0.04f, 2.0f)) * span;             /* softer second streak */
+    PG_Image *im = pg_img_new(32, 64, 0xFFFFFFFFu);
+    float vs = arc_v(k_prof, PN, 3), ve = arc_v(k_prof, PN, 4);
+    for (int y = 0; y < 64; y++)
+        for (int x = 0; x < 32; x++) {
+            float u = (float)x / 31.0f, v = (float)y / 63.0f;
+            float g = 0.62f;
+            g *= 0.70f + 0.30f * sstep(1.0f - fabsf(u - 0.5f) * 2.0f + 0.15f);              /* darker towards the silhouette */
+            g += 0.70f * expf(-powf((u - 0.36f) / 0.035f, 2.0f));                           /* narrow bright streak */
+            g += 0.22f * expf(-powf((u - 0.66f) / 0.05f, 2.0f));                            /* soft second streak */
+            g += 0.55f * expf(-powf((v - (vs + ve) * 0.5f) / 0.07f, 2.0f)) * expf(-powf((u - 0.40f) / 0.16f, 2.0f));   /* shoulder glint */
             uint8_t c8 = (uint8_t)clampf(g * 255.0f, 0, 255);
-            uint32_t col = PG_ARGB(255, c8, c8, c8);
-            if (label && v > va && v < vb) {
-                float lv = (v - va) / (vb - va);
-                float n = 0.96f + 0.04f * sinf((float)(x * 7 + y * 3));
-                int r = (int)(246 * n), gg = (int)(236 * n), bb = (int)(206 * n);
-                if (lv < 0.15f || lv > 0.85f) { r = 196; gg = 40; bb = 84; }
-                else if ((lv > 0.16f && lv < 0.19f) || (lv > 0.81f && lv < 0.84f)) { r = 232; gg = 176; bb = 50; }
-                col = PG_ARGB(255, r, gg, bb);
-            }
-            im->px[y * 64 + x] = col;
+            im->px[y * 32 + x] = PG_ARGB(255, c8, c8, c8);
         }
-    if (label) {                                                                    /* a gold star on the front of the label */
-        float cy = (va + vb) * 0.5f * 128.0f, R = (vb - va) * 128.0f * 0.30f;
-        pg_img_star(im, 32.0f, cy, R, R * 0.45f, 5, -PG_PI * 0.5f, 0xFFE8A82Cu);
-        pg_img_star(im, 0.0f, cy, R, R * 0.45f, 5, -PG_PI * 0.5f, 0xFFE8A82Cu);
-        pg_img_star(im, 64.0f, cy, R, R * 0.45f, 5, -PG_PI * 0.5f, 0xFFE8A82Cu);
-    }
     return finish(im);
 }
 
-static PG_Tex paint_board(void)                                                   /* harlequin carnival panel */
+static PG_Tex paint_fascia(void)                                  /* red painted side with a white band, lettering and rings */
 {
-    PG_Image *im = pg_img_new(128, 64, 0xFFFFFFFFu);
-    for (int y = 0; y < 64; y++)
-        for (int x = 0; x < 128; x++) {
-            float sx = (float)x / 10.67f, sy = (float)y / 16.0f;
-            int a = (int)floorf(sx + sy), b = (int)floorf(sx - sy + 16.0f);
-            bool m = ((a + b) & 1) != 0;
-            float fa = sx + sy - floorf(sx + sy), fb = sx - sy - floorf(sx - sy);
-            float edge = fminf(fminf(fa, 1.0f - fa), fminf(fb, 1.0f - fb));
-            uint32_t c = m ? 0xFFC0206Cu : 0xFFF6DC96u;
-            float lum = 0.86f + 0.14f * (1.0f - (float)y / 63.0f);
-            c = pg_argb_scale(c, lum);
-            if (edge < 0.07f) c = 0xFFE0A030u;
-            im->px[y * 128 + x] = c;
-        }
-    for (int i = 0; i < 6; i++) pg_img_star(im, 10.0f + 21.3f * (float)i, 32.0f, 4.0f, 1.8f, 5, -PG_PI * 0.5f, 0xFFFFF2B0u);
-    return finish(im);
-}
-
-static PG_Tex paint_felt(void)
-{
-    PG_Image *im = pg_img_new(128, 128, 0xFF17703fu);
-    for (int k = -8; k < 10; k++) {                                               /* faint lozenge lattice */
-        pg_img_line(im, (float)(k * 16 - 40), 0, (float)(k * 16 + 90), 128, 1.2f, 0xFF1D8148u);
-        pg_img_line(im, (float)(k * 16 + 90), 0, (float)(k * 16 - 40), 128, 1.2f, 0xFF1D8148u);
+    PG_Image *im = pg_img_new(128, 32, 0xFFC81E28u);
+    pg_img_gradient_v(im, 0, 0, 128, 32, 0xFFE0303Au, 0xFF9C1420u);
+    pg_img_rect(im, 0, 3, 128, 1, 0xFFF2E6D8u);
+    pg_img_rect(im, 0, 28, 128, 1, 0xFFF2E6D8u);
+    pg_img_rect(im, 0, 8, 128, 1, 0xFF8A121Cu);
+    pg_img_rect(im, 0, 23, 128, 1, 0xFF8A121Cu);
+    pg_img_gradient_v(im, 0, 9, 128, 14, 0xFFFFFAF0u, 0xFFE6DCCC);
+    pg_img_text(im, 37, 12, 1, 0xFFC0222Eu, "RING TOSS");
+    for (int k = 0; k < 2; k++) {
+        float x0 = k ? 104.0f : 10.0f;
+        pg_img_ring(im, x0, 16.0f, 4.2f, 2.0f, 0xFFD02630u);
+        pg_img_ring(im, x0 + 11.0f, 16.0f, 4.2f, 2.0f, 0xFFF0B020u);
+        pg_img_star(im, x0 + 5.5f, 5.5f, 2.2f, 1.0f, 5, -PG_PI * 0.5f, 0xFFF2E6D8u);
     }
-    pg_img_noise(im, 11, 9);
-    for (int y = 0; y < 128; y++)                                                  /* a soft pool of light in the middle */
-        for (int x = 0; x < 128; x++) {
-            float dx = ((float)x - 64.0f) / 64.0f, dy = ((float)y - 64.0f) / 64.0f;
-            float k = 1.0f + 0.34f * expf(-(dx * dx + dy * dy) * 2.6f);
-            uint32_t c = im->px[y * 128 + x];
-            int r = (int)(((c >> 16) & 255) * k), g = (int)(((c >> 8) & 255) * k), b = (int)((c & 255) * k);
-            im->px[y * 128 + x] = PG_ARGB(255, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
-        }
-    for (int i = 0; i < 4; i++) pg_img_star(im, 64.0f + (float)((i & 1) * 2 - 1) * 30.0f, 64.0f + (float)((i >> 1) * 2 - 1) * 30.0f, 6.0f, 2.6f, 5, 0.0f, 0xFF2A9356u);
-    pg_img_frame(im, 0, 0, 128, 128, 9, 0xFF0C3A24u);                             /* painted border: deep green, gold, cream */
-    pg_img_frame(im, 9, 9, 110, 110, 3, 0xFFE9B23Cu);
-    pg_img_frame(im, 14, 14, 100, 100, 1, 0xFFF2E6B4u);
-    for (int i = 0; i < 16; i++) {                                                /* gold studs along the border band */
-        float p = 4.5f + (float)i * 8.0f;
-        pg_img_disc(im, p, 4.5f, 1.7f, 0xFFE9B23Cu); pg_img_disc(im, p, 123.5f, 1.7f, 0xFFE9B23Cu);
-        pg_img_disc(im, 4.5f, p, 1.7f, 0xFFE9B23Cu); pg_img_disc(im, 123.5f, p, 1.7f, 0xFFE9B23Cu);
-    }
-    return finish(im);
-}
-
-static PG_Tex paint_turn(void)                                                    /* polar: x = angle, y = radius (0 = rim) */
-{
-    PG_Image *im = pg_img_new(64, 64, 0xFFFFFFFFu);
-    for (int y = 0; y < 64; y++)
-        for (int x = 0; x < 64; x++) {
-            bool a = ((x / 4) & 1) == 0;
-            uint32_t c = a ? 0xFFC0286Eu : 0xFFF2D58Cu;
-            if (y < 7) c = ((x / 2) & 1) ? 0xFFE9B23Cu : 0xFFC98A24u;
-            else if (y < 10) c = 0xFF4A1238u;
-            else if (y > 54) c = a ? 0xFF8A1A52u : 0xFFD4B060u;
-            else c = pg_argb_lerp(c, pg_argb_scale(c, 0.78f), (float)(y - 10) / 44.0f);
-            im->px[y * 64 + x] = c;
-        }
+    pg_img_noise(im, 6, 5);
     return finish(im);
 }
 
@@ -249,38 +180,66 @@ static PG_Color mixw(const uint8_t *c, float shade, float white)
     return pg_rgb((uint8_t)clampf(r, 0, 255), (uint8_t)clampf(g, 0, 255), (uint8_t)clampf(b, 0, 255));
 }
 
-/* Colours are baked per vertex: a dark saturated body, a bright streak on the column of vertices that faces the key
- * light, a softer one opposite, rim light at the silhouette columns, a paler neck, a paper label, a metal crown. */
-static PG_Mesh *bottle_mesh(const uint8_t *body, const uint8_t *cap, int segs, bool label, int variant)
+/* glass colour and the metal cap are baked per vertex: dark body, thinner (paler) glass up the neck, bright columns
+ * that face the key light */
+static PG_Mesh *bottle_mesh(int gl, int cap, int segs)
 {
-    static const uint8_t paper[4][3] = { { 255, 250, 236 }, { 255, 228, 168 }, { 255, 208, 220 }, { 206, 244, 240 } };
-    PG_Mesh *m = mw_mesh_lathe(label ? k_prof_lab : k_prof, label ? PNL : PN, segs, false, true);
-    float y0 = label ? k_prof_lab[4 * 2 + 1] : 0, y1 = label ? k_prof_lab[5 * 2 + 1] : 0;
-    int ks1 = (int)(0.31f * (float)segs + 0.5f), ks2 = (int)(0.69f * (float)segs + 0.5f);
+    PG_Mesh *m = mw_mesh_lathe(k_prof, PN, segs, false, true);
+    int ks1 = (int)(0.36f * (float)segs + 0.5f), ks2 = (int)(0.66f * (float)segs + 0.5f);
     for (int i = 0; i < m->nv; i++) {
         float y = m->v[i].y;
         int k = (int)(m->v[i].u * (float)segs + 0.5f);
-        if (y >= 42.4f) { float sh = 0.8f + 0.2f * (k == ks1 ? 1.0f : 0.0f); m->v[i].c = mixw(cap, sh, k == ks1 ? 0.3f : 0.0f); continue; }
-        if (label && y > y0 - 0.01f && y < y1 + 0.01f) { m->v[i].c = mixw(paper[variant & 3], 0.95f, 0.0f); continue; }
-        float shade = 0.70f + 0.30f * clampf(y / 24.0f, 0, 1);                      /* darker at the heel */
-        float white = 0.30f * sstep((y - 31.0f) / 7.0f);                             /* thinner glass up the neck */
-        if (k == segs / 4 || k == (3 * segs) / 4) white += 0.16f;
-        if (k == ks1) white += 0.55f * (y > 3.0f ? 1.0f : 0.3f);
-        if (k == ks2) white += 0.20f;
-        m->v[i].c = mixw(body, shade, clampf(white, 0, 0.85f));
+        if (y >= 48.9f) {
+            float sh = 0.82f + 0.18f * (k == ks1 ? 1.0f : 0.0f);
+            m->v[i].c = mixw(k_cap[cap], sh, k == ks1 ? 0.35f : 0.0f);
+            continue;
+        }
+        float shade = 0.40f + 0.58f * clampf((y - 24.0f) / 14.0f, 0, 1);
+        float white = 0.22f * sstep((y - 35.0f) / 8.0f);
+        if (k == segs / 4 || k == (3 * segs) / 4) white += 0.08f;
+        if (k == ks1) white += 0.55f;
+        if (k == ks2) white += 0.14f;
+        m->v[i].c = mixw(k_glass[gl], shade, clampf(white, 0, 0.8f));
     }
+    return m;
+}
+
+static PG_Mesh *torus_half(float R, float r, int segs, int sides, bool front)      /* half of pg_mesh_torus, split at the x axis */
+{
+    int nv = (segs + 1) * (sides + 1), ni = segs * sides * 6;
+    PG_Mesh *m = pg_mesh_new(nv, ni);
+    int v = 0, k = 0;
+    float a0 = front ? 0.0f : PG_PI;
+    for (int i = 0; i <= segs; i++) {
+        float a = a0 + PG_PI * (float)i / (float)segs, ca = cosf(a), sa = sinf(a);
+        for (int j = 0; j <= sides; j++) {
+            float t = PG_TAU * (float)j / (float)sides, ct = cosf(t), st = sinf(t);
+            PG_Vertex *o = &m->v[v++];
+            o->x = (R + r * ct) * ca; o->y = r * st; o->z = (R + r * ct) * sa;
+            o->nx = ct * ca; o->ny = st; o->nz = ct * sa;
+            o->u = (float)i / (float)segs; o->v = (float)j / (float)sides; o->c = pg_rgb(255, 255, 255);
+        }
+    }
+    for (int i = 0; i < segs; i++)
+        for (int j = 0; j < sides; j++) {
+            int a = i * (sides + 1) + j, c = a + 1, d = a + sides + 1, e = d + 1;
+            m->idx[k++] = (uint16_t)a; m->idx[k++] = (uint16_t)d; m->idx[k++] = (uint16_t)e;
+            m->idx[k++] = (uint16_t)a; m->idx[k++] = (uint16_t)e; m->idx[k++] = (uint16_t)c;
+        }
+    m->nv = nv; m->ni = ni;
     return m;
 }
 
 static PG_Mesh *stripe_band(float hx, float y0, float y1, float z, int n, PG_Color a, PG_Color b)
 {
-    PG_Vertex v[64]; uint16_t ix[96];
+    PG_Vertex v[96]; uint16_t ix[144];
     int nv = 0, ni = 0;
     for (int i = 0; i < n; i++) {
         float x0 = -hx + 2 * hx * (float)i / (float)n, x1 = -hx + 2 * hx * (float)(i + 1) / (float)n;
         PG_Color c = (i & 1) ? b : a;
+        float ym = y0;
         PG_Vertex q[4] = {
-            { x0, y0, z, 0, 0, 1, 0, 1, c }, { x1, y0, z, 0, 0, 1, 1, 1, c },
+            { x0, ym, z, 0, 0, 1, 0, 1, c }, { x1, ym, z, 0, 0, 1, 1, 1, c },
             { x1, y1, z, 0, 0, 1, 1, 0, c }, { x0, y1, z, 0, 0, 1, 0, 0, c } };
         for (int k = 0; k < 4; k++) v[nv + k] = q[k];
         ix[ni++] = (uint16_t)nv; ix[ni++] = (uint16_t)(nv + 1); ix[ni++] = (uint16_t)(nv + 2);
@@ -290,99 +249,86 @@ static PG_Mesh *stripe_band(float hx, float y0, float y1, float z, int n, PG_Col
     return pg_mesh_build(v, nv, ix, ni);
 }
 
-static bool col_label(int c) { return c != 1 && c != 4; }
-static void make_bottles(int set, int segs)
+static PG_Mesh *grid_quad(float x0, float x1, float y0, float y1, float z, int nx)   /* front-facing, subdivided in x, full texture */
 {
-    for (int c = 0; c < 5; c++) { pg_mesh_free(g_bot[c]); g_bot[c] = bottle_mesh(k_jewel[set][c], k_cap[set], segs, col_label(c), c); }
-    static const uint8_t gold[3] = { 255, 196, 40 }, ruby[3] = { 230, 40, 60 };
-    pg_mesh_free(g_jack);
-    g_jack = bottle_mesh(gold, ruby, segs, true, 1);
-}
-
-/* ------------------------------------------------------------------ layouts */
-typedef struct { float x, z, sxz, sy; bool jack; } Slot;
-
-static float ring_rest_h(float sxz, float sy)
-{
-    float want = (RING_R - RING_T) / sxz;                  /* profile radius at which the hole of the ring stops */
-    for (int k = PN - 1; k > 0; k--) {
-        float r1 = k_prof[k * 2], y1 = k_prof[k * 2 + 1], r0 = k_prof[k * 2 - 2], y0 = k_prof[k * 2 - 1];
-        if (r0 >= want && r1 < want) return (y1 + (y0 - y1) * (want - r1) / (r0 - r1)) * sy + RING_T;
+    PG_Vertex v[32]; uint16_t ix[96];
+    int nv = 0, ni = 0;
+    for (int i = 0; i <= nx; i++) {
+        float f = (float)i / (float)nx, x = x0 + (x1 - x0) * f;
+        v[nv++] = (PG_Vertex){ x, y0, z, 0, 0, 1, f, 1, pg_rgb(255, 255, 255) };
+        v[nv++] = (PG_Vertex){ x, y1, z, 0, 0, 1, f, 0, pg_rgb(255, 255, 255) };
     }
-    return 26.5f * sy + RING_T;
+    for (int i = 0; i < nx; i++) {
+        int a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+        ix[ni++] = (uint16_t)a; ix[ni++] = (uint16_t)c; ix[ni++] = (uint16_t)d;
+        ix[ni++] = (uint16_t)a; ix[ni++] = (uint16_t)d; ix[ni++] = (uint16_t)b;
+    }
+    return pg_mesh_build(v, nv, ix, ni);
 }
 
-static void build_round(int r)
+/* ------------------------------------------------------------------ the field */
+static inline float cell_x(int i) { return ((float)i - (float)(NG - 1) * 0.5f) * PITCH; }
+static inline float cell_z(int r) { return ZC + ((float)r - (float)(NG - 1) * 0.5f) * PITCH; }     /* r = 0 back .. NG-1 front */
+static inline float wy(const Bottle *b, float local) { return FLOOR_Y + BOT_LO + (local - BOT_LO) * b->sy + b->hop; }
+static inline float neck_top(const Bottle *b) { return wy(b, BOT_TOP); }
+static inline float ring_rest(const Bottle *b, int lvl) { return wy(b, NECK_LOC) + (float)lvl * LVL_DY; }
+
+static void layout_init(void)
 {
-    Slot s[MAX_B];
-    int n = 0, L = r % 5;
-    g_turn = false; g_spin = 0; g_sp = 50.0f;
-    switch (L) {
-    case 0:
-        for (int j = 0; j < 3; j++) for (int i = 0; i < 3; i++) s[n++] = (Slot){ -56.0f + 56.0f * (float)i, 56.0f - 56.0f * (float)j, 1.0f, 1.0f, false };
-        g_sp = 56;
-        break;
-    case 1:
-        s[n++] = (Slot){ 0, 0, 1.4f, 2.0f, true };
-        for (int k = 0; k < 8; k++) {
-            float a = (22.5f + 45.0f * (float)k) * PG_PI / 180.0f;
-            s[n++] = (Slot){ 70.0f * sinf(a), 70.0f * cosf(a), 1.0f, 1.0f, false };
+    for (int r = 0; r < NG; r++)
+        for (int i = 0; i < NG; i++) {
+            Bottle *b = &g_bt[r * NG + i];
+            memset(b, 0, sizeof *b);
+            b->x = cell_x(i); b->z = cell_z(r); b->sx = b->sy = 1.0f; b->hopt = 99.0f;
+            uint32_t h = hash32((uint32_t)(r * 31 + i * 7 + 5)) % 100u;
+            b->gl = h < 42 ? 0 : h < 90 ? 1 : h < 95 ? 2 : 3;
         }
-        g_sp = 54;
-        break;
-    case 2: {
-        g_turn = true; g_spin = ((r / 5) & 1) ? -0.2f : 0.2f; g_sp = 44;
-        for (int k = 0; k < 4; k++) { float a = (45.0f + 90.0f * (float)k) * PG_PI / 180.0f; s[n++] = (Slot){ 34.0f * sinf(a), 34.0f * cosf(a), 1.0f, 1.0f, false }; }
-        for (int k = 0; k < 6; k++) { float a = (30.0f + 60.0f * (float)k) * PG_PI / 180.0f; s[n++] = (Slot){ 66.0f * sinf(a), 66.0f * cosf(a), 1.0f, 1.0f, false }; }
-        break;
-    }
-    case 3: {
-        static const int cnt[3] = { 4, 3, 4 };
-        for (int row = 0; row < 3; row++)
-            for (int i = 0; i < cnt[row]; i++)
-                s[n++] = (Slot){ ((float)i - (float)(cnt[row] - 1) * 0.5f) * 50.0f, 43.0f - 43.0f * (float)row, 1.0f, 1.0f, false };
-        g_sp = 50;
-        break;
-    }
-    default: {
-        static const float hs[3] = { 0.78f, 1.0f, 1.32f };
-        for (int row = 0; row < 3; row++)
-            for (int i = 0; i < 4; i++)
-                s[n++] = (Slot){ ((float)i - 1.5f) * 54.0f, 46.0f - 46.0f * (float)row, 0.96f, hs[row], false };
-        g_sp = 46;
-        break;
-    }
-    }
-    g_nb = n;
-    make_bottles(r % 3, n <= 9 ? 16 : n <= 10 ? 14 : 12);
-    g_base = TABLE_TOP + (g_turn ? TURN_H : 0.0f);
-    g_rot = 0;
-    for (int i = 0; i < n; i++) {
-        Bottle *b = &g_bt[i];
-        memset(b, 0, sizeof *b);
-        b->ax = s[i].x; b->az = s[i].z; b->sxz = s[i].sxz; b->sy = s[i].sy; b->jack = s[i].jack;
-        b->col = (i * 2 + (i / 5)) % 5;
-        b->rest_h = ring_rest_h(b->sxz, b->sy);
-        b->x = b->ax; b->z = TABLE_ZC + b->az;
-    }
-    g_state = S_IN; g_st = 0; g_in_t = 0; g_idle = 0;
 }
 
-static void bottle_pos(const Bottle *b, float rot, float *x, float *z)
+static void set_gold(int i, int r) { if (i >= 0 && i < NG && r >= 0 && r < NG) g_bt[r * NG + i].gold = true; }
+
+static void build_round(int rd, bool animate)
 {
-    float c = cosf(rot), s = sinf(rot);
-    *x = b->ax * c + b->az * s;
-    *z = TABLE_ZC + (-b->ax * s + b->az * c);
+    for (int k = 0; k < NB; k++) {
+        Bottle *b = &g_bt[k];
+        b->gold = b->done = b->jack = false; b->sx = b->sy = 1.0f;
+        b->cap = (hash32((uint32_t)(k * 13 + rd * 3)) % 10u) < 2 ? 1 : 0;
+    }
+    switch (rd % 6) {
+    case 0: for (int i = 1; i <= 6; i++) set_gold(i, 2); break;                                     /* a row */
+    case 1: set_gold(0, 0); set_gold(7, 0); set_gold(0, 7); set_gold(7, 7); set_gold(3, 3); break;  /* corners + centre */
+    case 2: for (int i = 1; i <= 6; i++) set_gold(i, i); break;                                     /* a diagonal */
+    case 3: { static const int ring[8][2] = { { 3, 1 }, { 4, 1 }, { 2, 3 }, { 5, 3 }, { 2, 4 }, { 5, 4 }, { 3, 6 }, { 4, 6 } };
+              for (int k = 0; k < 8; k++) set_gold(ring[k][0], ring[k][1]);                         /* a ring shape */
+              break; }
+    default: {                                                                                     /* random */
+        int want = 5 + (rd / 3 > 3 ? 3 : rd / 3), n = 0, guard = 0;
+        while (n < want && guard++ < 200) {
+            int c = (int)(pg_rand() % (uint32_t)NB);
+            if (!g_bt[c].gold) { g_bt[c].gold = true; n++; }
+        }
+        break; }
+    }
+    if (rd % 3 == 2) {                                                                             /* the tall jackpot bottle */
+        Bottle *j = &g_bt[3 * NG + 4];
+        j->gold = j->jack = true; j->sx = JACK_SX; j->sy = JACK_SY;
+    }
+    g_gold_left = 0;
+    int pop = 0;
+    for (int k = 0; k < NB; k++) {
+        Bottle *b = &g_bt[k];
+        if (b->gold) { b->cap = 2; g_gold_left++; }
+        b->hop = 0; b->hopt = 99.0f;
+        if (animate) {                                                                             /* a wave across the field; new gold caps hop higher */
+            b->hopt = -(0.05f * (float)(k / NG) + 0.035f * (float)(k % NG));
+            if (b->gold) pop++;
+        }
+    }
+    (void)pop;
+    g_gold_idle = 0;
 }
 
-static float neck_y(const Bottle *b) { return g_base + BOT_TOP * b->sy; }
-static float capture(const Bottle *b)
-{
-    float mul = 1.0f + clampf((g_idle - 40.0f) / 60.0f, 0, 1) * 0.3f;               /* a little kinder after a long while */
-    return 0.45f * g_sp * mul * (b->jack ? 1.3f : 1.0f);
-}
-static bool takes_rings(const Bottle *b) { return (g_state == S_IN || g_state == S_PLAY) && b->grow > 0.9f; }
-
+/* ------------------------------------------------------------------ rings */
 static int bottle_rings(int bi)
 {
     int n = 0;
@@ -390,11 +336,17 @@ static int bottle_rings(int bi)
     return n;
 }
 
-/* ------------------------------------------------------------------ rings */
+static int loose_count(void)
+{
+    int n = 0;
+    for (int i = 0; i < MAX_RINGS; i++) if (g_rg[i].st == R_LOOSE) n++;
+    return n;
+}
+
 static Ring *ring_alloc(void)
 {
     for (int i = 0; i < MAX_RINGS; i++) if (g_rg[i].st == R_FREE) return &g_rg[i];
-    static const int order[] = { R_LOOSE, R_FADE, R_LEAVE, R_SLIDE };
+    static const int order[] = { R_LOOSE, R_FADE, R_LEAVE, R_HOP };
     for (int k = 0; k < 4; k++) {
         Ring *best = NULL;
         for (int i = 0; i < MAX_RINGS; i++) if (g_rg[i].st == order[k] && (!best || g_rg[i].seq < best->seq)) best = &g_rg[i];
@@ -413,20 +365,44 @@ static Ring *ring_new(int st, PG_V3 p, int color)
     return r;
 }
 
-static void spawn_loose(float x, float z, float yaw, int color)
+static void trim_loose(void)                                                                         /* the oldest loose ring fades */
 {
-    Ring *r = ring_new(R_LOOSE, pg_v3(x, g_base + RING_T, z), color);
-    if (r) r->yaw = yaw;
+    while (loose_count() > MAX_LOOSE) {
+        Ring *old = NULL;
+        for (int i = 0; i < MAX_RINGS; i++) if (g_rg[i].st == R_LOOSE && (!old || g_rg[i].seq < old->seq)) old = &g_rg[i];
+        if (!old) break;
+        old->st = R_FADE; old->t = 0;
+    }
 }
 
-static void ring_ding(float step, float vol) { if (g_active) { pg_sfx_chime((int)step, vol); } }
+static float cap_height_at(float x, float z)                                                          /* highest cap top near a point */
+{
+    float h = FLOOR_Y + BOT_TOP;
+    for (int k = 0; k < NB; k++) {
+        const Bottle *b = &g_bt[k];
+        if (fabsf(b->x - x) < 14.0f && fabsf(b->z - z) < 14.0f && neck_top(b) > h) h = neck_top(b);
+    }
+    return h;
+}
+
+static void spawn_loose(PG_V3 p, int color)                                                           /* a ring lying across the bottle tops */
+{
+    float y = cap_height_at(p.x, p.z) + RING_T + 0.8f;
+    Ring *r = ring_new(R_LOOSE, pg_v3(p.x, y, p.z), color);
+    if (!r) return;
+    r->tilt = pg_rand_range(0.10f, 0.26f);
+    trim_loose();
+}
+
+static void ring_ding(float step, float vol) { if (g_active) pg_sfx_chime((int)step, vol); }
 
 static void ring_land(Ring *r)
 {
     Bottle *b = &g_bt[r->b];
-    r->st = R_SET; r->t = 0; r->snd = 0; r->tilt = 0.26f;
-    b->kick = 1.0f; g_idle = 0;
-    PG_V3 at = pg_v3(b->x, neck_y(b), b->z);
+    r->st = R_SET; r->t = 0; r->snd = 0; r->tilt = 0.24f;
+    b->kick = 1.0f;
+    if (b->gold && !b->done) { b->done = true; g_gold_left--; g_gold_idle = 0; }
+    PG_V3 at = pg_v3(b->x, neck_top(b) + 2.0f, b->z);
     if (g_active) {
         mw_snd_clink_glass(300.0f);
         ring_ding((float)(2 + r->lvl * 2), 0.45f);
@@ -434,36 +410,72 @@ static void ring_land(Ring *r)
         if (b->jack) {
             mw_fx_confetti(at, 46);
             mw_fx_stars(at, 30, pg_rgb(255, 214, 90));
-            mw_fx_ring(at, 60.0f, pg_rgb(255, 220, 120));
-        } else mw_fx_ring(at, 26.0f, pg_rgb(k_jewel[g_round % 3][b->col][0], k_jewel[g_round % 3][b->col][1], k_jewel[g_round % 3][b->col][2]));
+            mw_fx_ring(at, 50.0f, pg_rgb(255, 220, 120));
+        } else if (b->gold) {
+            mw_fx_stars(at, 12, pg_rgb(255, 214, 90));
+        }
     }
 }
 
-static void ring_arrive(MwBall *b, int bi)
+static void start_drop(Ring *r, int bi, PG_V3 from, float yr)
 {
-    Bottle *bt = &g_bt[bi];
-    float ox = b->p.x - bt->x, oz = b->p.z - bt->z, e = sqrtf(ox * ox + oz * oz);
+    int settled = 0;
+    Ring *oldest = NULL;
+    for (int i = 0; i < MAX_RINGS; i++)
+        if (g_rg[i].st == R_DROP || g_rg[i].st == R_SET) { settled++; if (!oldest || g_rg[i].seq < oldest->seq) oldest = &g_rg[i]; }
+    if (settled >= MAX_SETTLED && oldest) { oldest->st = R_FADE; oldest->b = -1; oldest->t = 0; }       /* the field's budget: the oldest ring steps off */
     int cnt = bottle_rings(bi);
-    Ring *old = NULL;
-    if (cnt >= 3)
+    if (cnt >= 3) {                                                                                  /* a fourth ring: the oldest one steps down */
+        Ring *old = NULL;
         for (int i = 0; i < MAX_RINGS; i++)
             if ((g_rg[i].st == R_DROP || g_rg[i].st == R_SET) && g_rg[i].b == bi && (!old || g_rg[i].seq < old->seq)) old = &g_rg[i];
-    if (old) { old->st = R_FADE; old->b = -1; old->t = 0; }
-    Ring *r = ring_new(e < 4.5f ? R_DROP : R_RIM, b->p, b->color);
-    if (!r) return;
-    r->b = bi;
-    if (cnt >= 3) {
+        if (old) { old->st = R_FADE; old->b = -1; old->t = 0; }
         for (int i = 0; i < MAX_RINGS; i++)
             if ((g_rg[i].st == R_DROP || g_rg[i].st == R_SET) && g_rg[i].b == bi && &g_rg[i] != r && g_rg[i].lvl > 0) g_rg[i].lvl--;
         r->lvl = 2;
     } else r->lvl = cnt;
-    r->from = b->p; r->yr = 16.0f;
-    if (r->st == R_RIM) {
-        float l = e > 0.01f ? e : 1.0f;
-        r->off = pg_v3(e > 0.01f ? ox / l : 1.0f, 0, e > 0.01f ? oz / l : 0.0f);
-        r->ok = pg_randf() < 0.8f;
-        r->tdir = atan2f(r->off.z, r->off.x);
-        r->p.y = neck_y(bt) + RING_T + 0.6f;
+    r->st = R_DROP; r->b = bi; r->t = 0; r->from = from; r->p = from; r->v.x = yr;                  /* v.x carries the spin */
+}
+
+static int cell_of(float x, float z, int *ci, int *cr)
+{
+    int i = (int)floorf((x - cell_x(0)) / PITCH + 0.5f), r = (int)floorf((z - cell_z(0)) / PITCH + 0.5f);
+    i = i < 0 ? 0 : i > NG - 1 ? NG - 1 : i; r = r < 0 ? 0 : r > NG - 1 ? NG - 1 : r;
+    if (ci) *ci = i;
+    if (cr) *cr = r;
+    return r * NG + i;
+}
+
+static void ring_arrive(MwBall *b, int bi, bool force_rim)
+{
+    Bottle *bt = &g_bt[bi];
+    int col = k_ringmap[b->color & 3];
+    if (((b->serial >> 2) % 5u) == 4u) col = 3;
+    Ring *r = ring_new(R_DROP, b->p, col);
+    if (!r) return;
+    float ox = b->aim.x - bt->x, oz = b->aim.z - bt->z, e = sqrtf(ox * ox + oz * oz);    /* where the throw was meant to go, relative to the neck */
+    bool rim = force_rim || e > 4.5f || pg_randf() < 0.30f;
+    if (!rim) start_drop(r, bi, b->p, 16.0f);
+    else {                                                                                           /* skitter over two or three neighbouring caps */
+        r->st = R_HOP; r->from = b->p; r->ok = pg_randf() < 0.5f;
+        int ci, cr; cell_of(bt->x, bt->z, &ci, &cr);
+        static const int dirs[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+        int d = (int)(pg_rand() & 3u), n = 2 + (int)(pg_rand() & 1u);
+        float ox2 = ox, oz2 = oz, l = sqrtf(ox2 * ox2 + oz2 * oz2);
+        if (l > 1.0f) {                                                                              /* mostly the way it was already leaning */
+            d = fabsf(ox2) > fabsf(oz2) ? (ox2 > 0 ? 0 : 1) : (oz2 > 0 ? 2 : 3);
+            if (pg_randf() < 0.3f) d ^= 1;
+        }
+        r->q[0] = pg_v3(bt->x + ox2 / (l > 0.5f ? l : 1.0f) * 6.0f, 0, bt->z + oz2 / (l > 0.5f ? l : 1.0f) * 6.0f);
+        r->np = 1;
+        for (int k = 1; k <= n && r->np < 4; k++) {
+            int ni2 = ci + dirs[d][0], nr2 = cr + dirs[d][1];
+            if (ni2 < 0 || ni2 >= NG || nr2 < 0 || nr2 >= NG) { d ^= 1; ni2 = ci + dirs[d][0]; nr2 = cr + dirs[d][1]; if (ni2 < 0 || ni2 >= NG || nr2 < 0 || nr2 >= NG) break; }
+            ci = ni2; cr = nr2;
+            r->q[r->np++] = pg_v3(cell_x(ci) + pg_rand_range(-4, 4), 0, cell_z(cr) + pg_rand_range(-4, 4));
+        }
+        r->tdir = atan2f(r->q[r->np - 1].z - r->q[0].z, r->q[r->np - 1].x - r->q[0].x);
+        r->snd = 0;
     }
     b->live = false;
 }
@@ -477,60 +489,59 @@ static void ring_update(Ring *r)
     case R_DROP: {
         const float T = 0.36f;
         float u = clampf(r->t / T, 0, 1);
-        float ey = g_base + bt->rest_h + (float)r->lvl * LVL_DY;
+        float ey = ring_rest(bt, r->lvl);
         r->p.y = ey + (r->from.y - ey) * (1.0f - u * u);
         float k = sstep(u);
         r->p.x = r->from.x + (bt->x - r->from.x) * k;
         r->p.z = r->from.z + (bt->z - r->from.z) * k;
-        r->yaw += r->yr * dt; r->yr = 16.0f * (1.0f - u) + 3.0f;
+        r->yaw += r->v.x * dt; r->v.x = 16.0f * (1.0f - u) + 3.0f;
         r->tilt = 0.12f * (1.0f - u) * sinf(r->t * 25.0f);
         if (u >= 1.0f) ring_land(r);
         break;
     }
     case R_SET: {
-        float ey = g_base + bt->rest_h + (float)r->lvl * LVL_DY;
+        float ey = ring_rest(bt, r->lvl);
         r->p.x = bt->x; r->p.z = bt->z;
         r->p.y += (ey - r->p.y) * clampf(dt * 14.0f, 0, 1);
-        r->tilt = 0.26f * expf(-4.2f * r->t) * cosf(r->t * 20.0f);
-        r->yaw += 3.5f * expf(-3.0f * r->t) * dt;
+        r->tilt = 0.24f * expf(-4.2f * r->t) * cosf(r->t * 20.0f);
         if (r->snd == 0 && r->t >= 0.13f) { r->snd = 1; ring_ding((float)(5 + r->lvl), 0.3f); if (g_active) mw_snd_clink_glass(180.0f); }
         if (r->snd == 1 && r->t >= 0.27f) { r->snd = 2; if (g_active) mw_snd_clink_glass(90.0f); }
         break;
     }
-    case R_RIM: {
-        r->p.x = bt->x + r->off.x * 8.0f; r->p.z = bt->z + r->off.z * 8.0f;
-        r->p.y = neck_y(bt) + RING_T + 0.6f + 0.5f * fabsf(sinf(r->t * 17.0f));
-        r->tilt = 0.36f * expf(-1.6f * r->t) * (0.55f + 0.45f * cosf(r->t * 22.0f)) + 0.08f;
-        r->yaw += 2.0f * dt;
-        if (r->snd == 0 && r->t > 0.04f) { r->snd = 1; if (g_active) mw_snd_clink_glass(160.0f); }
-        if (r->t >= 0.55f) {
-            r->from = r->p; r->t = 0; r->snd = 0;
-            if (r->ok) { r->st = R_DROP; r->yr = 8.0f; }
-            else {
-                r->st = R_SLIDE; r->b = -1;
-                r->v = pg_v3(r->off.x * 70.0f, 20.0f, r->off.z * 70.0f);
+    case R_HOP: {
+        const float T0 = 0.14f, TH = 0.21f;
+        float yb = cap_height_at(r->q[0].x, r->q[0].z) + RING_T + 0.8f;
+        if (r->t < T0) {
+            float u = r->t / T0;
+            r->p.x = r->from.x + (r->q[0].x - r->from.x) * u; r->p.z = r->from.z + (r->q[0].z - r->from.z) * u;
+            r->p.y = yb + (r->from.y - yb) * (1.0f - u * u);
+        } else {
+            float tt = r->t - T0;
+            int s = (int)(tt / TH);
+            if (s >= r->np - 1) {                                                                    /* finished skittering */
+                const PG_V3 *q = &r->q[r->np - 1];
+                int c = cell_of(q->x, q->z, NULL, NULL);
+                if (r->ok && bottle_rings(c) < 3 && !(g_state == S_OUT)) {
+                    start_drop(r, c, pg_v3(q->x, cap_height_at(q->x, q->z) + RING_T + 3.0f, q->z), 8.0f);
+                } else {
+                    r->st = R_LOOSE; r->t = 0; r->b = -1; r->tilt = pg_rand_range(0.12f, 0.24f);
+                    r->p = pg_v3(q->x, cap_height_at(q->x, q->z) + RING_T + 0.8f, q->z);
+                    trim_loose();
+                }
+                break;
             }
+            float u = tt / TH - (float)s;
+            const PG_V3 *a = &r->q[s], *b2 = &r->q[s + 1];
+            r->p.x = a->x + (b2->x - a->x) * u; r->p.z = a->z + (b2->z - a->z) * u;
+            r->p.y = cap_height_at(r->p.x, r->p.z) + RING_T + 0.8f + 6.0f * 4.0f * u * (1.0f - u);
         }
+        int landed = r->t < T0 ? 0 : 1 + (int)((r->t - T0) / TH);
+        if (r->t >= T0 && landed > r->snd) { r->snd = landed; if (g_active) mw_snd_clink_glass(150.0f + 30.0f * (float)landed); }
+        r->tilt = 0.30f * (0.4f + 0.6f * fabsf(cosf(r->t * 15.0f)));
+        r->yaw += 3.0f * dt;
         break;
     }
-    case R_SLIDE: {
-        r->v.y += MW_GRAVITY * dt;
-        r->p = pg_v3_add(r->p, pg_v3_scale(r->v, dt));
-        r->tilt *= 1.0f - 3.0f * dt;
-        r->yaw += 6.0f * dt;
-        float lo = g_base + RING_T;
-        if (r->p.y < lo) {
-            r->p.y = lo;
-            if (r->v.y < -60.0f && g_active) mw_snd_soft(-r->v.y);
-            r->v.y = -r->v.y * 0.3f;
-            r->v.x *= 0.7f; r->v.z *= 0.7f;
-            if (fabsf(r->v.y) < 25.0f) { r->v.y = 0; r->st = R_LOOSE; r->t = 0; r->tilt = 0; }
-        }
-        break;
-    }
-    case R_LOOSE:
-        if (r->t > 3.6f) { r->scale = 1.0f - sstep((r->t - 3.6f) / 0.6f); if (r->t > 4.2f) r->st = R_FREE; }
-        break;
+    case R_LOOSE: break;
     case R_LEAVE:
         if (r->t < r->delay) break;
         {
@@ -554,83 +565,80 @@ static void ring_update(Ring *r)
 /* ------------------------------------------------------------------ booth interface */
 static void init(void)
 {
-    g_t_ring = paint_ring(); g_t_felt = paint_felt(); g_t_turn = paint_turn();
-    g_t_glass = paint_glass(false); g_t_glass_lab = paint_glass(true); g_t_board = paint_board();
-    g_bot_lo = mw_mesh_lathe(k_prof_lo, 5, 6, false, false);
-    g_bot_prop = mw_mesh_lathe(k_prof_lo, 5, 8, false, true);
-    g_ring_hi = pg_mesh_torus(RING_R, RING_T, 16, 8);
-    g_ring_xs = pg_mesh_torus(RING_R, RING_T, 12, 6);
-    g_felt = pg_mesh_floor(TABLE_HX - 4.0f, TABLE_HD - 4.0f, 4, 3);
-    g_rim = pg_mesh_bevel_box(TABLE_HX + 2.0f, 2.0f, TABLE_HD + 2.0f, 0.9f);
-    g_band = stripe_band(TABLE_HX + 2.0f, 58.0f, TABLE_TOP - 4.0f, TABLE_ZC + TABLE_HD + 1.5f, 14, pg_rgb(196, 36, 112), pg_rgb(240, 212, 140));
-    g_board = pg_mesh_bevel_box(TABLE_HX + 2.0f, 40.0f, 3.0f, 1.4f);
-    g_trim_h = pg_mesh_bevel_box(TABLE_HX + 6.0f, 2.6f, 4.4f, 1.0f);
-    g_trim_v = pg_mesh_bevel_box(2.6f, 40.0f, 4.4f, 1.0f);
-    g_box_a = pg_mesh_bevel_box(13.0f, 5.0f, 11.0f, 1.2f);
-    g_box_b = pg_mesh_bevel_box(12.0f, 8.0f, 10.0f, 1.4f);
-    g_box_c = pg_mesh_bevel_box(10.5f, 6.5f, 9.0f, 1.2f);
-    { static const float bar[] = { 9.5f, 0.0f, 11.8f, 8.0f, 12.6f, 17.0f, 11.8f, 26.0f, 9.5f, 34.0f }; g_barrel = mw_mesh_lathe(bar, 5, 12, false, true); }
-    g_crate = pg_mesh_bevel_box(15.0f, 7.0f, 10.0f, 1.4f);
-    g_peg = pg_mesh_cylinder(1.1f, 5.0f, 6);
-    g_rail = pg_mesh_bevel_box(2.0f, 6.0f, 64.0f, 0.9f);
-    { static const float top[] = { TURN_R, TURN_H, 0.4f, TURN_H }; g_turn_top = mw_mesh_lathe(top, 2, 32, false, false); }
-    { static const float side[] = { 81.0f, 0.2f, 82.4f, 1.8f, 80.6f, TURN_H }; g_turn_side = mw_mesh_lathe(side, 3, 20, false, false); }
-    g_round = 0; memset(g_rg, 0, sizeof g_rg); memset(g_bs, 0, sizeof g_bs);
-    build_round(g_round);
-    for (int i = 0; i < g_nb; i++) { g_bt[i].grow = 1.0f; }
-    g_state = S_PLAY;
-    for (int i = 0; i < MAX_SPARE; i++) g_spare_p[i] = pg_v3(0, 0, 0);
+    g_t_ring = paint_ring(); g_t_glass = paint_glass(); g_t_fascia = paint_fascia();
+    for (int gl = 0; gl < 4; gl++) for (int c = 0; c < 3; c++) { g_bot[gl][c] = bottle_mesh(gl, c, 8); g_bot6[gl][c] = bottle_mesh(gl, c, 6); }
+    g_bot_lo = mw_mesh_lathe(k_prof_lo, 4, 5, false, true);
+    g_ring_fly = pg_mesh_torus(RING_R, RING_T, 14, 6);
+    g_ring_loose = pg_mesh_torus(RING_R, RING_T, 10, 5);
+    g_ring_xs = pg_mesh_torus(RING_R, RING_T, 8, 4);
+    g_half_b = torus_half(RING_R, RING_T, 5, 5, false);
+    g_half_f = torus_half(RING_R, RING_T, 5, 5, true);
+    g_rim_fb = pg_mesh_bevel_box(CH, 1.9f, 4.2f, 0.9f);
+    g_rim_lr = pg_mesh_bevel_box(4.2f, 1.9f, CH - 4.0f, 0.9f);
+    g_fascia = grid_quad(-CH, CH, 38.0f, RIM_Y - 1.5f, ZC + CH + 0.4f, 8);
+    g_inner = pg_mesh_floor(CH - WALL, CH - WALL, 4, 4);
+    g_skirt = stripe_band(CH + 2.0f, 0.0f, 40.0f, ZC + CH + 0.8f, 8, pg_rgb(210, 36, 44), pg_rgb(250, 246, 236));
+    g_back = stripe_band(158.0f, 0.0f, 104.0f, -292.0f, 12, pg_rgb(120, 26, 38), pg_rgb(92, 102, 134));
+    g_back_trim = pg_mesh_bevel_box(160.0f, 3.0f, 3.0f, 1.2f);
+    { static const float bk[] = { 6.5f, 0.0f, 9.0f, 2.0f, 10.5f, 14.0f, 11.4f, 16.0f, 10.0f, 16.0f }; g_bucket = mw_mesh_lathe(bk, 5, 12, true, false); }
+    g_peg = pg_mesh_cylinder(1.2f, 7.0f, 6);
+    g_post = pg_mesh_bevel_box(8.0f, 2.0f, 8.0f, 1.0f);
+    g_post_cap = pg_mesh_sphere(1.6f, 8, 5);
+    memset(g_rg, 0, sizeof g_rg); memset(g_bs, 0, sizeof g_bs);
+    layout_init();
+    g_round = 0; build_round(0, false);
+    g_state = S_PLAY; g_st = 0;
+    for (int i = 0; i < NTW; i++) { g_tw[i].cell = (int)(pg_rand() % (uint32_t)NB); g_tw[i].dur = pg_rand_range(1.5f, 2.6f); g_tw[i].t = pg_rand_range(0, g_tw[i].dur); }
+    /* stray rings on the floor beside the crate and on the counter */
+    static const float sp[MAX_STRAY][3] = { { -118, 0, -110 }, { -131, 0, -150 }, { -112, 0, -196 }, { -128, 0, -236 }, { 116, 0, -122 },
+                                            { 130, 0, -176 }, { 114, 0, -226 }, { -112, 88, -16 }, { 96, 88, -24 } };
+    for (int i = 0; i < MAX_STRAY; i++) {
+        g_stray[i] = (Stray){ sp[i][0], sp[i][1] + RING_T + 0.1f, sp[i][2], pg_rand_range(0, PG_TAU), pg_rand_range(0.0f, 0.12f), pg_rand_range(0, PG_TAU), (i * 3 + 1) % 4 == 3 ? 1 + (i & 1) * 2 : 0 };
+    }
 }
 
 static void shutdown(void)
 {
-    for (int c = 0; c < 5; c++) { pg_mesh_free(g_bot[c]); g_bot[c] = NULL; }
-    pg_mesh_free(g_jack); g_jack = NULL; pg_mesh_free(g_bot_lo); pg_mesh_free(g_bot_prop);
-    pg_mesh_free(g_ring_hi); pg_mesh_free(g_ring_xs);
-    pg_mesh_free(g_trim_h); pg_mesh_free(g_trim_v); pg_mesh_free(g_box_a); pg_mesh_free(g_box_b); pg_mesh_free(g_box_c); pg_mesh_free(g_barrel);
-    pg_mesh_free(g_felt); pg_mesh_free(g_rim); pg_mesh_free(g_band); pg_mesh_free(g_board);
-    pg_mesh_free(g_crate); pg_mesh_free(g_peg); pg_mesh_free(g_rail); pg_mesh_free(g_turn_top); pg_mesh_free(g_turn_side);
+    for (int gl = 0; gl < 4; gl++) for (int c = 0; c < 3; c++) { pg_mesh_free(g_bot[gl][c]); g_bot[gl][c] = NULL; pg_mesh_free(g_bot6[gl][c]); g_bot6[gl][c] = NULL; }
+    pg_mesh_free(g_bot_lo); pg_mesh_free(g_ring_fly); pg_mesh_free(g_ring_loose); pg_mesh_free(g_ring_xs);
+    pg_mesh_free(g_half_b); pg_mesh_free(g_half_f); pg_mesh_free(g_rim_fb); pg_mesh_free(g_rim_lr);
+    pg_mesh_free(g_fascia); pg_mesh_free(g_inner); pg_mesh_free(g_skirt); pg_mesh_free(g_back); pg_mesh_free(g_back_trim);
+    pg_mesh_free(g_bucket); pg_mesh_free(g_peg); pg_mesh_free(g_post); pg_mesh_free(g_post_cap);
 }
 
-static void enter(void) { g_idle = 0; }
+static void enter(void) { g_gold_idle = 0; }
 
 static void update(bool active)
 {
     g_active = active;
     g_clock += PG_DT;
-    if (g_turn) g_rot += g_spin * PG_DT;
-    g_turn_k += ((g_turn && g_state != S_OUT ? 1.0f : 0.0f) - g_turn_k) * clampf(PG_DT * 4.0f, 0, 1);
-    if (!g_turn && g_turn_k < 0.01f) g_turn_k = 0;
-    for (int i = 0; i < g_nb; i++) {
-        Bottle *b = &g_bt[i];
-        bottle_pos(b, g_rot, &b->x, &b->z);
-        if (g_state == S_IN) b->grow = back_out((g_in_t - 0.12f * (float)i - (g_turn ? 0.35f : 0.0f)) / 0.55f);
-        else if (g_state == S_OUT) b->grow = 1.0f - sstep((g_out_t - 0.55f - 0.05f * (float)i) / 0.35f);
-        else b->grow = 1.0f;
-        if (b->grow < 0) b->grow = 0;
+    for (int k = 0; k < NB; k++) {
+        Bottle *b = &g_bt[k];
         b->kick *= 1.0f - 4.2f * PG_DT;
+        if (b->hopt < 50.0f) {
+            b->hopt += PG_DT;
+            if (b->hopt >= 0) {
+                float u = b->hopt / 0.5f;
+                if (u >= 1.0f) { b->hop = 0; b->hopt = 99.0f; }
+                else b->hop = (b->gold ? 11.0f : 4.0f) * sinf(PG_PI * u);
+            }
+        }
     }
     for (int i = 0; i < MAX_RINGS; i++) if (g_rg[i].st != R_FREE) ring_update(&g_rg[i]);
+    for (int i = 0; i < NTW; i++) {
+        Twinkle *w = &g_tw[i];
+        w->t += PG_DT;
+        if (w->t > w->dur) { w->t = 0; w->dur = pg_rand_range(1.5f, 2.6f); w->cell = (int)(pg_rand() % (uint32_t)NB); }
+    }
 
     switch (g_state) {
-    case S_IN:
-        g_in_t += PG_DT;
-        if (g_in_t > 0.12f * (float)g_nb + 0.9f) g_state = S_PLAY;
-        break;
-    case S_PLAY: {
-        if (active) g_idle += PG_DT;
-        bool all = g_nb > 0;
-        for (int i = 0; i < g_nb; i++) {
-            int landed = 0;
-            for (int k = 0; k < MAX_RINGS; k++) if (g_rg[k].st == R_SET && g_rg[k].b == i && g_rg[k].t > 0.1f) landed++;
-            if (!landed) { all = false; break; }
-        }
-        if (all && active) {
-            mw_prize(pg_v3(0, g_base + 80.0f, TABLE_ZC));
+    case S_PLAY:
+        if (active) { g_gold_idle += PG_DT; }
+        if (active && g_gold_left <= 0) {
+            mw_prize(pg_v3(0, FLOOR_Y + 90.0f, ZC));
             g_state = S_PRIZE; g_st = 0;
         }
         break;
-    }
     case S_PRIZE:
         g_st += PG_DT;
         if (g_st > 0.4f && !mw_prize_busy()) {
@@ -639,20 +647,34 @@ static void update(bool active)
             for (int i = 0; i < MAX_RINGS; i++) {
                 Ring *r = &g_rg[i];
                 if (r->st == R_FREE) continue;
-                r->st = R_LEAVE; r->b = -1; r->t = 0; r->delay = 0.05f * (float)(k++ % 12);
+                r->st = R_LEAVE; r->b = -1; r->t = 0; r->delay = 0.04f * (float)(k++ % 14);
             }
         }
         break;
     case S_OUT:
         g_out_t += PG_DT;
-        if (g_out_t > 0.55f + 0.05f * (float)g_nb + 0.5f) {
+        if (g_out_t > 1.1f) {
             for (int i = 0; i < MAX_RINGS; i++) g_rg[i].st = R_FREE;
             g_round++;
-            build_round(g_round);
+            build_round(g_round, true);
+            g_state = S_PLAY;
         }
         break;
     }
 }
+
+/* ------------------------------------------------------------------ throws */
+static float capture(const Bottle *b)
+{
+    float k = 0.60f * PITCH;
+    if (b->gold && !b->done) {
+        k *= 1.18f;
+        k *= 1.0f + clampf((g_gold_idle - 40.0f) / 40.0f, 0, 1) * 0.9f;                        /* kinder after a long while */
+    }
+    return k;
+}
+
+static bool takes_rings(const Bottle *b) { (void)b; return g_state == S_PLAY; }
 
 /* the classification and collisions of one thrown ring, per substep */
 static void ball(MwBall *b, float dt)
@@ -663,11 +685,10 @@ static void ball(MwBall *b, float dt)
     if (b->user != bs || bs->serial != b->serial) {
         bs->serial = b->serial; bs->target = -1; bs->yaw = b->spin.y; bs->yr = (b->serial & 1u) ? 14.0f : -14.0f; bs->hits = 0;
         b->user = bs;
-        for (int i = 0; i < g_nb; i++) {
-            Bottle *bt = &g_bt[i];
-            if (!takes_rings(bt)) continue;
+        for (int k = 0; k < NB; k++) {
+            Bottle *bt = &g_bt[k];
             float dx = b->aim.x - bt->x, dz = b->aim.z - bt->z;
-            if (dx * dx + dz * dz < 15.0f * 15.0f && fabsf(b->aim.y - (neck_y(bt) + 10.0f)) < 2.5f) { bs->target = i; break; }
+            if (dx * dx + dz * dz < 12.0f * 12.0f && fabsf(b->aim.y - (neck_top(bt) + 10.0f)) < 2.5f) { bs->target = k; break; }
         }
     }
     bs->yaw += bs->yr * dt;
@@ -677,39 +698,47 @@ static void ball(MwBall *b, float dt)
         Bottle *bt = &g_bt[bs->target];
         PG_V3 d = pg_v3_sub(b->p, b->aim);
         if (b->hits == 0 && takes_rings(bt) && (pg_v3_dot(d, d) < 6.0f * 6.0f || (b->v.y < 0 && b->p.y <= b->aim.y))) {
-            ring_arrive(b, bs->target);
+            ring_arrive(b, bs->target, false);
             if (!b->live) return;
         }
         if (b->hits == 0) return;                              /* on its way to the neck: nothing else is in the path */
     }
 
-    for (int i = 0; i < g_nb; i++) {
-        Bottle *bt = &g_bt[i];
-        if (bt->grow < 0.4f) continue;
-        PG_V3 imp;
-        PG_V3 c0 = pg_v3(bt->x, g_base + 12.0f * bt->sy, bt->z), c1 = pg_v3(bt->x, g_base + 29.0f * bt->sy, bt->z);
-        if (mw_ball_vs_sphere(b, c0, 8.0f * bt->sxz, 0.5f, &imp) || mw_ball_vs_sphere(b, c1, 7.5f * bt->sxz, 0.5f, &imp)) {
-            float sp = pg_v3_len(imp);
-            if (sp > 50.0f) mw_snd_clink_glass(sp);
-            bt->kick = fmaxf(bt->kick, clampf(sp / 500.0f, 0.2f, 0.6f));
+    /* the crate: four rim walls, the closed interior and the stand */
+    PG_V3 imp;
+    float sp = 0;
+    static const float bx[5][6] = {
+        { -CH, 30, ZC + CH - WALL, CH, RIM_Y, ZC + CH }, { -CH, 30, ZC - CH, CH, RIM_Y, ZC - CH + WALL },
+        { -CH, 30, ZC - CH, -CH + WALL, RIM_Y, ZC + CH }, { CH - WALL, 30, ZC - CH, CH, RIM_Y, ZC + CH },
+        { -CH + WALL, 30, ZC - CH + WALL, CH - WALL, FLOOR_Y + 22.0f, ZC + CH - WALL } };
+    for (int k = 0; k < 5; k++)
+        if (mw_ball_vs_box(b, pg_v3(bx[k][0], bx[k][1], bx[k][2]), pg_v3(bx[k][3], bx[k][4], bx[k][5]), k < 4 ? 0.40f : 0.30f, &imp)) {
+            float s2 = pg_v3_len(imp);
+            if (s2 > sp) sp = s2;
         }
-    }
-    {
-        PG_V3 imp;
-        if (mw_ball_vs_box(b, pg_v3(-TABLE_HX, 0, TABLE_ZC - TABLE_HD), pg_v3(TABLE_HX, g_base, TABLE_ZC + TABLE_HD), 0.34f, &imp)) {
-            float sp = pg_v3_len(imp);
-            if (sp > 60.0f) mw_snd_soft(sp);
-            if (sp > 100.0f) { b->v.x *= 0.6f; b->v.z *= 0.6f; }        /* a ring does not skate across felt */
-        }
-        mw_ball_vs_box(b, pg_v3(-TABLE_HX - 2, 0, BOARD_Z - 3.5f), pg_v3(TABLE_HX + 2, TABLE_TOP + 82.0f, BOARD_Z + 3.5f), 0.3f, NULL);
-    }
-    bool on = fabsf(b->p.x) < TABLE_HX && fabsf(b->p.z - TABLE_ZC) < TABLE_HD && fabsf(b->p.y - b->r - g_base) < 0.9f;
-    if (on) {
-        float k = expf(-6.0f * dt);
-        b->v.x *= k; b->v.z *= k;
-        bs->yr *= expf(-2.0f * dt);
-        if (b->v.x * b->v.x + b->v.z * b->v.z < 900.0f && fabsf(b->v.y) < 45.0f) {
-            spawn_loose(b->p.x, b->p.z, bs->yaw, b->color);
+    mw_ball_vs_box(b, pg_v3(-76, 0, ZC - 76), pg_v3(76, 40, ZC + 76), 0.3f, NULL);
+    if (sp > 60.0f) mw_snd_knock_wood(sp);
+
+    /* bottle shoulders and caps */
+    int ci, cr;
+    cell_of(b->p.x, b->p.z, &ci, &cr);
+    bool over = fabsf(b->p.x) < CH - 6.0f && fabsf(b->p.z - ZC) < CH - 6.0f;
+    if (over && b->p.y < FLOOR_Y + BOT_TOP + 24.0f) {
+        for (int r = cr - 1; r <= cr + 1; r++)
+            for (int i = ci - 1; i <= ci + 1; i++) {
+                if (r < 0 || r >= NG || i < 0 || i >= NG) continue;
+                const Bottle *bt = &g_bt[r * NG + i];
+                PG_V3 c0 = pg_v3(bt->x, wy(bt, 31.0f), bt->z), c1 = pg_v3(bt->x, wy(bt, 47.0f), bt->z);
+                bool h1 = mw_ball_vs_sphere(b, c0, 8.6f * bt->sx, 0.45f, &imp);
+                float s3 = h1 ? pg_v3_len(imp) : 0;
+                bool h2 = mw_ball_vs_sphere(b, c1, 4.6f * bt->sx, 0.45f, &imp);
+                if (h2) { float s4 = pg_v3_len(imp); if (s4 > s3) s3 = s4; }
+                if (s3 > 50.0f) mw_snd_clink_glass(s3);
+            }
+        float spd2 = b->v.x * b->v.x + b->v.z * b->v.z + b->v.y * b->v.y;
+        if (b->hits > 0 && spd2 < 70.0f * 70.0f && b->p.y < cap_height_at(b->p.x, b->p.z) + 12.0f) {   /* it settles across the tops */
+            int col = k_ringmap[b->color & 3];
+            spawn_loose(b->p, col);
             b->live = false;
         }
     }
@@ -717,57 +746,43 @@ static void ball(MwBall *b, float dt)
 
 static bool aim(PG_V3 ro, PG_V3 rd, PG_V3 *hit)
 {
-    if (rd.y > -0.02f || (g_state != S_IN && g_state != S_PLAY)) return false;
-    int best = -1; float bestn = 1.0f, bestd = 0; PG_V3 bestq = pg_v3(0, 0, 0);
-    for (int i = 0; i < g_nb; i++) {
-        Bottle *bt = &g_bt[i];
-        if (!takes_rings(bt)) continue;
-        PG_V3 a = pg_v3(bt->x, g_base + 8.0f * bt->sy, bt->z), v = pg_v3(0, (BOT_TOP - 8.0f) * bt->sy, 0), w = pg_v3_sub(ro, a);
-        float C = pg_v3_dot(v, v), B = pg_v3_dot(rd, v), D = pg_v3_dot(rd, w), E = pg_v3_dot(v, w);
-        float den = C - B * B;
-        float s = den > 1e-6f ? (E - B * D) / den : 0.5f;
-        s = clampf(s, 0, 1);
-        float t = B * s - D; if (t < 0) t = 0;
-        s = clampf((E + t * B) / C, 0, 1);
-        PG_V3 q = pg_v3_add(a, pg_v3_scale(v, s)), pr = pg_v3_add(ro, pg_v3_scale(rd, t));
-        float d = pg_v3_len(pg_v3_sub(q, pr)), n = d / capture(bt);
-        if (n < bestn) { bestn = n; best = i; bestd = d; bestq = pr; }
-    }
-    if (best >= 0) {
-        Bottle *bt = &g_bt[best];
-        PG_V3 p0 = pg_v3_add(ro, pg_v3_scale(rd, 45.0f));
-        PG_V3 tg = pg_v3(bt->x, neck_y(bt) + 10.0f, bt->z);
-        float T = clampf(pg_v3_len(pg_v3_sub(tg, p0)) / 950.0f, 0.25f, 0.6f);
-        float x, z;
-        Bottle tmp = *bt;
-        bottle_pos(&tmp, g_rot + g_spin * T, &x, &z);               /* where the bottle will be when the ring gets there */
-        float ex = bestq.x - bt->x, ez = bestq.z - bt->z, l = sqrtf(ex * ex + ez * ez);
-        float e = 0;
-        if (bestn > 0.62f) e = 7.0f + 2.0f * clampf((bestn - 0.62f) / 0.38f, 0, 1);       /* the capture edge: the ring rims */
-        if (l < 0.01f) { ex = 1; ez = 0; l = 1; }
-        PG_V3 tp = pg_v3(x + ex / l * e, neck_y(bt) + 10.0f, z + ez / l * e);
-        *hit = pg_v3_add(tp, pg_v3_scale(rd, MW_BALL_R * 0.5f));     /* the core aims MW_BALL_R*0.5 short of this point */
-        (void)bestd;
-        return true;
-    }
+    if (rd.y > -0.02f || g_state != S_PLAY) return false;
     float t;
-    if (!mw_ray_plane_y(ro, rd, g_base + 12.0f, &t)) return false;
+    if (!mw_ray_plane_y(ro, rd, FLOOR_Y + 46.0f, &t)) return false;                    /* the height of the necks: what you tap is what you ring */
     PG_V3 p = pg_v3_add(ro, pg_v3_scale(rd, t));
-    if (fabsf(p.x) > TABLE_HX - 4.0f || fabsf(p.z - TABLE_ZC) > TABLE_HD - 4.0f) return false;
-    *hit = p;
+    if (fabsf(p.x) > CH - 6.0f || fabsf(p.z - ZC) > CH - 6.0f) return false;
+    int ci, cr;
+    cell_of(p.x, p.z, &ci, &cr);
+    int best = -1; float bestn = 1e9f;
+    for (int r = cr - 2; r <= cr + 2; r++)
+        for (int i = ci - 2; i <= ci + 2; i++) {
+            if (r < 0 || r >= NG || i < 0 || i >= NG) continue;
+            const Bottle *bt = &g_bt[r * NG + i];
+            float dx = p.x - bt->x, dz = p.z - bt->z, n = sqrtf(dx * dx + dz * dz) / capture(bt);
+            if (n < bestn) { bestn = n; best = r * NG + i; }
+        }
+    if (best < 0) return false;
+    const Bottle *bt = &g_bt[best];
+    float ex = p.x - bt->x, ez = p.z - bt->z, l = sqrtf(ex * ex + ez * ez), e = 0;
+    if (bestn > 0.70f) e = 6.0f + 2.5f * clampf((bestn - 0.70f) / 0.30f, 0, 1);      /* the capture edge: the ring rims */
+    if (bestn > 1.0f) e = 9.0f;                                                       /* between four bottles: a ring that just misses */
+    if (l < 0.01f) { ex = 1; ez = 0; l = 1; }
+    PG_V3 tp = pg_v3(bt->x + ex / l * e, neck_top(bt) + 10.0f, bt->z + ez / l * e);
+    *hit = pg_v3_add(tp, pg_v3_scale(rd, MW_BALL_R * 0.5f));                          /* the core aims MW_BALL_R*0.5 short of this point */
     return true;
 }
 
 static PG_V3 hint(void)
 {
     int best = -1; float bd = 1e30f;
-    for (int i = 0; i < g_nb; i++) {
-        if (bottle_rings(i) > 0) continue;
-        float d = g_bt[i].x * g_bt[i].x + (g_bt[i].z - TABLE_ZC) * (g_bt[i].z - TABLE_ZC);
-        if (d < bd) { bd = d; best = i; }
+    for (int k = 0; k < NB; k++) {
+        const Bottle *b = &g_bt[k];
+        if (!b->gold || b->done) continue;
+        float d = b->x * b->x + (b->z - ZC) * (b->z - ZC);
+        if (d < bd) { bd = d; best = k; }
     }
-    if (best < 0) return pg_v3(0, g_base + 50.0f, TABLE_ZC);
-    return pg_v3(g_bt[best].x, neck_y(&g_bt[best]) + 10.0f, g_bt[best].z);
+    if (best < 0) best = 3 * NG + 3;
+    return pg_v3(g_bt[best].x, neck_top(&g_bt[best]) + 6.0f, g_bt[best].z);
 }
 
 /* ------------------------------------------------------------------ drawing */
@@ -778,141 +793,139 @@ static PG_M4 ring_m(PG_V3 p, float yaw, float tilt, float tdir, float s)
     return pg_m4_mul(pg_m4_translate(p.x, p.y, p.z), m);
 }
 
-static void draw_ring(const PG_Mesh *m, PG_V3 p, float yaw, float tilt, float tdir, float s, int color)
+static void draw_ring(const PG_Mesh *m, PG_V3 p, float yaw, float tilt, float tdir, float s, int color, unsigned flags)
 {
     PG_M4 M = ring_m(p, yaw, tilt, tdir, s);
-    const uint8_t *c = k_ringcol[color & 3];
-    mw_mesh(m, g_t_ring, &M, pg_rgb(c[0], c[1], c[2]), 0);
-}
-
-static void draw_table(bool detailed)
-{
-    PG_M4 id;
-    /* backboard (behind everything), then the table back to front */
-    id = pg_m4_translate(0, TABLE_TOP + 40.0f, BOARD_Z);
-    mw_mesh(g_board, g_t_board, &id, MW_WHITE, PG3D_BG);
-    for (int k = 0; k < 2; k++) {                                                  /* gold frame */
-        id = pg_m4_translate(0, TABLE_TOP + (k ? 82.0f : 1.0f), BOARD_Z + 0.6f);
-        mw_mesh(g_trim_h, mw_tex(MW_TEX_PAINT), &id, pg_rgb(240, 184, 60), PG3D_BG);
-        id = pg_m4_translate(k ? TABLE_HX + 2.0f : -TABLE_HX - 2.0f, TABLE_TOP + 41.0f, BOARD_Z + 0.6f);
-        mw_mesh(g_trim_v, mw_tex(MW_TEX_PAINT), &id, pg_rgb(240, 184, 60), PG3D_BG);
-    }
-    id = pg_m4_identity();
-    mw_mesh(g_band, mw_tex(MW_TEX_CANVAS), &id, MW_WHITE, PG3D_BG);
-    id = pg_m4_translate(0, TABLE_TOP - 2.0f, TABLE_ZC);
-    mw_mesh(g_rim, mw_tex(MW_TEX_PAINT), &id, pg_rgb(236, 178, 62), PG3D_BG);
-    id = pg_m4_translate(0, TABLE_TOP + 0.1f, TABLE_ZC);
-    mw_mesh(g_felt, g_t_felt, &id, MW_WHITE, PG3D_BG);
-    if (g_turn_k > 0.02f) {
-        float k = sstep(g_turn_k);
-        PG_M4 m = pg_m4_mul(pg_m4_translate(0, TABLE_TOP, TABLE_ZC), pg_m4_mul(pg_m4_rot_y(g_rot), pg_m4_scale(k, 1.0f, k)));
-        mw_mesh(g_turn_side, mw_tex(MW_TEX_PAINT), &m, pg_rgb(236, 178, 62), PG3D_BG);
-        mw_mesh(g_turn_top, g_t_turn, &m, MW_WHITE, PG3D_BG);
-    }
-    (void)detailed;
+    const uint8_t *c = k_ringcol[color % 5];
+    mw_mesh(m, g_t_ring, &M, pg_rgb(c[0], c[1], c[2]), flags);
 }
 
 static void draw_bottle(const Bottle *b, bool lo)
 {
-    float g = b->grow;
-    if (g < 0.02f) return;
     float sq = 1.0f - 0.07f * b->kick * sinf(g_clock * 30.0f);
-    float sy = b->sy * g * sq, sx = b->sxz * g * (2.0f - sq);
-    PG_M4 m = pg_m4_mul(pg_m4_translate(b->x, g_base, b->z), pg_m4_scale(sx, sy, sx));
-    int set = g_round % 3;
-    if (lo) {
-        const uint8_t *c = b->jack ? (const uint8_t[]){ 255, 196, 40 } : k_jewel[set][b->col];
-        mw_mesh(g_bot_lo, mw_tex(MW_TEX_GLASS), &m, pg_rgb(c[0], c[1], c[2]), 0);
-        return;
-    }
-    mw_mesh(b->jack ? g_jack : g_bot[b->col], (b->jack || col_label(b->col)) ? g_t_glass_lab : g_t_glass, &m, MW_WHITE, 0);
-    float R = 8.5f * b->sxz * g;
-    mw_shine(pg_v3(b->x, g_base + 14.0f * sy, b->z), R, 0.45f);
-    mw_shine(pg_v3(b->x, g_base + 29.0f * sy, b->z), R * 0.8f, 0.35f + 0.12f * sinf(g_clock * 2.0f + b->ax));
-    mw_shadow(b->x, g_base + 0.3f, b->z, (15.0f + 5.0f * (b->sy - 1.0f)) * b->sxz * g, 0.85f);
+    float sy = b->sy * sq, sx = b->sx * (2.0f - sq);
+    PG_M4 m = pg_m4_mul(pg_m4_translate(b->x, FLOOR_Y + BOT_LO + b->hop, b->z), pg_m4_mul(pg_m4_scale(sx, sy, sx), pg_m4_translate(0, -BOT_LO, 0)));
+    if (lo) { mw_mesh(g_bot_lo, g_t_glass, &m, pg_rgb(k_glass[b->gl][0], k_glass[b->gl][1], k_glass[b->gl][2]), PG3D_BG); return; }
+    bool far = (int)(b - g_bt) < 3 * NG;                                           /* the three back rows are small on screen: 6 segments */
+    mw_mesh(far ? g_bot6[b->gl][b->cap] : g_bot[b->gl][b->cap], g_t_glass, &m, MW_WHITE, PG3D_BG);
 }
 
-static void floor_prop(const PG_Mesh *m, PG_Tex tex, float x, float y, float z, float yaw, PG_Color tint, float shadow_r)
+static void draw_crate_back(void)
 {
-    PG_M4 M = pg_m4_mul(pg_m4_translate(x, y, z), pg_m4_rot_y(yaw));
-    mw_mesh(m, tex, &M, tint, 0);
-    mw_shadow(x, 0.3f, z, shadow_r, 0.6f);
+    PG_M4 m = pg_m4_translate(0, 0, 0);
+    mw_mesh(g_back, mw_tex(MW_TEX_CANVAS), &m, MW_WHITE, PG3D_BG);
+    m = pg_m4_translate(0, 106.0f, -292.0f);
+    mw_mesh(g_back_trim, mw_tex(MW_TEX_PAINT), &m, pg_rgb(150, 24, 32), PG3D_BG);
+    m = pg_m4_translate(0, 70.0f, ZC);                                             /* the dark, closed interior just under the bottle shoulders */
+    mw_mesh(g_inner, mw_tex(MW_TEX_WOOD_DARK), &m, pg_rgb(34, 20, 22), PG3D_BG);
+    PG_Color red = pg_rgb(214, 34, 42);
+    m = pg_m4_translate(0, RIM_Y - 1.9f, ZC - CH + 4.2f);
+    mw_mesh(g_rim_fb, mw_tex(MW_TEX_PAINT), &m, red, PG3D_BG);
+    for (int s = 0; s < 2; s++) {
+        m = pg_m4_translate(s ? CH - 4.2f : -CH + 4.2f, RIM_Y - 1.9f, ZC);
+        mw_mesh(g_rim_lr, mw_tex(MW_TEX_PAINT), &m, red, PG3D_BG);
+    }
+}
+
+static void draw_crate_front(void)
+{
+    PG_Color red = pg_rgb(214, 34, 42);
+    PG_M4 m = pg_m4_translate(0, RIM_Y - 1.9f, ZC + CH - 4.2f);
+    mw_mesh(g_rim_fb, mw_tex(MW_TEX_PAINT), &m, red, PG3D_BG);
+    m = pg_m4_identity();
+    mw_mesh(g_fascia, g_t_fascia, &m, MW_WHITE, PG3D_BG);
+    mw_mesh(g_skirt, mw_tex(MW_TEX_CANVAS), &m, MW_WHITE, PG3D_BG);
+}
+
+static void draw_field(bool active)
+{
+    int per[NB][3], np[NB];
+    memset(np, 0, sizeof np);
+    if (active)
+        for (int i = 0; i < MAX_RINGS; i++) {
+            const Ring *r = &g_rg[i];
+            if ((r->st == R_DROP || r->st == R_SET) && r->b >= 0 && np[r->b] < 3) per[r->b][np[r->b]++] = i;
+        }
+    for (int r = 0; r < NG; r++)
+        for (int i = 0; i < NG; i++) {
+            int k = r * NG + i;
+            const Bottle *b = &g_bt[k];
+            for (int j = 0; j < np[k]; j++) {
+                const Ring *rg = &g_rg[per[k][j]];
+                draw_ring(g_half_b, rg->p, 0, rg->tilt, rg->tdir, rg->scale, rg->color, PG3D_BG);
+            }
+            draw_bottle(b, !active);
+            for (int j = 0; j < np[k]; j++) {
+                const Ring *rg = &g_rg[per[k][j]];
+                draw_ring(g_half_f, rg->p, 0, rg->tilt, rg->tdir, rg->scale, rg->color, PG3D_BG);
+            }
+        }
+}
+
+static void draw_lo_field(void)                                                                      /* the street version: a sparse 4 x 4 of low bottles */
+{
+    for (int r = 1; r < NG; r += 2)
+        for (int i = 1; i < NG; i += 2) draw_bottle(&g_bt[r * NG + i], true);
 }
 
 static void draw_dressing(void)
 {
-    /* spare rings on the counter, in a low crate */
-    PG_M4 m = pg_m4_translate(CRATE_X, MW_COUNTER_Y + 5.0f, -19.0f);
-    mw_mesh(g_box_a, mw_tex(MW_TEX_WOOD_DARK), &m, pg_rgb(255, 235, 215), PG3D_BG);
-    for (int i = 0; i < 2; i++)
-        draw_ring(g_ring_xs, pg_v3(CRATE_X + (i ? 3.0f : -3.0f), MW_COUNTER_Y + 10.0f + RING_T * 0.7f + (float)i * 3.0f, -19.0f + (i ? 1.0f : -1.0f)), 0.4f + (float)i, 0.05f, (float)i, 0.7f, i + 1);
-    /* peg rails on the side walls, spare rings hanging and swaying a little */
-    for (int side = 0; side < 2; side++) {
-        float sx = side ? 158.0f : -158.0f, dir = side ? -1.0f : 1.0f;
-        PG_M4 rm = pg_m4_translate(sx, 168.0f, -190.0f);
-        mw_mesh(g_rail, mw_tex(MW_TEX_WOOD_DARK), &rm, pg_rgb(255, 230, 210), PG3D_BG);
-        for (int i = 0; i < 2; i++) {
-            float z = -190.0f + (float)(i * 2 - 1) * 24.0f;
-            PG_M4 pm = pg_m4_mul(pg_m4_translate(sx + dir * 4.5f, 170.0f, z), pg_m4_rot_z(PG_PI * 0.5f));
-            mw_mesh(g_peg, mw_tex(MW_TEX_WOOD), &pm, pg_rgb(236, 178, 62), PG3D_BG);
-            float sw = 0.1f * sinf(g_clock * 1.3f + (float)(i + 3 * side));
-            PG_M4 hm = pg_m4_mul(pg_m4_translate(sx + dir * 4.5f, 170.0f, z), pg_m4_mul(pg_m4_rot_x(sw), pg_m4_mul(pg_m4_translate(0, -RING_R - RING_T + 1.0f, 0), pg_m4_mul(pg_m4_rot_z(PG_PI * 0.5f), pg_m4_scale(0.85f, 0.85f, 0.85f)))));
-            const uint8_t *c = k_ringcol[(i + side * 2) & 3];
-            mw_mesh(g_ring_xs, g_t_ring, &hm, pg_rgb(c[0], c[1], c[2]), 0);
-        }
-    }
-    /* floor props beside the table: a crate of spare bottles, ring boxes, a striped barrel */
-    floor_prop(g_box_a, mw_tex(MW_TEX_WOOD_DARK), -141.0f, 5.0f, -192.0f, 0.1f, pg_rgb(255, 235, 215), 20.0f);
+    /* the bucket of spare rings and a peg with a stack, on the counter, clear of the nav signs */
+    PG_M4 m = pg_m4_translate(50.0f, MW_COUNTER_Y + 0.1f, -22.0f);
+    mw_mesh(g_bucket, mw_tex(MW_TEX_PAINT), &m, pg_rgb(214, 34, 42), 0);
     for (int i = 0; i < 3; i++) {
-        PG_M4 bm = pg_m4_mul(pg_m4_translate(-141.0f + (float)(i - 1) * 8.5f, 8.0f, -192.0f + (i & 1 ? 3.0f : -3.0f)), pg_m4_scale(0.72f, 0.72f, 0.72f));
-        const uint8_t *c = k_jewel[g_round % 3][(i * 2 + 1) % 5];
-        mw_mesh(g_bot_prop, g_t_glass, &bm, pg_rgb(c[0], c[1], c[2]), 0);
+        PG_V3 p = pg_v3(50.0f + (float)(i - 1) * 3.0f, MW_COUNTER_Y + 14.5f + (float)i * 1.2f, -22.0f + (float)(i - 1) * 2.0f);
+        draw_ring(g_ring_xs, p, (float)i * 1.7f, 0.5f - 0.2f * (float)i, (float)i * 2.2f + 0.4f, 1.0f, i == 1 ? 1 : 0, 0);
     }
-    floor_prop(g_box_b, mw_tex(MW_TEX_PAINT), -142.0f, 8.0f, -236.0f, 0.0f, pg_rgb(196, 36, 112), 22.0f);
-    floor_prop(g_box_c, mw_tex(MW_TEX_PAINT), -141.0f, 22.5f, -236.0f, 0.35f, pg_rgb(240, 184, 60), 0.0f);
-    floor_prop(g_barrel, mw_tex(MW_TEX_STRIPES), 141.0f, 0.0f, -192.0f, 0.0f, pg_rgb(196, 36, 112), 24.0f);
-    floor_prop(g_box_b, mw_tex(MW_TEX_PAINT), 142.0f, 8.0f, -236.0f, 0.0f, pg_rgb(240, 184, 60), 22.0f);
-    floor_prop(g_box_c, mw_tex(MW_TEX_PAINT), 141.0f, 22.5f, -236.0f, -0.3f, pg_rgb(60, 150, 100), 0.0f);
+    mw_shadow(50.0f, MW_COUNTER_Y + 0.4f, -22.0f, 17.0f, 0.5f);
+    m = pg_m4_translate(-46.0f, MW_COUNTER_Y + 2.0f, -22.0f);
+    mw_mesh(g_post, mw_tex(MW_TEX_WOOD_DARK), &m, pg_rgb(255, 235, 215), 0);
+    m = pg_m4_translate(-46.0f, MW_COUNTER_Y + 11.0f, -22.0f);
+    mw_mesh(g_peg, mw_tex(MW_TEX_WOOD), &m, pg_rgb(236, 190, 120), 0);
+    for (int i = 0; i < 4; i++) draw_ring(g_ring_xs, pg_v3(-46.0f, MW_COUNTER_Y + 5.2f + (float)i * 3.1f, -22.0f), (float)i, 0.0f, 0, 1.0f, (i == 2) ? 1 : 0, 0);
+    mw_shadow(-46.0f, MW_COUNTER_Y + 0.4f, -22.0f, 14.0f, 0.5f);
+    /* loose rings on the floor and the counter */
+    for (int i = 0; i < MAX_STRAY; i++) {
+        const Stray *s = &g_stray[i];
+        draw_ring(g_ring_xs, pg_v3(s->x, s->y, s->z), s->yaw, s->tilt, s->tdir, 1.0f, s->color, 0);
+        mw_shadow(s->x, s->y - RING_T + 0.3f, s->z, 10.0f, 0.5f);
+    }
 }
 
 static void draw(bool active)
 {
-    draw_table(active);
-    if (!active) {
-        int step = g_nb > 9 ? 4 : 99;
-        for (int i = 0; i < g_nb; i++) if ((i % step) != 3) draw_bottle(&g_bt[i], true);
-        return;
+    draw_crate_back();
+    if (!active) { draw_lo_field(); draw_crate_front(); return; }
+    draw_field(true);
+    draw_crate_front();
+    /* glints on the nearest shoulders */
+    for (int i = 0; i < NG; i++) {
+        const Bottle *b = &g_bt[(NG - 1) * NG + i];
+        mw_shine(pg_v3(b->x, wy(b, 36.0f), b->z), 6.0f, 0.5f);
     }
-    for (int i = 0; i < g_nb; i++) draw_bottle(&g_bt[i], false);
     for (int i = 0; i < MAX_RINGS; i++) {
-        Ring *r = &g_rg[i];
-        if (r->st == R_FREE || (r->st == R_LEAVE && r->t < r->delay && false)) continue;
+        const Ring *r = &g_rg[i];
+        if (r->st != R_LOOSE && r->st != R_HOP && r->st != R_LEAVE && r->st != R_FADE) continue;
         if (r->scale <= 0.02f) continue;
-        draw_ring(g_ring_hi, r->p, r->yaw, r->tilt, r->tdir, r->scale, r->color);
-        if (r->st == R_LOOSE || r->st == R_SLIDE) mw_shadow(r->p.x, g_base + 0.35f, r->p.z, 13.0f * r->scale, 0.5f);
-        else if (r->st == R_LEAVE) mw_shadow(r->p.x, g_base + 0.35f, r->p.z, 14.0f * r->scale, 0.35f * r->scale);
+        draw_ring(r->st == R_LOOSE ? g_ring_loose : g_ring_fly, r->p, r->yaw, r->tilt, r->tdir, r->scale, r->color, 0);
     }
-    /* the golden jackpot glows, and bottles that still wait glow after a long while */
-    for (int i = 0; i < g_nb; i++) {
-        Bottle *b = &g_bt[i];
-        if (b->grow < 0.9f) continue;
-        PG_V3 top = pg_v3(b->x, neck_y(b) + 6.0f, b->z);
-        if (b->jack) {
-            float k = 0.7f + 0.3f * sinf(g_clock * 2.4f);
-            mw_sprite(pg3d_builtin(PG3D_TEX_GLOW), top, 50.0f * k, 50.0f * k, 0, pg_rgba(255, 210, 90, (uint8_t)(100 * k)), PG3D_ADDITIVE);
-        }
-        if (g_state == S_PLAY && g_idle > 40.0f && bottle_rings(i) == 0) {
-            float k = 0.5f + 0.5f * sinf(g_clock * 2.6f + (float)i);
-            float fade = clampf((g_idle - 40.0f) / 4.0f, 0, 1);
-            mw_sprite(pg3d_builtin(PG3D_TEX_GLOW), top, 48.0f, 48.0f, 0, pg_rgba(255, 236, 160, (uint8_t)((50 + 80 * k) * fade)), PG3D_ADDITIVE);
-        }
+    /* the gold halos pulse gently; every gold bottle that still waits */
+    for (int k = 0; k < NB; k++) {
+        const Bottle *b = &g_bt[k];
+        if (!b->gold || b->done) continue;
+        float ph = 0.5f + 0.5f * sinf(g_clock * 2.2f + (float)k * 0.7f);
+        PG_V3 top = pg_v3(b->x, neck_top(b) + 1.0f, b->z + 3.0f);
+        float sz = (b->jack ? 54.0f : 38.0f) * (0.88f + 0.12f * ph);
+        mw_sprite(pg3d_builtin(PG3D_TEX_GLOW), top, sz, sz, 0, pg_rgba(255, 176, 44, (uint8_t)(110 + 80 * ph)), PG3D_ADDITIVE);
+        mw_sprite(pg3d_builtin(PG3D_TEX_GLOW), top, sz * 2.0f, sz * 2.0f, 0, pg_rgba(255, 150, 30, (uint8_t)(40 + 34 * ph)), PG3D_ADDITIVE);
     }
-    for (int i = 0; i < 13; i++) {                                                 /* warm bulbs along the top of the panel */
-        float bx = -TABLE_HX + 2.0f + (float)i * (2.0f * (TABLE_HX - 2.0f) / 12.0f);
-        PG_V3 bp = pg_v3(bx, TABLE_TOP + 78.5f, BOARD_Z + 5.5f);
-        float tw = 0.78f + 0.22f * sinf(g_clock * 3.0f - (float)i * 0.8f);
-        mw_sprite(pg3d_builtin(PG3D_TEX_GLOW), bp, 26.0f, 26.0f, 0, pg_rgba(255, 190, 90, (uint8_t)(120 * tw)), PG3D_ADDITIVE);
-        mw_sprite(pg3d_builtin(PG3D_TEX_DISC), bp, 7.0f, 7.0f, 0, pg_rgba(255, 244, 200, (uint8_t)(255 * tw)), PG3D_ADDITIVE);
+    /* a few caps twinkle (slow, never flashing) */
+    for (int i = 0; i < NTW; i++) {
+        const Twinkle *w = &g_tw[i];
+        float k = sinf(PG_PI * w->t / w->dur); k *= k;
+        const Bottle *b = &g_bt[w->cell];
+        mw_sprite(pg3d_builtin(PG3D_TEX_STAR), pg_v3(b->x - 1.0f, neck_top(b) - 2.0f, b->z + 4.0f), 5.0f + 7.0f * k, 5.0f + 7.0f * k, 0.3f * (float)i,
+                  pg_rgba(255, 255, 255, (uint8_t)(210 * k)), PG3D_ADDITIVE);
     }
     draw_dressing();
 }
@@ -925,21 +938,22 @@ static void draw_ball(const MwBall *b)
     float s = b->r / MW_BALL_R;
     PG_V3 p = pg_v3(b->p.x, b->p.y - 4.0f * s, b->p.z);
     float tilt = amp * (0.17f + 0.07f * sinf(b->age * 9.0f));
-    draw_ring(g_ring_hi, p, yaw, tilt, b->age * 7.0f + (float)b->serial, s, b->color);
-    /* shadow on the table, the counter or the floor, whichever is below */
+    int col = k_ringmap[b->color & 3];
+    if (((b->serial >> 2) % 5u) == 4u) col = 3;
+    draw_ring(g_ring_fly, p, yaw, tilt, b->age * 7.0f + (float)b->serial, s, col, 0);
+    /* shadow on the counter or the floor (over the crate there is none: the field is bumpy) */
     float fy = -1;
-    if (fabsf(p.x) < TABLE_HX && fabsf(p.z - TABLE_ZC) < TABLE_HD && p.y > g_base) fy = g_base;
-    else if (p.z > -MW_COUNTER_D && p.z < 0 && p.y > MW_COUNTER_Y) fy = MW_COUNTER_Y;
-    else if (p.z <= -MW_COUNTER_D) fy = 0.0f;
+    if (p.z > -MW_COUNTER_D && p.z < 0 && p.y > MW_COUNTER_Y) fy = MW_COUNTER_Y;
+    else if (p.z <= -MW_COUNTER_D && fabsf(p.x) > CH + 4.0f) fy = 0.0f;
     if (fy >= 0) {
         float h = p.y - fy;
-        mw_shadow(p.x, fy + 0.4f, p.z, 15.0f * s * (1.0f + h * 0.004f), 0.55f / (1.0f + h / 80.0f));
+        mw_shadow(p.x, fy + 0.4f, p.z, 9.0f * s * (1.0f + h * 0.004f), 0.55f / (1.0f + h / 80.0f));
     }
 }
 
 const MwBooth mw_booth_rings = {
     "rings",
-    { { 196, 36, 112, 255 }, { 242, 214, 140, 255 }, { 104, 40, 92, 255 }, { 150, 30, 90, 255 } },
+    { { 200, 30, 40, 255 }, { 250, 246, 236, 255 }, { 52, 62, 86, 255 }, { 120, 24, 30, 255 } },
     init, shutdown, enter, update, ball, aim, hint, draw, draw_ball,
-    { { 0, 190, 135 }, { 0, 80, -190 }, 48 }
+    { { 0, 185, 120 }, { 0, 70, -170 }, 46 }
 };
