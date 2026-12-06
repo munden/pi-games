@@ -4,8 +4,9 @@
 
 #define KINDS 6
 #define SLOTS 7
-#define RAIL_Y  216.0f
-#define RAIL_Z   20.0f
+#define RAIL_Y  230.0f          /* inside the booth, high: the top edge of the play view */
+#define RAIL_Z  -72.0f
+#define HS        0.78f          /* hanging prizes are a little smaller than the ceremony plush */
 #define CORD      8.0f
 #define BUSY_S    2.5f
 #define SAVE_MAGIC 0x4D575031u        /* "MWP1" */
@@ -42,8 +43,8 @@ static void ell(MwiMB *b, PG_V3 c, float rx, float ry, float rz, float rot, int 
             mwi_mb_tri(b, a, d, e); mwi_mb_tri(b, a, e, c2);
         }
 }
-#define BIG(x, y, z, rx, ry, rz, rot, col) ell(&b, pg_v3(x, y, z), rx, ry, rz, rot, g_detail ? 12 : 8, g_detail ? 8 : 5, col)
-#define SML(x, y, z, rx, ry, rz, rot, col) ell(&b, pg_v3(x, y, z), rx, ry, rz, rot, g_detail ? 8 : 6, g_detail ? 6 : 3, col)
+#define BIG(x, y, z, rx, ry, rz, rot, col) ell(&b, pg_v3(x, y, z), rx, ry, rz, rot, g_detail ? 12 : 10, g_detail ? 8 : 6, col)
+#define SML(x, y, z, rx, ry, rz, rot, col) ell(&b, pg_v3(x, y, z), rx, ry, rz, rot, g_detail ? 8 : 7, g_detail ? 6 : 4, col)
 
 static PG_Mesh *build_plush(int kind, bool hi)
 {
@@ -93,7 +94,7 @@ static PG_Mesh *build_plush(int kind, bool hi)
         SML(-6, -14, 4, 4.6f, 2.2f, 6.0f, 0, o); SML(6, -14, 4, 4.6f, 2.2f, 6.0f, 0, o);
     } break;
     case 4: {                                                                    /* elephant */
-        PG_Color f = pg_rgb(118, 138, 172), f2 = pg_rgb(100, 120, 154), p = pg_rgb(196, 146, 156);
+        PG_Color f = pg_rgb(112, 138, 190), f2 = pg_rgb(92, 116, 168), p = pg_rgb(196, 146, 156);
         BIG(0, -3, 0, 11.5f, 12, 10, 0, f); BIG(0, 13, 1.5f, 10.2f, 9.6f, 9.2f, 0, f);
         SML(-13, 16, 0.5f, 8.2f, 8.8f, 2.0f, 0.22f, f2); SML(13, 16, 0.5f, 8.2f, 8.8f, 2.0f, -0.22f, f2);
         SML(-12.4f, 16, 2.0f, 5.6f, 6.4f, 1.0f, 0.22f, p); SML(12.4f, 16, 2.0f, 5.6f, 6.4f, 1.0f, -0.22f, p);
@@ -106,7 +107,7 @@ static PG_Mesh *build_plush(int kind, bool hi)
         BIG(0, 0, 0, 8.4f, 8.4f, 5.4f, 0, f);
         for (int k = 0; k < 5; k++) {
             float a = PG_PI * 0.5f + PG_TAU * (float)k / 5.0f, ca = cosf(a), sa = sinf(a);
-            ell(&b, pg_v3(ca * 11.0f, sa * 11.0f, 0), 4.6f, 9.4f, 3.9f, a - PG_PI * 0.5f, g_detail ? 8 : 6, g_detail ? 6 : 4, f);
+            ell(&b, pg_v3(ca * 11.0f, sa * 11.0f, 0), 4.6f, 9.4f, 3.9f, a - PG_PI * 0.5f, g_detail ? 8 : 7, g_detail ? 6 : 4, f);
             SML(ca * 11.0f, sa * 11.0f, 3.4f, 1.1f, 1.1f, 1.0f, 0, s); SML(ca * 17.0f, sa * 17.0f, 2.6f, 1.0f, 1.0f, 0.9f, 0, s);
         }
         SML(-3.4f, 2.6f, 5.0f, 1.5f, 1.7f, 1.2f, 0, dark); SML(3.4f, 2.6f, 5.0f, 1.5f, 1.7f, 1.2f, 0, dark);
@@ -133,7 +134,7 @@ static int g_combo;
 int  mw_prizes_won(void) { return g_total; }
 bool mw_prize_busy(void) { return g_busy > 0; }
 
-static float slot_x(int s) { return -114.0f + 38.0f * (float)s; }
+static float slot_x(int s) { return -120.0f + 40.0f * (float)s; }
 
 static void persist(void)
 {
@@ -179,7 +180,7 @@ void mw_cheer(PG_V3 at)
 
 static PG_V3 slot_origin(int slot, int kind, float sway)       /* where the plush origin hangs for this slot */
 {
-    float cs = cosf(sway), sn = sinf(sway), d = CORD + g_top[kind];
+    float cs = cosf(sway), sn = sinf(sway), d = (CORD + g_top[kind]) * HS;
     return pg_v3(slot_x(slot) + sn * d, RAIL_Y - cs * d, RAIL_Z);
 }
 
@@ -255,6 +256,7 @@ static void cord(PG_V3 a, PG_V3 b)
 
 static void draw_hanging(int slot, int kind, float scale, float sway, float yaw_extra)
 {
+    scale *= HS;
     float d = CORD + g_top[kind];
     PG_V3 pivot = pg_v3(slot_x(slot), RAIL_Y, RAIL_Z);
     PG_M4 m = pg_m4_mul(pg_m4_translate(pivot.x, pivot.y, pivot.z),
@@ -267,7 +269,7 @@ void mwi_prize_draw_row(void)
 {
     PG_M4 mr = pg_m4_translate(0, RAIL_Y + 1.0f, RAIL_Z);
     mw_mesh(g_rail, mw_tex(MW_TEX_WOOD_DARK), &mr, pg_rgb(255, 230, 210), 0);
-    cord(pg_v3(-132, RAIL_Y, RAIL_Z), pg_v3(-132, 238, RAIL_Z - 1)); cord(pg_v3(132, RAIL_Y, RAIL_Z), pg_v3(132, 238, RAIL_Z - 1));
+    cord(pg_v3(-132, RAIL_Y, RAIL_Z), pg_v3(-132, MW_CEIL_Y, RAIL_Z - 1)); cord(pg_v3(132, RAIL_Y, RAIL_Z), pg_v3(132, MW_CEIL_Y, RAIL_Z - 1));
     for (int i = 0; i < SLOTS; i++) {
         const Slot *s = &g_slot[i];
         if (s->on) {
@@ -277,7 +279,7 @@ void mwi_prize_draw_row(void)
         const Drop *dr = &g_drop[i];
         if (dr->on) {                                             /* the replaced prize swings off and shrinks away */
             float u = dr->t / 0.6f;
-            float sc = 1.0f - ease(u);
+            float sc = HS * (1.0f - ease(u));
             PG_V3 o = slot_origin(dr->slot, dr->kind, 0.0f);
             PG_M4 m = pg_m4_mul(pg_m4_translate(o.x, o.y - 40.0f * u * u, o.z + 30.0f * u), pg_m4_mul(pg_m4_rot_z(u * 1.2f), pg_m4_scale(sc, sc, sc)));
             mw_mesh(g_lo[dr->kind], mw_tex(MW_TEX_FELT), &m, pg_rgb(255, 255, 255), 0);
@@ -290,7 +292,7 @@ void mwi_prize_draw_flying(void)
     for (int i = 0; i < 2; i++) {
         const Fly *f = &g_fly[i];
         if (!f->on) continue;
-        const PG_V3 show = pg_v3(0, 138, 96);
+        const PG_V3 show = pg_v3(0, 146, 0);
         PG_V3 hang = slot_origin(f->slot, f->kind, 0.0f);
         PG_V3 p; float sx = 1, sy = 1, yaw = 0, sc = 1, tilt = 0;
         float t = f->t;
@@ -302,15 +304,15 @@ void mwi_prize_draw_flying(void)
         } else if (t < 1.50f) {                                    /* comes toward the child, turning once, calmly */
             float u = (t - 0.30f) / 1.20f, e = ease(u);
             p = pg_v3_lerp(a0, show, e); p.y += 14.0f * sinf(u * PG_PI);
-            sc = 0.7f + 0.85f * e; yaw = PG_TAU * e;
+            sc = 0.7f + 0.45f * e; yaw = PG_TAU * e;
             sy = 1.0f + 0.07f * sinf(u * PG_TAU * 2.0f);
         } else if (t < 1.78f) {                                    /* a proud little bounce */
             float u = (t - 1.50f) / 0.28f;
-            p = pg_v3(show.x, show.y + 5.0f * sinf(u * PG_PI), show.z); sc = 1.55f; sy = 1.0f + 0.08f * sinf(u * PG_TAU);
+            p = pg_v3(show.x, show.y + 5.0f * sinf(u * PG_PI), show.z); sc = 1.15f; sy = 1.0f + 0.08f * sinf(u * PG_TAU);
         } else {                                                   /* swings up to the rail */
             float u = (t - 1.78f) / 0.72f, e = ease(u);
             p = pg_v3_lerp(show, hang, e); p.y += 34.0f * sinf(u * PG_PI);
-            sc = 1.55f - 0.55f * e; tilt = 0.5f * sinf(u * PG_PI) * (1.0f - u);
+            sc = 1.15f - (1.15f - HS) * e; tilt = 0.5f * sinf(u * PG_PI) * (1.0f - u);
             yaw = 0.4f * sinf(u * PG_PI);
         }
         sx = 1.0f / sqrtf(sy);

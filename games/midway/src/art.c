@@ -523,6 +523,30 @@ static void build_walls(BoothArt *a, MwiMB *mb)
         add_grid(mb, pg_v3_add(o, pg_v3(0, 62, 0)), U, pg_v3(0, 5, 0), ncu, 1, 1, 1, n, gold_c(), gold_c(), false, 0.2f, 0.4f, false);
         add_grid(mb, pg_v3_add(o, pg_v3(0, 203, 0)), U, pg_v3(0, 5, 0), ncu, 1, 1, 1, n, gold_c(), gold_c(), false, 0.2f, 0.4f, false);
         add_piece(a->bg, &a->nbg, mb, MW_TEX_PAINT, fl, W);
+        /* a deep panel, mid-dark so that bright targets pop in front of it, framed in gold with a thin colour inlay */
+        {
+            float u0 = w == 0 ? 0.075f : 0.10f, u1 = 1.0f - u0;
+            PG_V3 po = pg_v3_add(o, pg_v3_scale(U, u0)), PU = pg_v3_scale(U, u1 - u0);
+            float y0 = 74.0f, y1 = 194.0f, fw = 4.0f;
+            PG_V3 up = pg_v3(0, 1, 0);
+            PG_Color dk = pg_rgb((uint8_t)(th->wall.r * 0.46f), (uint8_t)(th->wall.g * 0.46f), (uint8_t)(th->wall.b * 0.52f));
+            add_grid(mb, pg_v3_add(po, pg_v3_scale(up, y0)), PU, pg_v3(0, y1 - y0, 0), ncu, 2, 2, 2, n, dk, dk, false, 0, 1, false);
+            add_piece(a->bg, &a->nbg, mb, MW_TEX_STRIPES, fl, W);
+            PG_V3 po1 = pg_v3_add(po, pg_v3_scale(up, y0 - fw)), PU1 = PU;
+            float L = pg_v3_len(PU);
+            PG_V3 side = pg_v3_scale(PU, fw / L);
+            add_grid(mb, po1, PU1, pg_v3(0, fw, 0), ncu, 1, 1, 1, n, gold_c(), gold_c(), false, 0.2f, 0.4f, false);
+            add_grid(mb, pg_v3_add(po, pg_v3_scale(up, y1)), PU1, pg_v3(0, fw, 0), ncu, 1, 1, 1, n, gold_c(), gold_c(), false, 0.2f, 0.4f, false);
+            add_grid(mb, pg_v3_add(po1, pg_v3_scale(side, -1.0f)), side, pg_v3(0, y1 - y0 + 2 * fw, 0), 1, 1, 1, 1, n, gold_c(), gold_c(), false, 0.2f, 0.4f, false);
+            add_grid(mb, pg_v3_add(pg_v3_add(po1, PU1), pg_v3(0, 0, 0)), side, pg_v3(0, y1 - y0 + 2 * fw, 0), 1, 1, 1, 1, n, gold_c(), gold_c(), false, 0.2f, 0.4f, false);
+            /* inlay: a thin cream line inside the frame */
+            PG_Color inl = th->awning_b;
+            PG_V3 pi0 = pg_v3_add(po, pg_v3_add(pg_v3_scale(side, 1.2f), pg_v3_scale(up, y0 + 4.0f)));
+            PG_V3 piU = pg_v3_sub(PU, pg_v3_scale(side, 2.4f));
+            add_grid(mb, pi0, piU, pg_v3(0, 1.6f, 0), ncu, 1, 1, 1, n, inl, inl, false, 0.2f, 0.4f, false);
+            add_grid(mb, pg_v3_add(pi0, pg_v3(0, y1 - y0 - 5.6f, 0)), piU, pg_v3(0, 1.6f, 0), ncu, 1, 1, 1, n, inl, inl, false, 0.2f, 0.4f, false);
+            add_piece(a->bg, &a->nbg, mb, MW_TEX_PAINT, fl, W);
+        }
     }
     /* plank floor behind the counter, planks run across the booth */
     add_grid(mb, pg_v3(-MW_HALF_W, 0, -MW_COUNTER_D), pg_v3(2 * MW_HALF_W, 0, 0), pg_v3(0, 0, MW_BACK_Z + MW_COUNTER_D), 4, 4, 1, 2, pg_v3(0, 1, 0), W, W, false, 0, 1, false);
@@ -720,6 +744,30 @@ static void bulbs(float t, bool detailed)
     }
 }
 
+/* a second, inner string of bulbs along the top edge of the play view: swags between two hooks on the side walls */
+static PG_V3 swag(int i, int n)
+{
+    float f = (float)i / (float)n, x = -150.0f + 300.0f * f, e = 1.0f - (2 * f - 1) * (2 * f - 1);
+    return pg_v3(x, 206.0f - 9.0f * e, -26.0f);
+}
+static void inner_bulbs(float t, bool detailed)
+{
+    const int n = 12;
+    PG_Color wire = pg_rgb(40, 28, 24);
+    for (int i = 0; i < n; i++) {                                              /* the wire */
+        PG_V3 a = swag(i, n), b = swag(i + 1, n);
+        PG_Vertex v[4] = { { a.x, a.y + 0.5f, a.z, 0, 0, 1, 0, 0, wire }, { a.x, a.y - 0.5f, a.z, 0, 0, 1, 0, 1, wire }, { b.x, b.y - 0.5f, b.z, 0, 0, 1, 1, 1, wire }, { b.x, b.y + 0.5f, b.z, 0, 0, 1, 1, 0, wire } };
+        mw_tri(t_flat, &v[0], &v[1], &v[2], PG3D_UNLIT | PG3D_TWOSIDED | PG3D_NOFOG);
+        mw_tri(t_flat, &v[0], &v[2], &v[3], PG3D_UNLIT | PG3D_TWOSIDED | PG3D_NOFOG);
+    }
+    for (int i = 0; i <= n; i++) {
+        float lv = 0.72f + 0.28f * sinf(t * 2.0f - (float)i * 0.7f + 1.0f);
+        PG_V3 p = swag(i, n); p.y -= 3.0f;
+        mw_sprite(pg3d_builtin(PG3D_TEX_DISC), p, 5.5f, 5.5f, 0, pg_rgb((uint8_t)(255 * (0.85f + 0.15f * lv)), (uint8_t)(230 * (0.8f + 0.2f * lv)), (uint8_t)(160 * (0.7f + 0.3f * lv))), PG3D_NOFOG);
+        mw_sprite(pg3d_builtin(PG3D_TEX_GLOW), p, (detailed ? 32.0f : 24.0f) * (0.7f + 0.3f * lv), (detailed ? 32.0f : 24.0f) * (0.7f + 0.3f * lv), 0, pg_rgba(255, 196, 110, (uint8_t)(190 * lv)), PG3D_ADDITIVE);
+    }
+}
+
 void mwi_shell(int idx, bool detailed, float t)
 {
     if (idx < 0 || idx >= MWI_MAX_BOOTHS || !g_ba[idx].built) return;
@@ -736,6 +784,7 @@ void mwi_shell(int idx, bool detailed, float t)
     PG_M4 mr = pg_m4_translate(0, VAL_TOP + 1.0f, Z_FRONT + 1.0f);
     mw_mesh(a->fg[2].m, g_tex[a->fg[2].tex], &mr, a->fg[2].tint, a->fg[2].flags);
     bulbs(t, detailed);
+    inner_bulbs(t, detailed);
 }
 
 /* ================================================================= the dusk midway */
