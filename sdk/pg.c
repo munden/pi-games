@@ -3,7 +3,9 @@
  * Design notes
  *  - Every game draws into one fixed 960x540 render-target texture (the "canvas"). The
  *    SDK scales it to the real output (2x on 1080p, bilinear). This keeps physical sizes
- *    identical in every game and makes screenshots deterministic.
+ *    identical in every game and makes screenshots deterministic. A game may opt in to a
+ *    native 1920x1080 canvas (PG_Game.canvas_scale = 2): coordinates stay in 960x540 units
+ *    through a render scale of 2, and on a 1080p display the canvas is shown 1:1.
  *  - Touch is the only required input. Contacts are normalised, optionally corrected by
  *    a 2x3 affine calibration, mapped through the letterbox rect to canvas pixels and run
  *    through a small state machine that guarantees DOWN / HELD / UP are each seen by update().
@@ -35,6 +37,7 @@ static struct {
     SDL_Window    *win;
     SDL_Renderer  *ren;
     SDL_Texture   *canvas;
+    int            cscale;              /* canvas pixels per 960x540 unit: 1, or 2 (opt-in native 1080p) */
     SDL_Surface   *hsurf;               /* headless render surface */
     bool headless, fullscreen, windowed, show_fps, calibrate, setup, info_only;
     bool vsync, mouse_touch, quit, kms, seed_set, evdev, hide_cursor;
@@ -111,6 +114,12 @@ float        pg_time(void)      { return (float)G.tick * PG_DT; }
 float        pg_frame_ms(void)  { return G.frame_ms; }
 void         pg_quit(void)      { G.quit = true; }
 SDL_Texture *pg_canvas(void)    { return G.canvas; }
+int  pg_canvas_scale(void)      { return G.cscale > 1 ? G.cscale : 1; }
+void pg_canvas_restore(SDL_Renderer *r)
+{
+    SDL_SetRenderTarget(r, G.canvas);
+    if (G.cscale > 1) SDL_RenderSetScale(r, (float)G.cscale, (float)G.cscale);   /* a new target resets the scale to 1 */
+}
 
 /* ====================================================================== saves */
 static bool save_path(const char *name, char *out, size_t n, bool make_dirs)
@@ -547,7 +556,7 @@ static void remote_picture(void)
     SDL_SetRenderTarget(G.ren, remote_tex);
     SDL_RenderCopy(G.ren, G.canvas, NULL, NULL);
     if (SDL_RenderReadPixels(G.ren, NULL, SDL_PIXELFORMAT_ARGB8888, px, REMOTE_W * 4) == 0) pg_remote_frame(px, REMOTE_W, REMOTE_H);
-    SDL_SetRenderTarget(G.ren, G.canvas);
+    pg_canvas_restore(G.ren);
 }
 
 /* ========================================================= events and window */
@@ -1078,15 +1087,16 @@ static void save_rgb(const char *path, uint8_t *rgb, int w, int h)
 
 static void write_outputs(void)
 {
+    int cw = PG_W * pg_canvas_scale(), ch = PG_H * pg_canvas_scale();   /* a native 1080p game saves 1920x1080 */
     if (G.shot_path) {
-        uint8_t *rgb = capture_rgb(G.canvas, PG_W, PG_H);
-        if (rgb) { save_rgb(G.shot_path, rgb, PG_W, PG_H); free(rgb); }
+        uint8_t *rgb = capture_rgb(G.canvas, cw, ch);
+        if (rgb) { save_rgb(G.shot_path, rgb, cw, ch); free(rgb); }
     }
     if (G.icon_path) {
         SDL_Texture *icon = SDL_CreateTexture(G.ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, 256, 256);
         if (icon) {
             SDL_SetRenderTarget(G.ren, icon);
-            SDL_Rect src = { (PG_W - PG_H) / 2, 0, PG_H, PG_H };
+            SDL_Rect src = { (cw - ch) / 2, 0, ch, ch };
             SDL_RenderCopy(G.ren, G.canvas, &src, NULL);
             uint8_t *rgb = capture_rgb(icon, 256, 256);
             if (rgb) { save_rgb(G.icon_path, rgb, 256, 256); free(rgb); }
@@ -1426,7 +1436,7 @@ static bool init_video(const char *title)
     if (!(info.flags & SDL_RENDERER_TARGETTEXTURE)) { pg_log("renderer %s cannot render to textures", info.name); return false; }
     pg_log("video=%s renderer=%s vsync=%d headless=%d", drv ? drv : "?", info.name, G.vsync, G.headless);
 
-    G.canvas = SDL_CreateTexture(G.ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, PG_W, PG_H);
+    G.canvas = SDL_CreateTexture(G.ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, PG_W * G.cscale, PG_H * G.cscale);
     if (!G.canvas) { pg_log("canvas: %s", SDL_GetError()); return false; }
     SDL_SetTextureScaleMode(G.canvas, SDL_ScaleModeLinear);
     update_metrics();
@@ -1450,12 +1460,12 @@ static void render_frame(const PG_Game *g)
 {
     update_metrics();
     double t0 = now_s();
-    SDL_SetRenderTarget(G.ren, G.canvas);
+    pg_canvas_restore(G.ren);
     SDL_SetRenderDrawBlendMode(G.ren, SDL_BLENDMODE_NONE);
     SDL_SetRenderDrawColor(G.ren, 0, 0, 0, 255);
     SDL_RenderClear(G.ren);
     g->render(G.ren);
-    SDL_SetRenderTarget(G.ren, G.canvas);
+    pg_canvas_restore(G.ren);
     gate_draw(G.ren);
     pads_draw(G.ren);
     if (G.show_fps && !G.headless) pg_text(G.ren, 8, PG_H - 18, 2, pg_rgb(255, 255, 0), "%.1f MS", G.frame_ms);
@@ -1524,6 +1534,7 @@ int pg_run(const PG_Game *game, int argc, char **argv)
     if (G.script_path && !G.headless && G.max_frames == 0) pg_log("note: touch script without --frames runs until you quit");
 
     const PG_Game *g = G.calibrate ? &calib_game : game;
+    G.cscale = g->canvas_scale == 2 ? 2 : 1;
     if (!init_video(g->title ? g->title : "pi-games")) { if (SDL_WasInit(0)) SDL_Quit(); return 1; }
     pg_gfx_init(G.ren);
     pg3d_init(G.ren);
@@ -1537,7 +1548,7 @@ int pg_run(const PG_Game *game, int argc, char **argv)
     { const char *rm = getenv("PG_REMOTE"); if (rm && atoi(rm) != 0) { remote_on = pg_remote_start(g->id); if (remote_on) pg_log("web remote channel on"); } }
 
     int rc = 0;
-    SDL_SetRenderTarget(G.ren, G.canvas);
+    pg_canvas_restore(G.ren);
     if (g->init && g->init(G.ren) != 0) { pg_log("%s: init failed", g->id ? g->id : "game"); rc = 2; }
     else {
         main_loop(g);

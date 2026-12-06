@@ -85,9 +85,27 @@ tools/pg autostart on      # installs a systemd service that runs the touch menu
 tools/pg autostart off     # removes it
 ```
 If no Wi-Fi network is saved when the menu starts, it opens a Wi-Fi screen first: pick the network, type the password
-on the on-screen keyboard, press JOIN (or SKIP). Later, hold **both bottom corners** of the menu for 1.5 s: three hidden buttons appear for 10 s
-(**WI-FI**, **SCREEN** for the screen-fit and touch setup, **UPDATE** to pull and rebuild); tap one. Connecting uses `nmcli` (with
-`sudo -n` when available). Not yet verified on the device.
+on the on-screen keyboard, press JOIN (or SKIP). Connecting uses `nmcli` (with `sudo -n` when available). Not yet
+verified on the device.
+
+The menu's main screen has two glass bubbles: the **left** one holds the controller games (games tagged `controller`
+in their `game.ini`), the **right** one every touch game. Tap a bubble to open it, tap a game to play, tap the back
+bubble to close it. A bubble whose games are all unticked is left out, and the other moves to the middle.
+
+**Settings** (the small gear bubble, shown by default):
+- Tap a game's tile to tick it on or off. Unticked games are not shown in the bubbles.
+- **GEAR ON / GEAR OFF** shows or hides the gear bubble. With it hidden, hold **both bottom corners** of the menu for
+  1.5 s to open the settings (that hold works with the gear shown too).
+- **WI-FI**, **SCREEN** (screen fit and touch setup), **UPDATE** (pull and rebuild), **GAMEPAD** (section 7).
+- **DONE** goes back to the bubbles. The settings also close by themselves after 90 s untouched.
+
+The settings are saved in `~/.local/share/pi-games/saves/menu/settings.sav`, only when they change. New games start
+ticked.
+
+**Rescue reset:** hold one finger still anywhere in the menu for 25 s. A bubble grows from the finger until it fills
+the screen; at 15 s and at 20 s a chime and a banner warn (let go to cancel). At 25 s every setting goes back to its
+default: all games ticked, gear shown. Any finger anywhere counts, so it works even when the touch calibration is off
+and nothing else can be hit. It does not touch the screen-fit and touch calibration (use **SCREEN** for those).
 
 ## 7. Game controllers (PS5, Xbox, others): USB first, then Bluetooth
 
@@ -206,8 +224,8 @@ trigger presses). It is off by default.
 ## Web remote (see and touch the screen from a browser)
 
 While the menu runs (`pg menu`, or the autostart service) a small web server runs beside it. Open
-`http://<the Pi's address>:8080` on a phone or computer on the same network. The address is shown on the menu when
-you hold both bottom corners (the grown-up buttons), and by `tools/pg remote status`.
+`http://<the Pi's address>:8080` on a phone or computer on the same network. The address is shown at the top of the
+menu's settings, and by `tools/pg remote status`.
 
 - **Touch**: the page shows the screen (a small picture, a few times a second) and passes your taps and drags on,
   up to ten fingers. It works in the menu and in every game.

@@ -10,7 +10,7 @@ game testable headless and **deterministic**. Use it properly: it is also how yo
 | `--headless` | dummy audio/video, software renderer on a plain surface, exactly one tick per frame, no sleeping, RNG seeded to 1 |
 | `--frames N` | stop after N update ticks (60 per second) |
 | `--touch-script FILE` | inject fingers from a script (below) |
-| `--screenshot P.png` | write the last frame (960x540, `.png` or `.bmp`) |
+| `--screenshot P.png` | write the last frame (960x540, or 1920x1080 for a game with `canvas_scale = 2`; `.png` or `.bmp`) |
 | `--icon P.bmp` | write the 256x256 launcher icon (centre of the last frame) |
 | `--seed N` | seed `pg_rand` |
 | `--windowed` / `--fullscreen` | desktop development; the mouse acts as one finger when there is no touch screen |
