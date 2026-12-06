@@ -10,11 +10,11 @@
 #   pg installed                  what is installed
 #   pg setup                      fit the picture to the screen and calibrate touch (for the grown-up)
 #   pg autostart on|off           start the menu automatically at boot (systemd)
-#   pg update                     pull the latest games from the repository and rebuild (also in the menu: hold UPDATE)
-#   pg gamepad                    pair a Bluetooth PS5 / Xbox controller (also in the menu's hidden buttons)
+#   pg update                     pull the latest games from the repository and rebuild (also in the menu's settings)
+#   pg gamepad                    pair a Bluetooth PS5 / Xbox controller (also in the menu's settings)
 #   pg remote on|off|status       web remote: see and touch the screen from a browser at http://<pi address>:8080
-#   pg wifi                       on-screen Wi-Fi setup (network list + keyboard); also in the menu: hold WI-FI
-#   pg menu                       on-screen touch menu: tap a game to play, parent exit returns to the menu
+#   pg wifi                       on-screen Wi-Fi setup (network list + keyboard); also in the menu's settings
+#   pg menu                       on-screen menu: touch games and controller games in two bubbles, settings behind the gear
 #   pg run ID [game options]      run an installed game (cwd = its install directory)
 #   pg catalog                    JSON catalog of every valid game in this checkout
 #   pg validate [ID...]           check manifests (CI uses this)

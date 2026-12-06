@@ -1,45 +1,38 @@
-/* menu - the on-screen game picker for the easel. Every installed game is a cover-art card (the game's icon, full size,
- * on a slowly rocking game case) with its name underneath, all on ONE screen: no pages, nothing to scroll. Tap a card to
- * play. The menu does not start games itself: it prints the chosen id on stdout and exits 0; `tools/pg menu` runs the
- * game and then starts the menu again, so a parent leaving a game (both top corners) lands back here, and leaving the
- * menu the same way ends the loop.
- * Input list: file named by $PG_MENU_LIST, one "id<TAB>path/to/icon.bmp" per line; the name comes from the game.ini that
- * sits next to the icon. Up to 18 games fit (6 x 3); more than that are not shown (logged). */
-#include "pg.h"
+/* menu - the on-screen front door of the easel.
+ * Main screen (bubbles.c): two big glass bubbles. The right one holds every touch game, the left one every controller
+ * game (tagged `controller` in its game.ini). Tap a bubble: it opens to fill the screen and its games become cover-art
+ * cards; tap a card to play, or the back bubble to close it again. A small gear bubble opens the grown-up settings
+ * (settings.c): tick games on or off, show or hide the gear, Wi-Fi, screen, update, gamepad. With the gear hidden, hold
+ * both bottom corners for 1.5 s to get to the settings.
+ * Rescue: hold one finger still anywhere for 25 s. A bubble grows from it until it fills the screen; at 15 s and 20 s
+ * a chime and a banner warn, and at 25 s every setting goes back to its default (all games ticked, gear shown).
+ * The menu does not start games itself: it prints the chosen id (or @wifi, @setup, @update, @pad) on stdout and exits
+ * 0; `tools/pg menu` runs it and then starts the menu again, so a parent leaving a game (both top corners) lands back
+ * here, and leaving the menu the same way ends the loop.
+ * Input list: file named by $PG_MENU_LIST, one "id<TAB>path/to/icon.bmp" per line; the name and tags come from the
+ * game.ini that sits next to the icon. Up to 18 games are shown (more are logged and left out). */
+#include "menu.h"
 
 #include <ctype.h>
-#include <math.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 
-#define MAX_ITEMS 18
-#define MAX_SPARKS 64
 #define ICON 256
-#define GRID 6                          /* a card is a GRID x GRID quad mesh so the perspective rock looks right */
+#define HOLD_TICKS 90                    /* both bottom corners held for 1.5 s: the settings */
+#define RESCUE_SHOW 180                  /* one finger held still: the rescue bubble appears after 3 s, */
+#define RESCUE_WARN1 900                 /* warns at 15 s */
+#define RESCUE_WARN2 1200                /* and at 20 s, */
+#define RESCUE_RESET 1500                /* and at 25 s puts every setting back to its default */
+#define RESCUE_SLOP 48.0f                /* a finger that wanders further than this from where it pressed starts over */
+#define RESCUE_DONE 240                  /* how long "settings reset" stays up */
 
-typedef struct { char id[48], name[44]; SDL_Texture *tex; float phase, x, y; PG_Color tint; } Item;
-typedef struct { float x, y, vx, vy, life, hue; } Spark;
+Item items[MAX_ITEMS];
+int n_items;
+SDL_Texture *t_mask;
 
-static Item items[MAX_ITEMS];
-static int n_items;
-static SDL_Texture *t_mask;            /* white rounded square: shadows (black) and the sheen (additive copy) */
-static SDL_Texture *t_sheen;
-static float card_size, label_gap, pitch;
-static int label_scale;
-static int chosen = -1, chosen_t, idle_ticks;
-static Spark sparks[MAX_SPARKS];
-static int corner_hold, reveal;         /* grown-up tags: hidden until both bottom corners are held for 1.5 s */
-#define REVEAL_TICKS 600
-#define CORNER 96.0f       /* grown-up tags at the bottom: hold 1.5 s */
-#define TAG_Y 520.0f
-#define TAG_WIFI_X 225.0f
-#define TAG_SETUP_X 395.0f
-#define TAG_UPDATE_X 565.0f
-#define TAG_PAD_X 735.0f
-#define HOLD_TICKS 90
-extern const PG_Game wifi_game, padmenu_game, padmap_game;
-void pad_art(SDL_Renderer *r, float cx, float cy, float s, int style, uint32_t hl);
+static int corner_hold;
+static int hold_t[PG_MAX_TOUCH];         /* ticks each finger has been held still; -1: it already reset, wait for release */
+static float hold_x[PG_MAX_TOUCH], hold_y[PG_MAX_TOUCH];
+static int rescue_t, rescue_done;
+static float rescue_x = PG_W * 0.5f, rescue_y = PG_H * 0.5f;
 
 /* rounded-square coverage 0..1 for a pixel of an n x n image with corner radius rad */
 static float round_cov(int x, int y, int n, float rad)
@@ -50,9 +43,10 @@ static float round_cov(int x, int y, int n, float rad)
     return d <= -1 ? 1.0f : d >= 0 ? 0.0f : -d;
 }
 
-static void load_icon(SDL_Renderer *r, Item *it, const char *path)
+static int load_icon(SDL_Renderer *r, Item *it, const char *path)
 {
     PG_Image *im = pg_img_new(ICON, ICON, PG_RGB24(0x3A4270));
+    if (!im) return 1;
     SDL_Surface *s = SDL_LoadBMP(path);
     uint32_t sr = 0, sg = 0, sb = 0;
     if (s) {
@@ -72,7 +66,7 @@ static void load_icon(SDL_Renderer *r, Item *it, const char *path)
             uint32_t p = im->px[y * ICON + x];
             float rr = (float)((p >> 16) & 255), gg = (float)((p >> 8) & 255), bb = (float)(p & 255);
             sr += (uint32_t)rr; sg += (uint32_t)gg; sb += (uint32_t)bb;
-            float cov = round_cov(x, y, ICON, 30), in = round_cov(x, y, ICON, 30) - (x > 4 && y > 4 && x < ICON - 5 && y < ICON - 5 ? round_cov(x - 5, y - 5, ICON - 10, 26) : 0.0f);
+            float cov = round_cov(x, y, ICON, 30), in = cov - (x > 4 && y > 4 && x < ICON - 5 && y < ICON - 5 ? round_cov(x - 5, y - 5, ICON - 10, 26) : 0.0f);
             float edge = in > 0 ? in * 0.55f : 0.0f;                   /* a thin light rim, like the lip of a game case */
             float top = y < 90 ? (1.0f - (float)y / 90.0f) * 0.10f : 0.0f;  /* soft light from above */
             float k = edge + top;
@@ -84,10 +78,12 @@ static void load_icon(SDL_Renderer *r, Item *it, const char *path)
     uint32_t n = ICON * ICON;
     PG_Color avg = pg_rgb((uint8_t)(sr / n), (uint8_t)(sg / n), (uint8_t)(sb / n));
     it->tint = pg_color_lerp(avg, pg_rgb(255, 255, 255), 0.25f);
+    return it->tex ? 0 : 1;
 }
 
-/* the game's display name: `name = ...` in the game.ini next to the icon, else the id; upper case for the 5x7 font */
-static void load_name(Item *it, const char *icon_path)
+/* The game.ini next to the icon: `name = ...` (else the id), upper case for the 5x7 font; `tags = ...` with the word
+ * `controller` puts the game in the controller bubble. */
+static void load_ini(Item *it, const char *icon_path)
 {
     char p[600];
     snprintf(p, sizeof p, "%.580s", icon_path);
@@ -96,19 +92,26 @@ static void load_name(Item *it, const char *icon_path)
     size_t idn = strlen(it->id); if (idn > 40) idn = 40;
     memcpy(it->name, it->id, idn); it->name[idn] = 0;
     for (char *c = it->name; *c; c++) if (*c == '-') *c = ' ';
+    it->kind = KIND_TOUCH;
     FILE *f = fopen(p, "r");
     if (f) {
         char line[256];
         while (fgets(line, sizeof line, f)) {
-            if (strncmp(line, "name", 4)) continue;
+            bool is_name = !strncmp(line, "name", 4), is_tags = !strncmp(line, "tags", 4);
+            if (!is_name && !is_tags) continue;
             char *e = line + 4;
             while (*e == ' ' || *e == '\t') e++;
             if (*e != '=') continue;
             e++;
             while (*e == ' ' || *e == '\t') e++;
             e[strcspn(e, "\r\n")] = 0;
-            if (*e) snprintf(it->name, sizeof it->name, "%.40s", e);
-            break;
+            if (is_name) { if (*e) snprintf(it->name, sizeof it->name, "%.40s", e); continue; }
+            for (char *tok = e; *tok; ) {                        /* tags: comma separated words */
+                while (*tok == ' ' || *tok == ',') tok++;
+                size_t len = strcspn(tok, ", ");
+                if (len == 10 && !strncmp(tok, "controller", 10)) it->kind = KIND_PAD;
+                tok += len;
+            }
         }
         fclose(f);
     }
@@ -131,157 +134,52 @@ static int load_list(SDL_Renderer *r)
         ic[strcspn(ic, "\r\n")] = 0;
         Item *it = &items[n_items];
         snprintf(it->id, sizeof it->id, "%.47s", line);
-        load_icon(r, it, ic);
-        load_name(it, ic);
+        if (load_icon(r, it, ic) != 0) { fclose(f); return 1; }
+        load_ini(it, ic);
         it->phase = (float)n_items * 1.7f;
         n_items++;
     }
     fclose(f);
-    if (skipped) pg_log("menu: %d more game(s) do not fit on the screen and are not shown", skipped);
+    if (skipped) pg_log("menu: %d more game(s) do not fit and are not shown", skipped);
     return n_items ? 0 : 1;
 }
 
-/* everything on one screen: the grid grows with the number of games and the cards shrink to fit (never under 112 px) */
-static void layout(void)
+void menu_finish(const char *out)
 {
-    int cols, rows;
-    if (n_items <= 3)       { cols = n_items; rows = 1; card_size = 210; }
-    else if (n_items <= 4)  { cols = 4; rows = 1; card_size = 190; }
-    else if (n_items <= 8)  { cols = 4; rows = 2; card_size = 164; }
-    else if (n_items <= 10) { cols = 5; rows = 2; card_size = 152; }
-    else if (n_items <= 15) { cols = 5; rows = 3; card_size = 116; }
-    else                    { cols = 6; rows = 3; card_size = 112; }
-    label_scale = 2; label_gap = rows == 3 ? 8.0f : 12.0f;
-    float pitch_x = rows == 1 ? card_size + 40 : (cols >= 6 ? 152.0f : cols == 5 ? 178.0f : 212.0f);
-    pitch = pitch_x;
-    float cell_h = card_size + label_gap + 14.0f + (rows == 3 ? 14.0f : 28.0f);
-    float top = (PG_H - (float)rows * cell_h) * 0.5f + 14.0f;
-    if (rows == 2 && top < 100.0f) top = 100.0f;                           /* keep clear of the top corners: they are the gate's */
-    if (rows == 3) top = 66.0f;
-    for (int k = 0; k < n_items; k++) {
-        int row = k / cols, col = k % cols;
-        int in_row = (row == rows - 1) ? n_items - row * cols : cols;
-        if (in_row > cols) in_row = cols;
-        items[k].x = PG_W * 0.5f + ((float)col - (float)(in_row - 1) * 0.5f) * pitch_x;
-        items[k].y = top + (float)row * cell_h + card_size * 0.5f;
-    }
+    settings_flush();
+    printf("%s\n", out);
+    fflush(stdout);
+    pg_quit();
 }
 
-static int init(SDL_Renderer *r)
+void text_c(SDL_Renderer *r, float cx, float y, int scale, PG_Color c, const char *s)
 {
-    PG_Image *im = pg_img_new(64, 64, 0);
-    for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) im->px[y * 64 + x] = PG_ARGB((uint32_t)(round_cov(x, y, 64, 8) * 255.0f), 255, 255, 255);
-    t_mask = pg_texture_from_image(r, im, true);
-    t_sheen = pg_texture_from_image(r, im, true);
-    SDL_SetTextureBlendMode(t_sheen, SDL_BLENDMODE_ADD);
-    pg_img_free(im);
-    if (load_list(r) != 0) return 1;
-    layout();
-    return 0;
+    pg_text(r, cx - (float)pg_text_width_px(s, scale) * 0.5f, y, scale, c, "%s", s);
 }
 
-static void burst(float x, float y, int n)
+void panel(SDL_Renderer *r, float cx, float cy, float w, float h, float rad, PG_Color c)
 {
-    for (int i = 0, k = 0; i < MAX_SPARKS && k < n; i++) {
-        if (sparks[i].life > 0) continue;
-        float a = pg_rand_range(0, PG_TAU), s = pg_rand_range(60, 260);
-        sparks[i] = (Spark){ x, y, cosf(a) * s, sinf(a) * s - 80, 1.0f, pg_rand_range(0, 360) };
-        k++;
-    }
+    float hw = w * 0.5f - rad, hh = h * 0.5f - rad;
+    pg_rect(r, cx, cy, w - 2.0f * rad + 2.0f, h, 0, c);
+    pg_rect(r, cx, cy, w, h - 2.0f * rad + 2.0f, 0, c);
+    for (int k = 0; k < 4; k++) pg_disc(r, cx + (k & 1 ? hw : -hw), cy + (k & 2 ? hh : -hh), rad, c);
 }
 
-static void update(void)
-{
-    const PG_Touch *t = pg_touches();
-    bool any = false;
-    for (int i = 0; i < PG_MAX_TOUCH; i++) {
-        if (t[i].state == PG_TOUCH_NONE) continue;
-        any = true;
-        if (t[i].state != PG_TOUCH_DOWN || chosen >= 0) continue;
-        if (t[i].y > PG_H - CORNER && (t[i].x < CORNER || t[i].x > PG_W - CORNER)) continue;      /* grown-up corners */
-        if (reveal > 0 && fabsf(t[i].y - TAG_Y) < 30) continue;
-        if (t[i].y < CORNER && (t[i].x < CORNER || t[i].x > PG_W - CORNER)) continue;               /* the parent gate's corners */
-        float h = card_size * 0.5f + 6.0f;
-        for (int k = 0; k < n_items; k++)
-            if (fabsf(t[i].x - items[k].x) < h && t[i].y > items[k].y - h && t[i].y < items[k].y + h + label_gap + 16.0f) {
-                chosen = k; chosen_t = 0;
-                pg_sfx_sparkle(0.5f); burst(items[k].x, items[k].y, 26);      /* the one sound: a game was chosen */
-                break;
-            }
-    }
-    idle_ticks = any ? 0 : idle_ticks + 1;
-    bool bl = false, br = false;
-    const char *pick = NULL;
-    for (int i = 0; i < PG_MAX_TOUCH; i++) {
-        if (t[i].state == PG_TOUCH_NONE || t[i].state == PG_TOUCH_UP) continue;
-        if (t[i].y > PG_H - CORNER && t[i].x < CORNER) bl = true;
-        if (t[i].y > PG_H - CORNER && t[i].x > PG_W - CORNER) br = true;
-        if (reveal > 0 && t[i].state == PG_TOUCH_DOWN && fabsf(t[i].y - TAG_Y) < 30) {
-            if (fabsf(t[i].x - TAG_WIFI_X) < 80) pick = "@wifi";
-            else if (fabsf(t[i].x - TAG_SETUP_X) < 80) pick = "@setup";
-            else if (fabsf(t[i].x - TAG_UPDATE_X) < 80) pick = "@update";
-            else if (fabsf(t[i].x - TAG_PAD_X) < 80) pick = "@pad";
-        }
-    }
-    corner_hold = (bl && br) ? corner_hold + 1 : 0;
-    if (corner_hold == HOLD_TICKS) { reveal = REVEAL_TICKS; pg_sfx_tap(0.5f); }
-    if (reveal > 0) reveal--;
-    if (chosen < 0 && pick) {
-        printf("%s\n", pick);
-        fflush(stdout);
-        pg_quit();
-    }
-    for (int i = 0; i < MAX_SPARKS; i++) {
-        Spark *s = &sparks[i];
-        if (s->life <= 0) continue;
-        s->vy += 420 * PG_DT; s->x += s->vx * PG_DT; s->y += s->vy * PG_DT; s->life -= PG_DT * 1.3f;
-    }
-    if (chosen >= 0 && ++chosen_t >= 46) {
-        printf("%s\n", items[chosen].id);
-        fflush(stdout);
-        pg_quit();
-    }
-}
+static PG_Color shade(PG_Color c, float k) { return pg_rgb((uint8_t)((float)c.r * k), (uint8_t)((float)c.g * k), (uint8_t)((float)c.b * k)); }
 
-/* One face of a card: a size x size square centred on (cx,cy), rocked by `yaw` about its vertical axis and pushed
- * `depth` px back along its own normal, with a simple perspective. `sheen` (-1..2, or < -5 for none) is where a soft
- * highlight band crosses it. */
-static void card_face(SDL_Renderer *r, SDL_Texture *tex, float cx, float cy, float size, float yaw, float depth, PG_Color col, float sheen)
-{
-    SDL_Vertex v[(GRID + 1) * (GRID + 1)];
-    int idx[GRID * GRID * 6], ni = 0;
-    float h = size * 0.5f, cs = cosf(yaw), sn = sinf(yaw);
-    const float F = 620.0f;
-    for (int j = 0; j <= GRID; j++)
-        for (int i = 0; i <= GRID; i++) {
-            float u = (float)i / GRID, w = (float)j / GRID, lx = (u * 2 - 1) * h;
-            float x = lx * cs + depth * sn, z = lx * sn + depth * cs, p = F / (F + z);
-            SDL_Vertex *q = &v[j * (GRID + 1) + i];
-            q->position.x = cx + x * p; q->position.y = cy + (w * 2 - 1) * h * p;
-            q->tex_coord.x = u; q->tex_coord.y = w;
-            PG_Color c = col;
-            if (sheen > -5) {
-                float d = fabsf(u * 0.7f + w * 0.3f - sheen) / 0.22f;
-                c.a = (uint8_t)((d < 1 ? (1 - d) * (1 - d) : 0) * (float)col.a);
-            }
-            q->color = (SDL_Color){ c.r, c.g, c.b, c.a };
-        }
-    for (int j = 0; j < GRID; j++)
-        for (int i = 0; i < GRID; i++) {
-            int a = j * (GRID + 1) + i, b = a + 1, c = a + GRID + 1, d = c + 1;
-            idx[ni++] = a; idx[ni++] = b; idx[ni++] = c; idx[ni++] = b; idx[ni++] = d; idx[ni++] = c;
-        }
-    SDL_RenderGeometry(r, tex, v, (GRID + 1) * (GRID + 1), idx, ni);
-}
-
-static void backdrop(SDL_Renderer *r, float tm)
+void backdrop(SDL_Renderer *r, float tm, PG_Color tint, float k)
 {
     /* a deep evening gradient with slow drifting lights: a console dashboard, not a nursery */
-    const SDL_Color top = { 16, 20, 48, 255 }, mid = { 38, 30, 84, 255 }, bot = { 12, 14, 34, 255 };
+    PG_Color top = pg_rgb(16, 20, 48), mid = pg_rgb(38, 30, 84), bot = pg_rgb(12, 14, 34);
+    if (k > 0) {                                                 /* inside an opened bubble the sky takes its colour */
+        top = pg_color_lerp(top, shade(tint, 0.20f), k);
+        mid = pg_color_lerp(mid, shade(tint, 0.38f), k);
+        bot = pg_color_lerp(bot, shade(tint, 0.12f), k);
+    }
     SDL_Vertex v[6] = {
-        { { 0, 0 }, top, { 0, 0 } }, { { PG_W, 0 }, top, { 0, 0 } },
-        { { 0, PG_H * 0.62f }, mid, { 0, 0 } }, { { PG_W, PG_H * 0.62f }, mid, { 0, 0 } },
-        { { 0, PG_H }, bot, { 0, 0 } }, { { PG_W, PG_H }, bot, { 0, 0 } },
+        { { 0, 0 }, { top.r, top.g, top.b, 255 }, { 0, 0 } }, { { PG_W, 0 }, { top.r, top.g, top.b, 255 }, { 0, 0 } },
+        { { 0, PG_H * 0.62f }, { mid.r, mid.g, mid.b, 255 }, { 0, 0 } }, { { PG_W, PG_H * 0.62f }, { mid.r, mid.g, mid.b, 255 }, { 0, 0 } },
+        { { 0, PG_H }, { bot.r, bot.g, bot.b, 255 }, { 0, 0 } }, { { PG_W, PG_H }, { bot.r, bot.g, bot.b, 255 }, { 0, 0 } },
     };
     const int idx[12] = { 0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4 };
     SDL_RenderGeometry(r, NULL, v, 6, idx, 12);
@@ -298,85 +196,133 @@ static void backdrop(SDL_Renderer *r, float tm)
     }
 }
 
+/* ---------------------------------------------------------------- rescue */
+static void full_reset(void)
+{
+    settings_defaults();
+    bubbles_layout();
+    bubbles_home();
+    pg_log("menu: rescue reset, every setting is back to its default");
+}
+
+/* The finger held still the longest drives the rescue. Any finger counts, on any screen of the menu, so it works even
+ * if the touch calibration is off and nothing else can be hit. */
+static void rescue_update(const PG_Touch *t)
+{
+    int best = -1, bt = 0, prev = rescue_t;
+    for (int i = 0; i < PG_MAX_TOUCH; i++) {
+        if (t[i].state == PG_TOUCH_NONE || t[i].state == PG_TOUCH_UP) { hold_t[i] = 0; continue; }
+        if (t[i].state == PG_TOUCH_DOWN) { hold_t[i] = 1; hold_x[i] = t[i].x; hold_y[i] = t[i].y; }
+        else if (hold_t[i] >= 0) {
+            if (hypotf(t[i].x - hold_x[i], t[i].y - hold_y[i]) > RESCUE_SLOP) { hold_t[i] = 1; hold_x[i] = t[i].x; hold_y[i] = t[i].y; }
+            else hold_t[i]++;
+        }
+        if (hold_t[i] > bt) { bt = hold_t[i]; best = i; }
+    }
+    rescue_t = bt;
+    if (best >= 0) { rescue_x = t[best].x; rescue_y = t[best].y; }
+    if (prev < RESCUE_WARN1 && rescue_t >= RESCUE_WARN1) pg_sfx_chime(4, 0.5f);       /* first warning */
+    if (prev < RESCUE_WARN2 && rescue_t >= RESCUE_WARN2) pg_sfx_chime(2, 0.55f);      /* second warning */
+    if (rescue_t >= RESCUE_RESET && best >= 0) {
+        full_reset();
+        hold_t[best] = -1;                                       /* one reset per hold: let go to start another */
+        rescue_t = 0;
+        rescue_done = RESCUE_DONE;
+        pg_sfx_sparkle(0.6f);
+    }
+    if (rescue_done > 0) rescue_done--;
+}
+
+static void rescue_render(SDL_Renderer *r)
+{
+    bool growing = rescue_t >= RESCUE_SHOW, after = rescue_done > RESCUE_DONE - 60;
+    if (growing || after) {
+        float k = growing ? (float)(rescue_t - RESCUE_SHOW) / (float)(RESCUE_RESET - RESCUE_SHOW) : 1.0f;
+        float fade = growing ? 1.0f : (float)(rescue_done - (RESCUE_DONE - 60)) / 60.0f;    /* the full bubble melts away */
+        float warn = growing ? fminf(1.0f, fmaxf(0.0f, (float)(rescue_t - RESCUE_WARN1) / (float)(RESCUE_RESET - RESCUE_WARN1))) : 1.0f;
+        float dx = fmaxf(rescue_x, PG_W - rescue_x), dy = fmaxf(rescue_y, PG_H - rescue_y);
+        float full = hypotf(dx, dy) + 40.0f;                     /* big enough to cover every corner of the screen */
+        float rad = 40.0f + (full - 40.0f) * powf(k, 1.6f);
+        PG_Color tint = pg_color_lerp(pg_rgb(80, 200, 255), pg_rgb(255, 150, 70), warn);     /* cool blue, warming to amber */
+        bubble_draw(r, rescue_x, rescue_y, rad, tint, (0.30f + 0.45f * k) * fade, (1.0f - 0.5f * k) * fade);
+    }
+    if (rescue_t >= RESCUE_WARN1) {
+        int secs = (RESCUE_RESET - rescue_t + 59) / 60;
+        float a = fminf(1.0f, (float)(rescue_t - RESCUE_WARN1) / 20.0f);
+        bool second = rescue_t >= RESCUE_WARN2;
+        char buf[64];
+        panel(r, 480, 270, 760, 150, 18, second ? pg_rgb(110, 46, 30) : pg_rgb(34, 40, 90));
+        snprintf(buf, sizeof buf, "RESET IN %d", secs);
+        text_c(r, 480, 214, 5, pg_rgba(255, second ? 210 : 235, second ? 150 : 255, (uint8_t)(255.0f * a)), buf);
+        text_c(r, 480, 274, 2, pg_rgba(235, 240, 255, (uint8_t)(255.0f * a)), "KEEP HOLDING TO PUT EVERY SETTING BACK TO DEFAULT");
+        text_c(r, 480, 298, 2, pg_rgba(180, 190, 230, (uint8_t)(255.0f * a)), "ALL GAMES TICKED, SETTINGS BUBBLE SHOWN. LET GO TO CANCEL");
+    } else if (rescue_done > 0) {
+        float a = fminf(1.0f, (float)rescue_done / 30.0f);
+        panel(r, 480, 270, 760, 130, 18, pg_rgb(30, 90, 70));
+        text_c(r, 480, 226, 5, pg_rgba(235, 255, 240, (uint8_t)(255.0f * a)), "SETTINGS RESET");
+        text_c(r, 480, 288, 2, pg_rgba(200, 240, 215, (uint8_t)(255.0f * a)), "ALL GAMES ARE TICKED AND THE SETTINGS BUBBLE IS BACK");
+    }
+}
+
+/* ------------------------------------------------------------- the game */
+static int init(SDL_Renderer *r)
+{
+    PG_Image *im = pg_img_new(64, 64, 0);
+    if (!im) return 1;
+    for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) im->px[y * 64 + x] = PG_ARGB((uint32_t)(round_cov(x, y, 64, 8) * 255.0f), 255, 255, 255);
+    t_mask = pg_texture_from_image(r, im, true);
+    pg_img_free(im);
+    if (!t_mask || load_list(r) != 0) return 1;
+    settings_load();
+    return bubbles_init(r);
+}
+
+static void update(void)
+{
+    const PG_Touch *t = pg_touches();
+    rescue_update(t);
+    if (settings_is_open()) { corner_hold = 0; settings_update(); return; }
+    bool bl = false, br = false;                                 /* grown-up hold: both bottom corners for 1.5 s */
+    for (int i = 0; i < PG_MAX_TOUCH; i++) {
+        if (t[i].state == PG_TOUCH_NONE || t[i].state == PG_TOUCH_UP || t[i].y <= PG_H - CORNER) continue;
+        if (t[i].x < CORNER) bl = true;
+        if (t[i].x > PG_W - CORNER) br = true;
+    }
+    corner_hold = (bl && br) ? corner_hold + 1 : 0;
+    if (corner_hold == HOLD_TICKS && !bubbles_launching()) { settings_open(); pg_sfx_tap(0.5f); return; }
+    bubbles_update();
+}
+
 static void render(SDL_Renderer *r)
 {
-    float tm = pg_time();
-    float sel = chosen >= 0 ? fminf((float)chosen_t / 26.0f, 1.0f) : 0.0f;
-    sel = sel * sel * (3 - 2 * sel);
-    backdrop(r, tm);
-    int hint = (idle_ticks > 150 && chosen < 0 && n_items > 0) ? ((idle_ticks - 150) / 110) % n_items : -1;   /* cards take turns */
-    float hint_k = hint >= 0 ? sinf(PG_PI * (float)((idle_ticks - 150) % 110) / 110.0f) : 0.0f;
-    for (int pass = 0; pass < 2; pass++)
-        for (int k = 0; k < n_items; k++) {
-            const Item *it = &items[k];
-            bool me = k == chosen;
-            if ((pass == 1) != me) continue;                      /* the chosen card is drawn last, on top */
-            float fade = me ? 1.0f : 1.0f - 0.8f * sel;
-            float x = it->x, y = it->y + sinf(tm * 1.1f + it->phase) * 2.5f, size = card_size;
-            float yaw = sinf(tm * 0.55f + it->phase) * 0.20f;
-            if (k == hint) { size *= 1.0f + 0.10f * hint_k; y -= 10.0f * hint_k; }
-            if (me) {
-                x += (PG_W * 0.5f - x) * sel; y += (PG_H * 0.5f - 6.0f - y) * sel;
-                size += (330.0f - size) * sel; yaw *= 1.0f - sel;
-            }
-            uint8_t a = (uint8_t)(255.0f * fade);
-            card_face(r, t_mask, x + size * 0.05f, y + size * 0.08f, size * 1.04f, yaw, 0, pg_rgba(0, 0, 0, (uint8_t)(80.0f * fade)), -9);
-            card_face(r, t_mask, x + size * 0.02f, y + size * 0.04f, size * 1.02f, yaw, 0, pg_rgba(0, 0, 0, (uint8_t)(70.0f * fade)), -9);
-            PG_Color side = pg_color_lerp(it->tint, pg_rgb(10, 12, 30), 0.55f); side.a = a;
-            card_face(r, t_mask, x, y, size, yaw, size * 0.09f, side, -9);            /* the back of the case shows as its edge */
-            uint8_t lit = (uint8_t)(232.0f + 23.0f * cosf(yaw * 4.0f));
-            card_face(r, it->tex, x, y, size, yaw, 0, pg_rgba(lit, lit, lit, a), -9);
-            float sweep = fmodf(tm * 0.22f + it->phase * 0.37f, 2.6f) - 0.6f;         /* a slow highlight crosses each cover now and then */
-            if (k == hint) sweep = -0.3f + 1.6f * (float)((idle_ticks - 150) % 110) / 110.0f;
-            if (sweep > -0.3f && sweep < 1.3f) card_face(r, t_sheen, x, y, size, yaw, 0, pg_rgba(255, 255, 255, (uint8_t)(70.0f * fade)), sweep);
-            if (!me || sel < 0.5f) {
-                float la = me ? 1.0f - sel * 2.0f : fade;
-                int ls = pg_text_width_px(it->name, label_scale) > (int)pitch - 12 ? 1 : label_scale;    /* long names step down a size */
-                float lw = (float)pg_text_width_px(it->name, ls);
-                pg_text(r, it->x - lw * 0.5f, it->y + card_size * 0.5f + label_gap + (ls == 1 ? 3.0f : 0.0f), ls, pg_rgba(232, 238, 255, (uint8_t)(235.0f * la)), "%s", it->name);
-            }
-        }
-    for (int i = 0; i < MAX_SPARKS; i++) {
-        const Spark *s = &sparks[i];
-        if (s->life <= 0) continue;
-        PG_Color c = pg_hsv(s->hue, 0.5f, 1.0f);
-        float k = s->life > 0.3f ? 1.0f : s->life / 0.3f;
-        pg_glow(r, s->x, s->y, 16 * k, pg_alpha(c, 0.7f));
-        pg_disc(r, s->x, s->y, 3.5f * k, c);
-    }
+    bool in_settings = settings_is_open();
+    if (in_settings) settings_render(r); else bubbles_render(r);
     const PG_Touch *t = pg_touches();
     for (int i = 0; i < PG_MAX_TOUCH; i++)
         if (t[i].state != PG_TOUCH_NONE && t[i].state != PG_TOUCH_UP) pg_glow(r, t[i].x, t[i].y, 46, pg_rgba(150, 190, 255, 120));
-    /* grown-up tags: invisible until both bottom corners have been held for 1.5 s, then shown for 10 s */
-    if (corner_hold > 10 && reveal == 0) {
-        float k = (float)corner_hold / HOLD_TICKS;
-        pg_ring(r, 44, PG_H - 44, 12 + 26 * k, 5, pg_rgba(255, 255, 255, 170));
-        pg_ring(r, PG_W - 44, PG_H - 44, 12 + 26 * k, 5, pg_rgba(255, 255, 255, 170));
-    }
-    if (reveal > 0) {
-        const float tx[4] = { TAG_WIFI_X, TAG_SETUP_X, TAG_UPDATE_X, TAG_PAD_X };
-        const char *tl[4] = { "WI-FI", "SCREEN", "UPDATE", "GAMEPAD" };
-        const char *url = getenv("PG_REMOTE_URL");            /* set by tools/pg while the web remote runs */
-        if (url && *url && strlen(url) < 60) {
-            float w = (float)pg_text_width_px(url, 3) + 150;
-            pg_rect(r, PG_W * 0.5f, TAG_Y - 62, w, 40, 0, pg_rgba(30, 36, 70, 235));
-            pg_text(r, PG_W * 0.5f - w * 0.5f + 12, TAG_Y - 72, 3, pg_rgb(150, 200, 255), "REMOTE %s", url);
-        }
-        for (int k = 0; k < 4; k++) {
-            pg_rect(r, tx[k], TAG_Y - 4, 150, 44, 0, pg_rgba(30, 36, 70, 235));
-            pg_text(r, tx[k] - (float)pg_text_width_px(tl[k], 3) * 0.5f, TAG_Y - 14, 3, pg_rgb(235, 240, 255), "%s", tl[k]);
+    if (!in_settings) {
+        if (corner_hold > 10) {                                  /* the hold fills two rings, one per corner */
+            float k = (float)corner_hold / HOLD_TICKS;
+            pg_ring(r, 44, PG_H - 44, 12 + 26 * k, 5, pg_rgba(255, 255, 255, 170));
+            pg_ring(r, PG_W - 44, PG_H - 44, 12 + 26 * k, 5, pg_rgba(255, 255, 255, 170));
+        } else if (!settings_gear_shown()) {                     /* gear hidden: two faint marks remind the grown-up */
+            pg_ring(r, 0, PG_H, 40, 3, pg_rgba(190, 200, 255, 46));
+            pg_ring(r, PG_W, PG_H, 40, 3, pg_rgba(190, 200, 255, 46));
         }
     }
+    rescue_render(r);
 }
 
 static void shutdown(void)
 {
-    for (int i = 0; i < n_items; i++) if (items[i].tex) SDL_DestroyTexture(items[i].tex);
-    if (t_mask) SDL_DestroyTexture(t_mask);
-    if (t_sheen) SDL_DestroyTexture(t_sheen);
+    settings_flush();
+    bubbles_shutdown();
+    for (int i = 0; i < n_items; i++) if (items[i].tex) { SDL_DestroyTexture(items[i].tex); items[i].tex = NULL; }
+    if (t_mask) { SDL_DestroyTexture(t_mask); t_mask = NULL; }
 }
 
 static const PG_Game game = { "menu", "Games", init, update, render, shutdown };
+
 /* Message / progress screen shown while tools/pg works. Text from $PG_MENU_MSG ('|' splits lines). If $PG_MENU_LOG names
  * a log file it is re-read twice a second: lines "== TOTAL n" and "== words" set the step, lines starting "cc " are counted
  * as build progress, and the last lines are shown, so the grown-up can see it is alive and how far it is. */
