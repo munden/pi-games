@@ -7,7 +7,8 @@
 #include "core.h"
 #include <string.h>
 
-static const MwBooth *const g_booths[] = { &mw_booth_bottles, &mw_booth_balloons, &mw_booth_rings, &mw_booth_frogs, &mw_booth_fuzzy, &mw_booth_ducks, &mw_booth_fishbowl, &mw_booth_skeeball, &mw_booth_plinko, &mw_booth_baskets, &mw_booth_cans, &mw_booth_striker, &mw_booth_plates, &mw_booth_holes, &mw_booth_hoops, &mw_booth_wiffle };
+static const MwBooth *const g_booths[] = { &mw_booth_bottles, &mw_booth_balloons, &mw_booth_rings, &mw_booth_frogs, &mw_booth_fuzzy, &mw_booth_ducks, &mw_booth_fishbowl, &mw_booth_skeeball, &mw_booth_plinko, &mw_booth_baskets, &mw_booth_cans, &mw_booth_striker, &mw_booth_plates, &mw_booth_holes, &mw_booth_hoops, &mw_booth_wiffle,
+    &mw_booth_tictactoe, &mw_booth_knockdown, &mw_booth_gallery, &mw_booth_nest, &mw_booth_bounce };
 #define NB ((int)(sizeof g_booths / sizeof g_booths[0]))
 
 /* ------------------------------------------------------------------ camera: the child standing at the counter */
