@@ -7,7 +7,7 @@
 #include "core.h"
 #include <string.h>
 
-static const MwBooth *const g_booths[] = { &mw_booth_bottles, &mw_booth_balloons, &mw_booth_rings };
+static const MwBooth *const g_booths[] = { &mw_booth_bottles, &mw_booth_balloons, &mw_booth_rings, &mw_booth_frogs, &mw_booth_fuzzy, &mw_booth_ducks };
 #define NB ((int)(sizeof g_booths / sizeof g_booths[0]))
 
 /* ------------------------------------------------------------------ camera: the child standing at the counter */

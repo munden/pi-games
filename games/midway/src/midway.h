@@ -111,7 +111,7 @@ typedef struct MwBooth {
 } MwBooth;
 
 /* One of these per booth file; main.c lists them in the street order. */
-extern const MwBooth mw_booth_bottles, mw_booth_balloons, mw_booth_rings;
+extern const MwBooth mw_booth_bottles, mw_booth_balloons, mw_booth_rings, mw_booth_frogs, mw_booth_fuzzy, mw_booth_ducks;
 
 /* ------------------------------------------------------------------ drawing in booth space (art.c) */
 /* Same meaning as the pg3d_* calls, but in the space of the booth being drawn. */
