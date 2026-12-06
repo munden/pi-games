@@ -185,6 +185,7 @@ typedef struct MwBody {
     float  still;                      /* seconds it has been nearly at rest while awake */
     float  knock;                      /* strongest impact speed felt this tick, cm/s (for sounds; reset every step) */
     int    user;
+    PG_V3  com;                        /* private to phys3.c: centre of mass relative to the body origin, body frame */
 } MwBody;
 
 typedef struct MwWorld {
