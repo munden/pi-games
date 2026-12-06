@@ -79,6 +79,13 @@ typedef struct MwTheme {
     PG_Color trim;                    /* posts, counter skirt */
 } MwTheme;
 
+/* The PLAY VIEW of a booth: once the player has arrived, the camera calmly leans in over the counter to this view,
+ * so that the targets are BIG on screen (the child throws a real ball through a 27" frame: a target under ~90 px
+ * is too small).  Leave fov_deg 0 for the default: eye (0,128,150), target (0,135,-380), fov 50.  With the default
+ * a 40 cm thing at z=-150 is about 80 px tall and the visible width there is about +-250 cm... so in practice the
+ * side walls bound it: design for x -150..150.  The counter top front edge stays near 80% down the screen. */
+typedef struct MwView { PG_V3 eye, target; float fov_deg; } MwView;
+
 typedef struct MwBooth {
     const char *id;                   /* "bottles" */
     MwTheme theme;
@@ -100,6 +107,7 @@ typedef struct MwBooth {
     void (*draw)(bool active);
     /* Draw one thrown ball yourself (rings, bean bags, darts).  NULL = the core draws a glossy play ball. */
     void (*draw_ball)(const MwBall *b);
+    MwView view;                      /* the play view (see MwView); fov_deg 0 = default */
 } MwBooth;
 
 /* One of these per booth file; main.c lists them in the street order. */

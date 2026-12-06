@@ -36,7 +36,7 @@ void  mwi_sign(PG_V3 pos, float yaw, float roll, float scale, bool right);
 PG_Tex mwi_tex_ring(void);
 PG_Tex mwi_tex_flat(void);                              /* white for vertex-coloured geometry */
 PG_Mesh *mwi_ball_lo(void);                             /* 10x7 ball for distant balls */
-void  mwi_ghost_ball(PG_V3 p, float r, PG_Color tint);
+void  mwi_ghost_ball(PG_V3 p, float r, PG_Color tint);                 /* translucent ball for the idle cue */
 
 /* ---- ball.c */
 void mwi_balls_clear(void);
@@ -62,6 +62,7 @@ void mwi_prize_init(void);
 void mwi_prize_shutdown(void);
 void mwi_prize_clear(void);                         /* a walk begins: flying prizes land at once */
 void mwi_prize_update(void);
-void mwi_prize_draw(void);                          /* hanging row + flying plush, in camera-attached space */
+void mwi_prize_draw_row(void);                      /* rail + hanging prizes, in the space of the booth being drawn */
+void mwi_prize_draw_flying(void);                   /* the prize of the ceremony, in the space of the booth the child stands at */
 
 #endif
