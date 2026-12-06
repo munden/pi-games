@@ -600,7 +600,15 @@ void br_input_read(BR_Input *in, BR_Controls *out)
         br_auto_controls(br_player(), out);
         return;
     }
+    /* the pad in use: the one driving stays the driver; another pad takes over when it is used (a Bluetooth pad may sit in any slot) */
+    static int drv = -1;
+    if (drv >= 0 && !pg_pad(drv)->connected) drv = -1;
     for (int i = 0; i < PG_MAX_PADS; i++) {
+        const PG_Pad *q = pg_pad(i);
+        if (!q->connected || i == drv) continue;
+        if (drv < 0 || q->pressed || q->rt > 0.5f || q->lt > 0.5f) { drv = i; break; }
+    }
+    for (int i = drv; i >= 0 && i == drv; i++) {
         const PG_Pad *p = pg_pad(i);
         if (!p->connected) continue;
         in->connected = 1; in->pad = i;
