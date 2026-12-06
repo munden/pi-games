@@ -712,9 +712,12 @@ static void make_sign(int left)
     g_sign_side[left] = mwi_mb_finish(&mb);
 }
 
-void mwi_sign(PG_V3 pos, float yaw, float roll, float scale, bool right)
+void mwi_sign(PG_V3 pos, PG_V3 cam_right, PG_V3 cam_up, float yaw, float roll, float scale, bool right)
 {
-    PG_M4 m = pg_m4_mul(pg_m4_translate(pos.x, pos.y, pos.z), pg_m4_mul(pg_m4_rot_y(yaw), pg_m4_mul(pg_m4_rot_z(roll), pg_m4_scale(scale, scale, scale))));
+    /* stand the sign in the camera's own frame, so that it looks the same whatever the booth's play view is */
+    PG_V3 f = pg_v3_cross(cam_right, cam_up);                            /* towards the camera */
+    float cyaw = atan2f(f.x, f.z), cpitch = -asinf(f.y > 1 ? 1 : f.y < -1 ? -1 : f.y);
+    PG_M4 m = pg_m4_mul(pg_m4_translate(pos.x, pos.y, pos.z), pg_m4_mul(pg_m4_mul(pg_m4_rot_y(cyaw), pg_m4_mul(pg_m4_rot_x(cpitch), pg_m4_rot_y(yaw))), pg_m4_mul(pg_m4_rot_z(roll), pg_m4_scale(scale, scale, scale))));
     int k = right ? 0 : 1;
     pg3d_mesh(g_sign_face[k], t_arrow, &m, pg_rgb(255, 255, 255), 0);
     pg3d_mesh(g_sign_side[k], g_tex[MW_TEX_WOOD_DARK], &m, pg_rgb(255, 255, 255), 0);

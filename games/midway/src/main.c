@@ -26,6 +26,7 @@ static int   g_cur;                   /* booth the child stands at (or leaves fr
 static int   g_walk_dir;              /* 0 standing, +-1 walking */
 static float g_walk_t;
 static float g_lean;                  /* 0 = street view, 1 = the booth's play view */
+static bool  g_chain;                 /* walking on past a booth because the sign is still held */
 static int   g_pre_dir;               /* +-1: leaning back out before a walk */
 
 static MwView play_view(int i)
@@ -40,7 +41,7 @@ static void cam_update(void)
     float t = pg_time(), bob = 0;
     if (g_walk_dir) {
         float u = g_walk_t / WALK_SECS; u = u > 1 ? 1 : u;
-        float e = u * u * (3 - 2 * u);
+        float e = g_chain ? u : u * u * (3 - 2 * u);                     /* a continued stroll does not stop and start */
         g_cam_x = ((float)g_cur + (float)g_walk_dir * e) * MW_BOOTH_PITCH;
         bob = 2.2f * sinf(u * PG_PI * 6.0f) * sinf(u * PG_PI);
     } else g_cam_x = (float)g_cur * MW_BOOTH_PITCH;
@@ -106,7 +107,7 @@ static void draw_signs(float t)
         PG_V3 pos = pg_v3_add(g_cam.eye, pg_v3_add(pg_v3_scale(b.fwd, SIGN_DEPTH), pg_v3_add(pg_v3_scale(b.right, (sx - PG_W * 0.5f) * k), pg_v3_scale(b.up, (PG_H * 0.5f - sy) * k))));
         float roll = sinf(g_wiggle[s] * 38.0f) * 0.17f * expf(-g_wiggle[s] * 5.0f);
         float sc = SIGN_W * SIGN_DEPTH / (48.0f * b.focal);
-        mwi_sign(pos, s == 0 ? 0.30f : -0.30f, roll, sc, s == 1);
+        mwi_sign(pos, b.right, b.up, s == 0 ? 0.30f : -0.30f, roll, sc, s == 1);
     }
 }
 
@@ -134,6 +135,17 @@ static float  g_last_x, g_last_y;
 static int    g_idle;                 /* ticks since the last throw or arrival */
 
 static bool busy(void) { return g_walk_dir != 0 || g_pre_dir != 0; }
+
+/* a finger that started this walk and still rests on its sign keeps the walk going past the next booth */
+static bool still_held(int dir)
+{
+    const PG_Touch *t = pg_touches();
+    int s = dir < 0 ? 0 : 1;
+    for (int i = 0; i < PG_MAX_TOUCH; i++)
+        if (g_f[i].consumed && g_f[i].sign == s && t[i].state == PG_TOUCH_HELD &&
+            fabsf(t[i].x - sign_cx(s)) <= SIGN_HIT_W && fabsf(t[i].y - SIGN_CY) <= SIGN_HIT_H) return true;
+    return false;
+}
 
 static void start_walk(int dir)                  /* first lean back out to the street view, then glide */
 {
@@ -216,10 +228,15 @@ static void update(void)
         if (g_lean > 1.0f) g_lean = 1.0f;
     }
     if (g_walk_dir) {
-        g_walk_t += PG_DT;
+        g_walk_t += g_chain ? PG_DT * 1.6f : PG_DT;
         if (g_walk_t >= WALK_SECS) {
-            g_cur += g_walk_dir; g_walk_dir = 0; g_walk_t = 0; g_idle = 0;
-            if (g_booths[g_cur]->enter) g_booths[g_cur]->enter();
+            g_cur += g_walk_dir; g_walk_t = 0; g_idle = 0;
+            int nx = g_cur + g_walk_dir;
+            if (nx >= 0 && nx < NB && still_held(g_walk_dir)) g_chain = true;      /* keep strolling */
+            else {
+                g_walk_dir = 0; g_chain = false;
+                if (g_booths[g_cur]->enter) g_booths[g_cur]->enter();
+            }
         }
     }
     cam_update();
@@ -257,7 +274,7 @@ static void draw_ghost(const MwBooth *b, float t)
         }
         PG_V3 p = mwi_arc_at(p0, v, ph);
         float a = (ph < 0.08f ? ph / 0.08f : 1.0f) * fade_in;
-        mwi_ghost_ball(p, MW_BALL_R, pg_rgba(255, 244, 220, (uint8_t)(235 * a)));
+        mwi_ghost_ball(p, MW_BALL_R, pg_rgba(255, 244, 220, (uint8_t)(150 * a)));
         mw_sprite(pg3d_builtin(PG3D_TEX_GLOW), p, 2.5f * MW_BALL_R, 2.5f * MW_BALL_R, 0, pg_rgba(255, 214, 140, (uint8_t)(110 * a)), PG3D_ADDITIVE);
     }
     if (pg_ >= TG * 0.92f && pg_ < TG + 0.9f) {                           /* the landing spot glows and a ring swells */

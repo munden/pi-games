@@ -32,7 +32,7 @@ PG_V3 mwi_eye_booth(void);                              /* the eye in the space 
 void  mwi_look(void);                                   /* light, fog, sky for this frame */
 void  mwi_backdrop(const PG_Camera *cam, float t);      /* sky, ground, ferris wheel, tents ... (PG3D_BG) */
 void  mwi_shell(int idx, bool detailed, float t);       /* counter, posts, awning, walls, floor of booth idx at the current offset */
-void  mwi_sign(PG_V3 pos, float yaw, float roll, float scale, bool right);
+void  mwi_sign(PG_V3 pos, PG_V3 cam_right, PG_V3 cam_up, float yaw, float roll, float scale, bool right);
 PG_Tex mwi_tex_ring(void);
 PG_Tex mwi_tex_flat(void);                              /* white for vertex-coloured geometry */
 PG_Mesh *mwi_ball_lo(void);                             /* 10x7 ball for distant balls */
