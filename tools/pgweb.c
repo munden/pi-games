@@ -69,6 +69,7 @@ static const char PAGE[] =
 "#knob{position:absolute;width:34%;height:34%;border-radius:50%;background:rgba(255,255,255,.8);left:33%;top:33%;pointer-events:none}"
 "</style></head><body>"
 "<div id=bar><button id=bt class=on>Touch</button><button id=bp>Controller</button>"
+"<select id=res><option value=320>Small</option><option value=480>Medium</option><option value=640 selected>Sharp</option><option value=960>Full</option></select>"
 "<select id=fps><option value=0>No picture</option><option value=1>1 / s</option><option value=3 selected>3 / s</option><option value=6>6 / s</option></select>"
 "<button id=bf>Full screen</button><button id=bq class=warn>Exit game</button><span id=st>...</span></div>"
 "<div id=wrap><img id=v alt=''><div id=pad>"
@@ -131,9 +132,9 @@ static const char PAGE[] =
 "document.getElementById('bq').onclick=()=>{if(confirm('Leave the game that is running?'))send('q');};\n"
 "document.getElementById('bf').onclick=()=>{const d=document.documentElement;if(document.fullscreenElement)document.exitFullscreen();else if(d.requestFullscreen)d.requestFullscreen();};\n"
 "setInterval(()=>{if(Date.now()-lastSend>700){if(mode=='pad')padSend();else send('h');}},400);\n"
-"let loading=false;const fps=document.getElementById('fps');\n"
+"let loading=false;const fps=document.getElementById('fps'),res=document.getElementById('res');try{res.value=localStorage.getItem('pgres')||640;}catch(e){}res.onchange=()=>{try{localStorage.setItem('pgres',res.value);}catch(e){}};\n"
 "function frame(){const f=+fps.value;if(!f){setTimeout(frame,500);return;}if(loading){setTimeout(frame,50);return;}loading=true;const t0=Date.now();const im=new Image();\n"
-" im.onload=()=>{img.src=im.src;loading=false;setTimeout(frame,Math.max(0,1000/f-(Date.now()-t0)));};im.onerror=()=>{loading=false;setTimeout(frame,800);};im.src='/frame.bmp?'+t0;}\n"
+" im.onload=()=>{img.src=im.src;loading=false;setTimeout(frame,Math.max(0,1000/f-(Date.now()-t0)));};im.onerror=()=>{loading=false;setTimeout(frame,800);};im.src='/frame.bmp?w='+res.value+'&t='+t0;}\n"
 "frame();\n"
 "</script></body></html>";
 
@@ -213,14 +214,16 @@ static void respond(Client *c, const char *status, const char *type, const char 
     c->out_n = (size_t)h + n; c->out_off = 0;
 }
 
-static void serve_frame(Client *c)
+static void serve_frame(Client *c, int w)
 {
     char path[160];
     snprintf(path, sizeof path, "%s/frame.bmp", dir);
-    pipe_write("s\n", 2);                                    /* ask for the next one */
+    char ask[24];
+    int an = snprintf(ask, sizeof ask, "s %d\n", w >= 960 ? 960 : w >= 640 ? 640 : w >= 480 ? 480 : 320);
+    pipe_write(ask, (size_t)an);                             /* ask for the next one, at this width */
     FILE *f = fopen(path, "rb");
     if (!f) { respond(c, "404 Not Found", "text/plain", "no picture\n", 11); return; }
-    static char buf[320 * 180 * 3 + 4096];
+    static char buf[960 * 540 * 3 + 4096];
     size_t n = fread(buf, 1, sizeof buf, f);
     fclose(f);
     respond(c, "200 OK", "image/bmp", buf, n);
@@ -232,11 +235,13 @@ static void handle(Client *c, size_t head_len, size_t body_len)
     char method[8] = "", path[64] = "";
     sscanf(c->in, "%7s %63s", method, path);
     char *q = strchr(path, '?'); if (q) *q = 0;
+    int want_w = 320;
+    if (q) { const char *wq = strstr(q + 1, "w="); if (wq) want_w = atoi(wq + 2); }
     char *body = c->in + head_len;
     char save = body[body_len]; body[body_len] = 0;
     char id[64];
     if (!strcmp(method, "GET") && (!strcmp(path, "/") || !strcmp(path, "/index.html"))) respond(c, "200 OK", "text/html; charset=utf-8", PAGE, sizeof PAGE - 1);
-    else if (!strcmp(method, "GET") && !strcmp(path, "/frame.bmp")) serve_frame(c);
+    else if (!strcmp(method, "GET") && !strcmp(path, "/frame.bmp")) serve_frame(c, want_w);
     else if (!strcmp(method, "GET") && !strcmp(path, "/info")) { running(id, sizeof id); size_t n = strlen(id); id[n] = '\n'; respond(c, "200 OK", "text/plain", id, n + 1); }
     else if (!strcmp(method, "POST") && !strcmp(path, "/ev")) {
         forward(body);

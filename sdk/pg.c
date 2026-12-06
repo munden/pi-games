@@ -512,11 +512,12 @@ static void script_apply(uint64_t tick)
  *   p IDX LX LY RX RY LT RT HELD          controller IDX (0..3) state; HELD is the PG_PAD_* bit mask in decimal
  *   P IDX                                 that controller is gone
  *   q                                     leave the program (same as the parent gate)
- *   s                                     write one preview picture */
+ *   s [width]                             write one preview picture (width 320, 480, 640 or 960; 320 when left out) */
 static bool remote_on, remote_shot;
 static SDL_Texture *remote_tex;
-#define REMOTE_W 320
-#define REMOTE_H 180
+static int remote_w = 320, remote_want = 320;          /* preview width: 320, 480, 640 or 960 (always 16:9) */
+#define REMOTE_MAX_W 960
+#define REMOTE_MAX_H 540
 static void remote_tick(void)
 {
     static float last[10][2];                /* a finger lifts where it last was */
@@ -541,21 +542,29 @@ static void remote_tick(void)
             memset(&spad[a], 0, sizeof spad[a]);
         } else if (ln[0] == 'q') {
             pg_log("web remote: leaving"); G.quit = true;
-        } else if (ln[0] == 's') remote_shot = true;
+        } else if (ln[0] == 's') {
+            int w = 320;
+            if (sscanf(ln + 1, "%d", &w) != 1) w = 320;
+            remote_want = w >= 960 ? 960 : w >= 640 ? 640 : w >= 480 ? 480 : 320;
+            remote_shot = true;
+        }
     }
 }
 
 static void remote_picture(void)
 {
-    static uint32_t px[REMOTE_W * REMOTE_H];
+    static uint32_t px[REMOTE_MAX_W * REMOTE_MAX_H];
     remote_shot = false;
+    if (remote_tex && remote_w != remote_want) { SDL_DestroyTexture(remote_tex); remote_tex = NULL; }
+    remote_w = remote_want;
+    int w = remote_w, h = remote_w * 9 / 16;
     if (!remote_tex) {
-        remote_tex = SDL_CreateTexture(G.ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, REMOTE_W, REMOTE_H);
+        remote_tex = SDL_CreateTexture(G.ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, w, h);
         if (!remote_tex) return;
     }
     SDL_SetRenderTarget(G.ren, remote_tex);
     SDL_RenderCopy(G.ren, G.canvas, NULL, NULL);
-    if (SDL_RenderReadPixels(G.ren, NULL, SDL_PIXELFORMAT_ARGB8888, px, REMOTE_W * 4) == 0) pg_remote_frame(px, REMOTE_W, REMOTE_H);
+    if (SDL_RenderReadPixels(G.ren, NULL, SDL_PIXELFORMAT_ARGB8888, px, w * 4) == 0) pg_remote_frame(px, w, h);
     pg_canvas_restore(G.ren);
 }
 
