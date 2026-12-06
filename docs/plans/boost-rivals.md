@@ -70,7 +70,7 @@ show a picture of a controller when none is connected".
 
 - Plain C, SDL2 through the SDK only, 960x540 canvas, 60 Hz fixed tick, one game directory
   `games/boost-rivals/`, no assets (everything procedural), `make check` and `SAN=1` clean.
-- Budget: 6,000 triangles typical, 10,000 peak; `update + cpu3d` <= 1.5 ms on the dev machine.
+- Budget: 6,000 triangles typical, 20,000 peak; `update + cpu3d` <= 1.5 ms on the dev machine.
   Indicative split: road and scenery 2,500, six race cars 1,500, traffic 1,200, effects and HUD 800.
 - Road: a closed or open spline cut into segments, each a textured strip with kerbs, barriers and lane
   markings. Only segments within the draw distance are submitted; fog hides the far end.

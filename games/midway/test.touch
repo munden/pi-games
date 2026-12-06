@@ -1,0 +1,39 @@
+# Midway core test (60 ticks = 1 s).
+# booth 1 (bottles): throws at several places; the touch at 73 lands on the one at 70 and is debounced
+tap 10 0 480 300
+tap 25 1 300 250
+tap 40 2 640 220
+tap 55 3 480 380
+tap 70 4 520 260
+tap 73 5 530 262
+tap 85 6 200 200
+tap 100 7 760 300
+# five bottles in a row: a prize (ceremony until about tick 320)
+tap 120 0 258 301
+tap 132 1 347 301
+tap 144 2 436 301
+tap 156 3 524 301
+tap 168 4 613 301
+# ten fingers over the whole frame
+fuzz 320 60 10
+# hold the right sign: lean out (0.6 s), glide to booth 2 (balloons), lean in (1.1 s)
+hold 400 50 12 828 446
+tap 640 0 237 254
+tap 652 1 399 201
+tap 664 2 480 256
+tap 676 3 561 147
+tap 688 4 629 207
+# hold the right sign again: walk to booth 3 (drums)
+hold 780 50 13 828 446
+tap 1020 0 256 297
+tap 1032 1 368 262
+tap 1044 2 480 297
+tap 1056 3 592 262
+tap 1068 4 704 297
+# the left sign walks back to booth 2
+hold 1100 50 14 132 446
+tap 1340 0 480 256
+tap 1352 1 399 201
+# the whole frame again at the end
+fuzz 1380 100 10
+tap 1440 0 480 300

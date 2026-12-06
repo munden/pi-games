@@ -16,7 +16,7 @@
  * which is what the 2D physics engine (pg_phys.h) uses: draw physics bodies at z=0, give them depth
  * with z-thickness, and put a back wall at z<0 and a floor below.
  *
- * Budget (see AGENTS.md): about 6,000 triangles per frame typical, 10,000 peak, <=128px textures.
+ * Budget (see AGENTS.md): about 6,000 triangles per frame typical, 20,000 peak, <=128px textures.
  *
  * Per frame:  pg3d_begin(&cam); pg3d_mesh(...) ... ; pg3d_end(r);
  * Triangles with the PG3D_BG flag are drawn first in submission order (floor, walls, decals,
