@@ -227,7 +227,7 @@ While the menu runs (`pg menu`, or the autostart service) a small web server run
 `http://<the Pi's address>:8080` on a phone or computer on the same network. The address is shown at the top of the
 menu's settings, and by `tools/pg remote status`.
 
-- **Touch**: the page shows the screen (a picture a few times a second; Small 320, Medium 480, Sharp 640 or Full 960 pixels wide, Sharp by default) and passes your taps and drags on,
+- **Touch**: the page shows the screen (a picture 1 to 30 times a second, 3 by default; Small 320, Medium 480, Sharp 640 or Full 960 pixels wide, Sharp by default) and passes your taps and drags on,
   up to ten fingers. It works in the menu and in every game.
 - **Controller**: an on-screen stick and buttons that act as controller 1 (keyboard on a computer: arrow keys steer
   and accelerate/brake, space = A, x, b, y, Enter = Start, Backspace = Back).
