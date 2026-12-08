@@ -355,7 +355,7 @@ cmd_menu() {
             @update) cmd_update; rm -f "$list"; remote_stop; exec "$self" menu;;       # restart with the new script and menu
         esac
         bt_reconnect_bg
-        if [ -x "$ROOT/extras/$id/run.sh" ]; then "$ROOT/extras/$id/run.sh" >/dev/null 2>&1 || true; continue; fi
+        if [ -x "$ROOT/extras/$id/run.sh" ]; then PG_MENU_BIN=$menu "$ROOT/extras/$id/run.sh" >/dev/null 2>&1 || true; continue; fi   # PG_MENU_BIN: for its own picker screens
         if [ "$mode" = installed ]; then ( cd "$INSTALLED/$id" && "./$id" ) || true
         else exe=$(game_exe "$id"); [ -n "$exe" ] && { "$exe" || true; }; fi
     done

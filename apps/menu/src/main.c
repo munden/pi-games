@@ -421,6 +421,7 @@ int main(int argc, char **argv)
     if (mode && !strcmp(mode, "msg")) return pg_run(&msg_game, argc, argv);
     if (mode && !strcmp(mode, "padmenu")) return pg_run(&padmenu_game, argc, argv);
     if (mode && !strcmp(mode, "padmap")) return pg_run(&padmap_game, argc, argv);
+    if (mode && !strcmp(mode, "choose")) return pg_run(&choose_game, argc, argv);
     if (mode && !strcmp(mode, "padresult")) return pg_run(&padresult_game, argc, argv);
     return pg_run(mode && !strcmp(mode, "wifi") ? &wifi_game : &game, argc, argv);
 }

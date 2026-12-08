@@ -46,6 +46,19 @@ if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then SDL_VIDEODRIVER=${SDL_VIDEODR
 # controllers taught on the menu's GAMEPAD > OTHER screen
 map=${XDG_CONFIG_HOME:-$HOME/.config}/pi-games/gamecontrollerdb.txt
 if [ -f "$map" ] && [ -z "${SDL_GAMECONTROLLERCONFIG_FILE:-}" ]; then SDL_GAMECONTROLLERCONFIG_FILE=$map; export SDL_GAMECONTROLLERCONFIG_FILE; fi
+# started from the menu: ask for the render size on screen first (BACK returns to the menu without playing)
+if [ -n "${PG_MENU_BIN:-}" ] && [ -x "$PG_MENU_BIN" ] && [ -z "${PG_SM64_RES:-}" ]; then
+    cur=native; filt=
+    if [ -s "$dir/resolution" ]; then read -r cur filt < "$dir/resolution" || true; fi
+    sw=0; [ "${filt:-}" = nearest ] && sw=1
+    pick=$(PG_MENU_MODE=choose PG_MENU_TITLE="PICTURE SIZE" PG_MENU_CURRENT="${cur:-native}" PG_MENU_SWITCH="SMOOTH|SHARP PIXELS" PG_MENU_SWITCH_ON=$sw \
+        PG_MENU_CHOICES="native|FULL|SCREEN SIZE;720|WIDE 720|1280 X 720;540|WIDE 540|960 X 540;480|WIDE 480|853 X 480;360|WIDE 360|640 X 360;240|WIDE 240|427 X 240;640x480|640 X 480|4:3 WITH BARS;320x240|320 X 240|4:3 LIKE THE N64" \
+        "$PG_MENU_BIN" 2>/dev/null) || pick=
+    [ -n "$pick" ] || exit 0
+    mode=${pick%%"$(printf '\t')"*}
+    case $pick in *"$(printf '\t')1") f=nearest;; *) f=;; esac
+    if [ "$mode" = native ] && [ -z "$f" ]; then rm -f "$dir/resolution"; else echo "$mode $f" > "$dir/resolution"; fi
+fi
 # render size chosen with `run.sh --res` (the game's bridge reads these; see pi/controller_pg.c in SM64pi)
 if [ -s "$dir/resolution" ] && [ -z "${PG_SM64_RES:-}" ]; then
     read -r res filt < "$dir/resolution" || true

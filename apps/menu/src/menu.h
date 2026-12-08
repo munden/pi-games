@@ -59,7 +59,7 @@ void settings_render(SDL_Renderer *r);
 void settings_flush(void);               /* save now if anything changed */
 
 /* wifi.c, pads.c: the other grown-up screens */
-extern const PG_Game wifi_game, padmenu_game, padmap_game, padresult_game;
+extern const PG_Game wifi_game, padmenu_game, padmap_game, padresult_game, choose_game;
 void pad_art(SDL_Renderer *r, float cx, float cy, float s, int style, uint32_t hl);
 
 #endif
