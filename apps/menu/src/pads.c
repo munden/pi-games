@@ -4,6 +4,7 @@
  *            and writes an SDL mapping line to the file named by $PG_PADMAP_FILE (the SDK loads that file at start).
  * pad_art() draws a controller and is also used by the pairing message screen. */
 #include "pg.h"
+#include "nav.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -89,8 +90,18 @@ static void text_c(SDL_Renderer *r, float cx, float y, int scale, PG_Color c, co
 }
 
 /* ---------------------------------------------------------------- chooser */
+static int menu_foc;                     /* controller focus: 0..2 the tiles, 3 BACK */
 static void menu_update(void)
 {
+    static const char *outs[4] = { "ps5", "xbox", "custom", "" };
+    int dx, dy;
+    uint32_t pr;
+    if (nav_read(&dx, &dy, &pr)) {
+        float xs[4] = { 160, 480, 800, 480 }, ys[4] = { 260, 260, 260, 490 };
+        menu_foc = nav_move(xs, ys, 4, menu_foc, dx, dy);
+        const char *out = (pr & PG_PAD_B) ? "" : (pr & (PG_PAD_A | PG_PAD_START)) ? outs[menu_foc] : NULL;
+        if (out) { printf("%s\n", out); fflush(stdout); pg_quit(); return; }
+    }
     const PG_Touch *t = pg_touches();
     for (int i = 0; i < PG_MAX_TOUCH; i++) {
         if (t[i].state != PG_TOUCH_DOWN) continue;
@@ -117,6 +128,10 @@ static void menu_render(SDL_Renderer *r)
     }
     pg_rect(r, 480, 490, 240, 54, 0, pg_rgb(120, 70, 70));
     text_c(r, 480, 480, 3, w, "BACK");
+    if (nav_active()) {
+        if (menu_foc < 3) nav_frame(r, 160.0f + 320.0f * (float)menu_foc, 260, 302, 336);
+        else nav_frame(r, 480, 490, 246, 60);
+    }
 }
 
 const PG_Game padmenu_game = { "menu-pads", "Controllers", NULL, menu_update, menu_render, NULL };
@@ -281,6 +296,10 @@ static void pr_update(void)
     const PG_Touch *t = pg_touches();
     for (int i = 0; i < PG_MAX_TOUCH; i++)
         if (t[i].state == PG_TOUCH_DOWN && t[i].y > 440 && t[i].x > 340 && t[i].x < 620) { pg_quit(); return; }
+    int dx, dy;
+    uint32_t pr;
+    nav_read(&dx, &dy, &pr);                                     /* any of A, B or Start is OK */
+    if (pr & (PG_PAD_A | PG_PAD_B | PG_PAD_START)) pg_quit();
 }
 
 static void pr_render(SDL_Renderer *r)

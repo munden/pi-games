@@ -3,8 +3,10 @@
  * covers float in a slow swirl, and a badge on the rim shows what plays them: a hand or a controller. Tap a bubble: it
  * opens to fill the screen and its covers fly out into a row of cards; tap a card to play it, or the back bubble
  * (bottom left) to close it again. The small gear bubble opens the grown-up settings, unless they hid it. All the art
- * (glass, hand, gear, arrow) is painted at init. */
+ * (glass, hand, gear, arrow) is painted at init.
+ * A controller works too: d-pad or left stick moves a focus frame, A (or Start) opens / plays, B goes back. */
 #include "menu.h"
+#include "nav.h"
 
 #define TB 320                           /* bubble textures are TB x TB */
 #define BUB_R 190.0f
@@ -33,6 +35,7 @@ static float open_t;                     /* 0: the main screen .. 1: the bubble 
 static int chosen = -1, chosen_t, idle_ticks, gear_guard;
 static int wob[KINDS + 2] = { 999, 999, 999, 999 };   /* ticks since touched: the two bubbles, the gear, back */
 static Spark sparks[MAX_SPARKS];
+static int foc_main = -1, foc_card;      /* controller focus: a bubble (KINDS = the gear); a card (n = back) */
 
 static float clamp01(float x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
 static float smooth(float e0, float e1, float x) { float t = clamp01((x - e0) / (e1 - e0)); return t * t * (3 - 2 * t); }
@@ -303,6 +306,53 @@ static void burst(float x, float y, int n)
 
 static bool in_corner(float x, float y) { return (x < CORNER || x > PG_W - CORNER) && (y < CORNER || y > PG_H - CORNER); }
 
+static void open_bubble(int k, float x, float y)
+{
+    wob[k] = 0;
+    if (n_vis[k] > 0) { open_k = k; open_dir = 1; foc_card = 0; pg_sfx_pop(0.5f); burst(x, y, 18); }   /* the bubble opens */
+}
+
+static void go_back(void) { wob[KINDS + 1] = 0; open_dir = -1; pg_sfx_squish(0.45f, 1.1f); }
+
+static void choose_card(int j)
+{
+    const Item *it = &items[vis[open_k][j]];
+    chosen = vis[open_k][j]; chosen_t = 0;
+    pg_sfx_sparkle(0.5f); burst(it->gx, it->gy, 26);            /* a game was chosen */
+}
+
+/* the controller: returns true when the settings were opened */
+static bool pad_update(float tm, bool *any)
+{
+    int dx, dy;
+    uint32_t pr;
+    if (nav_read(&dx, &dy, &pr)) *any = true;
+    if (chosen >= 0 || open_dir) return false;
+    float xs[MAX_ITEMS + 1], ys[MAX_ITEMS + 1];
+    if (open_k < 0) {                                            /* the main screen: the bubbles and the gear */
+        int id[KINDS + 1], n = 0, cur = 0;
+        for (int k = 0; k < KINDS; k++) if (shown[k]) { xs[n] = bub_x[k]; ys[n] = bub_y(k, tm); id[n++] = k; }
+        if (settings_gear_shown()) { xs[n] = gear_x; ys[n] = gear_y; id[n++] = KINDS; }
+        if (!n) return false;
+        for (int j = 0; j < n; j++) if (id[j] == foc_main) cur = j;
+        if (dx && !dy && id[cur] == KINDS && gear_x < 600) cur = dx < 0 ? 0 : n - 2;   /* gear between the bubbles: sideways leaves it */
+        else cur = nav_move(xs, ys, n, cur, dx, dy);
+        foc_main = id[cur];
+        if (!(pr & (PG_PAD_A | PG_PAD_START))) return false;
+        if (foc_main < KINDS) open_bubble(foc_main, xs[cur], ys[cur]);
+        else if (!gear_guard) { wob[KINDS] = 0; settings_open(); pg_sfx_tap(0.5f); return true; }
+    } else if (open_t >= 1) {                                    /* an opened bubble: its cards and the back bubble */
+        int n = n_vis[open_k];
+        for (int j = 0; j < n; j++) { xs[j] = items[vis[open_k][j]].gx; ys[j] = items[vis[open_k][j]].gy; }
+        xs[n] = BACK_X; ys[n] = BACK_Y;
+        if (foc_card < 0 || foc_card > n) foc_card = 0;
+        foc_card = nav_move(xs, ys, n + 1, foc_card, dx, dy);
+        if (pr & PG_PAD_B) go_back();
+        else if (pr & (PG_PAD_A | PG_PAD_START)) { if (foc_card == n) go_back(); else choose_card(foc_card); }
+    }
+    return false;
+}
+
 void bubbles_update(void)
 {
     const PG_Touch *t = pg_touches();
@@ -315,6 +365,7 @@ void bubbles_update(void)
         if (open_t >= 1) { open_t = 1; open_dir = 0; }
         else if (open_t <= 0) { open_t = 0; open_dir = 0; open_k = -1; gear_guard = 30; }   /* no gear tap right after back */
     }
+    if (pad_update(tm, &any)) return;
     for (int i = 0; i < PG_MAX_TOUCH; i++) {
         if (t[i].state == PG_TOUCH_NONE) continue;
         any = true;
@@ -323,8 +374,7 @@ void bubbles_update(void)
         if (open_k < 0) {                                        /* the main screen */
             for (int k = 0; k < KINDS; k++) {
                 if (!shown[k] || hypotf(x - bub_x[k], y - bub_y(k, tm)) > BUB_R + HIT_PAD) continue;
-                wob[k] = 0;
-                if (n_vis[k] > 0) { open_k = k; open_dir = 1; pg_sfx_pop(0.5f); burst(x, y, 18); }   /* the bubble opens */
+                open_bubble(k, x, y);
                 break;
             }
             if (open_k < 0 && settings_gear_shown() && !gear_guard && hypotf(x - gear_x, y - gear_y) < GEAR_R + HIT_PAD) {
@@ -334,13 +384,12 @@ void bubbles_update(void)
                 return;
             }
         } else if (open_t >= 1) {                                /* inside an opened bubble */
-            if (hypotf(x - BACK_X, y - BACK_Y) < BACK_R + HIT_PAD) { wob[KINDS + 1] = 0; open_dir = -1; pg_sfx_squish(0.45f, 1.1f); continue; }
+            if (hypotf(x - BACK_X, y - BACK_Y) < BACK_R + HIT_PAD) { go_back(); continue; }
             for (int j = 0; j < n_vis[open_k]; j++) {
                 const Item *it = &items[vis[open_k][j]];
                 float h = it->gsize * 0.5f + HIT_PAD * 0.5f;
                 if (fabsf(x - it->gx) < h && y > it->gy - h && y < it->gy + h + 26.0f) {
-                    chosen = vis[open_k][j]; chosen_t = 0;
-                    pg_sfx_sparkle(0.5f); burst(it->gx, it->gy, 26);   /* a game was chosen */
+                    choose_card(j);
                     break;
                 }
             }
@@ -485,6 +534,7 @@ static void closed_bubble(SDL_Renderer *r, int k, float tm, float a, float cue)
         pg_ring(r, cx, cy, rad * (1.02f + 0.20f * (1.0f - ph)), 4, pg_alpha(pg_color_lerp(tint_of[k], pg_rgb(255, 255, 255), 0.5f), 0.45f * ph * a));
     }
     badge(r, k, cx, cy + rad - 6.0f, a);
+    if (nav_active() && foc_main == k && a > 0.9f) nav_circle(r, cx, cy, rad + 8.0f);
 }
 
 static void small_bubble(SDL_Renderer *r, float cx, float cy, float rad, float a, int wk, bool gear, float tm)
@@ -528,7 +578,10 @@ static void opened_bubble(SDL_Renderer *r, int k, float tm, float e)
             }
             float sweep = fmodf(tm * 0.22f + it->phase * 0.37f, 2.6f) - 0.6f;   /* a slow highlight crosses each cover now and then */
             if (j == hint) sweep = -0.3f + 1.6f * (float)((idle_ticks - 150) % 110) / 110.0f;
+            bool focus = nav_active() && j == foc_card && chosen < 0 && e >= 1;
+            if (focus) size *= 1.07f;
             draw_card(r, it, x, y, size, yaw, fade, 0.6f + 0.4f * e, e >= 1 ? sweep : -9);
+            if (focus) nav_frame(r, x, y, size + 16.0f, size + 16.0f);
             float la = (me ? 1.0f - sel * 2.0f : fade) * clamp01((e - 0.8f) / 0.2f);
             if (la > 0.01f) {                                    /* names under the cards (for the grown-ups) */
                 int ls = pg_text_width_px(it->name, 2) > (int)pitch[k] - 12 ? 1 : 2;
@@ -541,6 +594,7 @@ static void opened_bubble(SDL_Renderer *r, int k, float tm, float e)
     badge(r, k, cx, cy + rad - 6.0f, 1.0f - 2.0f * e);
     float ba = clamp01(e * 2.0f - 1.0f) * (1.0f - sel);
     small_bubble(r, BACK_X, BACK_Y, BACK_R * (0.7f + 0.3f * ba), ba, KINDS + 1, false, tm);
+    if (nav_active() && foc_card == n_vis[k] && chosen < 0 && e >= 1) nav_circle(r, BACK_X, BACK_Y, BACK_R + 7.0f);
 }
 
 void bubbles_render(SDL_Renderer *r)
@@ -556,6 +610,7 @@ void bubbles_render(SDL_Renderer *r)
     }
     for (int k = 0; k < KINDS; k++) if (shown[k] && k != open_k) closed_bubble(r, k, tm, 1.0f - e, k == cue ? cue_k : 0.0f);
     if (settings_gear_shown()) small_bubble(r, gear_x, gear_y, GEAR_R, 1.0f - e, KINDS, true, tm);
+    if (settings_gear_shown() && nav_active() && foc_main == KINDS && open_k < 0) nav_circle(r, gear_x, gear_y, GEAR_R + 7.0f);
     if (open_k >= 0) opened_bubble(r, open_k, tm, e);
     for (int i = 0; i < MAX_SPARKS; i++) {
         const Spark *s = &sparks[i];

@@ -3,8 +3,10 @@
  * hide the gear bubble on the main screen (hidden: hold both bottom corners for 1.5 s to get here), and the Wi-Fi,
  * screen, update and gamepad screens, which tools/pg runs. Settings close by themselves after 90 s untouched.
  * Saved with pg_save("settings") when something changed, never per frame. Defaults: every game ticked, gear shown;
- * newly installed games start ticked because only the unticked ids are stored. */
+ * newly installed games start ticked because only the unticked ids are stored.
+ * Controller: d-pad / left stick moves the focus frame, A presses what it is on, B is DONE. */
 #include "menu.h"
+#include "nav.h"
 
 #define SAVE_MAGIC 0x31534750u           /* "PGS1" */
 #define MAX_HIDDEN 32
@@ -19,7 +21,7 @@ enum { B_WIFI, B_SCREEN, B_UPDATE, B_PAD, B_GEAR, B_DONE, BUTTONS };
 
 static Saved sv;
 static bool dirty, is_open, warned;
-static int idle, order[MAX_ITEMS], n_tiles;
+static int idle, order[MAX_ITEMS], n_tiles, foc;   /* foc: a tile, or n_tiles + a button */
 static float tile_x[MAX_ITEMS], tile_y[MAX_ITEMS], tile_w, tile_h, tile_icon;
 static const char *btn_label[BUTTONS] = { "WI-FI", "SCREEN", "UPDATE", "GAMEPAD", NULL, "DONE" };
 static const char *btn_out[BUTTONS] = { "@wifi", "@setup", "@update", "@pad", NULL, NULL };
@@ -92,7 +94,7 @@ static void layout(void)
     }
 }
 
-void settings_open(void) { layout(); is_open = true; idle = 0; }
+void settings_open(void) { layout(); is_open = true; idle = 0; foc = n_tiles + B_DONE; }
 
 static void close_settings(void)
 {
@@ -109,10 +111,30 @@ static void press(int b)
     menu_finish(btn_out[b]);                                     /* tools/pg runs that screen, then the menu again */
 }
 
+static void toggle(int j)
+{
+    Item *it = &items[order[j]];
+    it->hidden = !it->hidden;
+    set_hidden(it->id, it->hidden);
+    dirty = true;
+    pg_sfx_tap(0.4f);
+}
+
 void settings_update(void)
 {
     const PG_Touch *t = pg_touches();
     bool any = false;
+    int dx, dy;
+    uint32_t pr;
+    if (nav_read(&dx, &dy, &pr) && is_open) {
+        float xs[MAX_ITEMS + BUTTONS], ys[MAX_ITEMS + BUTTONS];
+        any = true;
+        for (int j = 0; j < n_tiles; j++) { xs[j] = tile_x[j]; ys[j] = tile_y[j]; }
+        for (int b = 0; b < BUTTONS; b++) { xs[n_tiles + b] = btn_x(b); ys[n_tiles + b] = BTN_Y; }
+        foc = nav_move(xs, ys, n_tiles + BUTTONS, foc, dx, dy);
+        if (pr & PG_PAD_B) { press(B_DONE); return; }
+        if (pr & (PG_PAD_A | PG_PAD_START)) { if (foc < n_tiles) toggle(foc); else { press(foc - n_tiles); return; } }
+    }
     for (int i = 0; i < PG_MAX_TOUCH && is_open; i++) {
         if (t[i].state == PG_TOUCH_NONE) continue;
         any = true;
@@ -121,11 +143,7 @@ void settings_update(void)
         bool hit = false;
         for (int j = 0; j < n_tiles && !hit; j++) {
             if (fabsf(x - tile_x[j]) > tile_w * 0.5f || fabsf(y - tile_y[j]) > tile_h * 0.5f) continue;
-            Item *it = &items[order[j]];
-            it->hidden = !it->hidden;
-            set_hidden(it->id, it->hidden);
-            dirty = true; hit = true;
-            pg_sfx_tap(0.4f);
+            toggle(j); hit = true;
         }
         for (int b = 0; b < BUTTONS && !hit; b++)
             if (fabsf(x - btn_x(b)) < BTN_W * 0.5f + 4.0f && fabsf(y - BTN_Y) < BTN_H * 0.5f + 6.0f) { press(b); return; }
@@ -206,5 +224,9 @@ void settings_render(SDL_Renderer *r)
             gear_icon(r, x, BTN_Y - 9.0f, 34, 0, gear_on ? 1.0f : 0.5f);
             text_c(r, x, BTN_Y + 14.0f, 2, w, gear_on ? "GEAR ON" : "GEAR OFF");
         } else text_c(r, x, BTN_Y - 7.0f, 2, w, btn_label[b]);
+    }
+    if (nav_active()) {
+        if (foc < n_tiles) nav_frame(r, tile_x[foc], tile_y[foc], tile_w + 4.0f, tile_h + 4.0f);
+        else nav_frame(r, btn_x(foc - n_tiles), BTN_Y, BTN_W + 6.0f, BTN_H + 6.0f);
     }
 }

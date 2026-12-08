@@ -2,8 +2,11 @@
  * keyboard. This program never touches the network itself: it prints the chosen network name on the first line of
  * stdout and the password on the second, then exits; tools/pg does the connecting. Other results on line 1:
  * "@rescan" (look for networks again) or nothing (skip).
+ * Controller: d-pad / left stick moves the focus frame, A presses it; on the keyboard X deletes, Y is shift, Start joins,
+ * B goes back.
  * Input: $PG_WIFI_LIST = file with one network name per line; $PG_WIFI_MSG = optional message (e.g. "COULD NOT CONNECT"). */
 #include "pg.h"
+#include "nav.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,6 +23,9 @@ static char nets[MAX_NET][64];
 static int n_nets, chosen = -1, page, flash_key = -1, flash_t;
 static char pw[MAX_PW + 1];
 static const char *msg;
+static bool done;
+static int foc_list, foc_key;             /* controller focus: list (networks, LOOK AGAIN, SKIP); key 0..39, 40..45 bottom row */
+static const float bot_x[6] = { 80, 230, 420, 610, 760, 895 }, bot_w[6] = { 140, 140, 220, 140, 140, 110 };
 static const char *pages[3][4] = {
     { "1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.-" },
     { "1234567890", "QWERTYUIOP", "ASDFGHJKL\"", "ZXCVBNM<>_" },
@@ -41,6 +47,8 @@ static bool hit(const PG_Touch *t, float cx, float cy, float w, float h) { retur
 
 static void finish(const char *line1, const char *line2)
 {
+    if (done) return;
+    done = true;
     printf("%s\n%s\n", line1, line2);
     fflush(stdout);
     pg_quit();
@@ -63,15 +71,73 @@ static int init(SDL_Renderer *r)
     return 0;
 }
 
+static void pick_net(int k) { chosen = k; pw[0] = 0; page = 0; foc_key = 15; pg_sfx_tap(0.5f); }
+
+/* a key: 0..39 the letters, 40 shift, 41 symbols, 42 space, 43 delete, 44 back, 45 join */
+static void key(int id)
+{
+    size_t len = strlen(pw);
+    if (id < 40) {
+        char ch = pages[page][id / 10][id % 10];
+        if (ch == ' ') return;
+        if (len < MAX_PW) { pw[len] = ch; pw[len + 1] = 0; }
+        flash_key = id; flash_t = 8;
+    }
+    else if (id == 40) page = page == 1 ? 0 : 1;
+    else if (id == 41) page = page == 2 ? 0 : 2;
+    else if (id == 42) { if (len < MAX_PW) { pw[len] = ' '; pw[len + 1] = 0; } }
+    else if (id == 43) { if (len > 0) pw[len - 1] = 0; }
+    else if (id == 44) chosen = -1;
+    else finish(nets[chosen], pw);
+}
+
+static void pad_update(void)
+{
+    int dx, dy;
+    uint32_t pr;
+    float xs[46], ys[46];
+    if (!nav_read(&dx, &dy, &pr)) return;
+    bool go = (pr & PG_PAD_A) != 0;
+    if (chosen < 0) {                                                  /* network list */
+        for (int k = 0; k < n_nets; k++) { xs[k] = 480; ys[k] = 110.0f + 54.0f * (float)k; }
+        xs[n_nets] = 300; ys[n_nets] = 505; xs[n_nets + 1] = 660; ys[n_nets + 1] = 505;
+        foc_list = nav_move(xs, ys, n_nets + 2, foc_list, dx, dy);
+        if (pr & PG_PAD_B) finish("", "");
+        else if (go || (pr & PG_PAD_START)) {
+            if (foc_list < n_nets) pick_net(foc_list);
+            else if (foc_list == n_nets) finish("@rescan", "");
+            else finish("", "");
+        }
+        return;
+    }
+    int n = 0, id[46], cur = 0;                                        /* keyboard: blank keys are not targets */
+    for (int k = 0; k < 46; k++) {
+        if (k < 40 && pages[page][k / 10][k % 10] == ' ') continue;
+        xs[n] = k < 40 ? KX0 + KW * ((float)(k % 10) + 0.5f) : bot_x[k - 40];
+        ys[n] = k < 40 ? KY0 + KH * ((float)(k / 10) + 0.5f) : KY0 + KH * 4.5f + 8;
+        if (k == foc_key) cur = n;
+        id[n++] = k;
+    }
+    foc_key = id[nav_move(xs, ys, n, cur, dx, dy)];
+    if (pr & PG_PAD_B) key(44);
+    else if (pr & PG_PAD_START) key(45);
+    else if (pr & PG_PAD_X) key(43);
+    else if (pr & PG_PAD_Y) key(40);
+    else if (go) key(foc_key);
+}
+
 static void update(void)
 {
     if (flash_t > 0) flash_t--;
+    int before = chosen;
+    pad_update();
+    if (done || chosen != before) return;
     const PG_Touch *t = pg_touches();
     for (int i = 0; i < PG_MAX_TOUCH; i++) {
         if (t[i].state != PG_TOUCH_DOWN) continue;
         if (chosen < 0) {                                              /* network list */
             for (int k = 0; k < n_nets; k++)
-                if (hit(&t[i], 480, 110.0f + 54.0f * (float)k, 700, 48)) { chosen = k; pw[0] = 0; page = 0; pg_sfx_tap(0.5f); return; }
+                if (hit(&t[i], 480, 110.0f + 54.0f * (float)k, 700, 48)) { pick_net(k); return; }
             if (hit(&t[i], 300, 505, 240, 54)) { finish("@rescan", ""); return; }
             if (hit(&t[i], 660, 505, 240, 54)) { finish("", ""); return; }
             continue;
@@ -109,6 +175,10 @@ static void render(SDL_Renderer *r)
         for (int k = 0; k < n_nets; k++) box(r, 480, 110.0f + 54.0f * (float)k, 700, 48, pg_rgb(50, 70, 150), nets[k], 3);
         box(r, 300, 505, 240, 54, pg_rgb(40, 130, 110), "LOOK AGAIN", 3);
         box(r, 660, 505, 240, 54, pg_rgb(120, 70, 70), "SKIP", 3);
+        if (nav_active()) {
+            if (foc_list < n_nets) nav_frame(r, 480, 110.0f + 54.0f * (float)foc_list, 706, 54);
+            else nav_frame(r, foc_list == n_nets ? 300.0f : 660.0f, 505, 246, 60);
+        }
         return;
     }
     text_c(r, 480, 16, 3, w, nets[chosen]);
@@ -136,6 +206,10 @@ static void render(SDL_Renderer *r)
     box(r, 610, by, 134, KH - 6, pg_rgb(120, 70, 70), "DEL", 3);
     box(r, 760, by, 134, KH - 6, pg_rgb(70, 80, 120), "BACK", 3);
     box(r, 895, by, 104, KH - 6, pg_rgb(40, 170, 90), "JOIN", 3);
+    if (nav_active()) {
+        if (foc_key < 40) nav_frame(r, KX0 + KW * ((float)(foc_key % 10) + 0.5f), KY0 + KH * ((float)(foc_key / 10) + 0.5f), KW, KH);
+        else nav_frame(r, bot_x[foc_key - 40], by, bot_w[foc_key - 40], KH);
+    }
 }
 
 const PG_Game wifi_game = { "menu-wifi", "Wi-Fi", init, update, render, NULL };
