@@ -2,7 +2,7 @@
 
 A folder here adds a program that is **not** built from this repository to the on-screen menu (`tools/pg menu`).
 Nothing in `extras/` is compiled, linted or installed by `pg sync`; the SDK's parent gate, web remote and controller
-handling do not apply inside such a program.
+handling do not apply inside such a program unless it implements them itself (the `sm64` build does).
 
 ```
 extras/<id>/game.ini   name = ... and tags = ... (the word `controller` puts it in the controller bubble)
@@ -16,4 +16,4 @@ have the program. Ids must not clash with a game in `games/`.
 
 | Extra | What it is |
 |---|---|
-| `sm64` | The sm64ex port for the Pi Zero 2 W, built with [munden/SM64pi](https://github.com/munden/SM64pi) from your own ROM. Copy `dist/sm64.us.arm64` and `dist/sm64.us.armhf` to `~/sm64/` on the Pi. No ROM and nothing built from one is stored here. Leave the game from its own pause menu (Start, Options, Exit Game). Untested on the device. |
+| `sm64` | The sm64ex port for the Pi Zero 2 W, built with [munden/SM64pi](https://github.com/munden/SM64pi) from your own ROM. Copy `dist/sm64.us.arm64` and `dist/sm64.us.armhf` to `~/sm64/` on the Pi. No ROM and nothing built from one is stored here. SM64pi's build adds a bridge so it behaves like the other games: hold both top corners (or Start + Back) for 2 s to leave, every USB / Bluetooth controller plays, and the web remote's controller, picture and "Exit game" work. Untested on the device. |

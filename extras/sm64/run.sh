@@ -3,7 +3,7 @@
 # in this repository: build it from your own ROM and copy dist/sm64.us.arm64 / sm64.us.armhf to ~/sm64 on the Pi
 # (another folder: PG_SM64_DIR).
 #   run.sh --check    exit 0 when the game is there (the menu shows it only then)
-#   run.sh            play; leave with the game's own pause menu (Start, Options, Exit Game)
+#   run.sh            play; leave by holding both top corners of the screen, or Start + Back, for 2 s
 set -eu
 dir=${PG_SM64_DIR:-$HOME/sm64}
 case $(uname -m) in
