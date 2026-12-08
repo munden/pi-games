@@ -33,6 +33,8 @@ case $(uname -m) in aarch64|arm64) ;; *) [ "${1:-}" = --check ] || echo "conker:
 if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-kmsdrm}; export SDL_VIDEODRIVER; fi
 map=${XDG_CONFIG_HOME:-$HOME/.config}/pi-games/gamecontrollerdb.txt
 if [ -f "$map" ] && [ -z "${SDL_GAMECONTROLLERCONFIG_FILE:-}" ]; then SDL_GAMECONTROLLERCONFIG_FILE=$map; export SDL_GAMECONTROLLERCONFIG_FILE; fi
+# until a size has been chosen: 240 lines. The screen's own size is far too much for the Pi's GPU with this renderer.
+[ -s "$dir/resolution" ] || pg_write_res "$dir" 240 ""
 if [ -z "${PG_RENDER_RES:-}" ]; then
     pg_pick_res "$dir" || exit 0
     if [ -n "$PG_RES" ]; then PG_RENDER_RES=$PG_RES; export PG_RENDER_RES; fi
