@@ -248,6 +248,10 @@ cmd_update() {
         echo "== BUILDING"
         make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} sdk tools games apps || exit 1
         echo "== FINISHING"
+        for u in "$ROOT"/extras/*/update.sh; do          # games that live outside this repo fetch their own program
+            [ -x "$u" ] || continue
+            "$u" || echo "$(basename "$(dirname "$u")"): not updated"
+        done
     } >>"$log" 2>&1 || ok=0
     kill "$mpid" 2>/dev/null || true; wait "$mpid" 2>/dev/null || true
     if [ "$ok" = 1 ]; then m="UPDATED"; else m="UPDATE FAILED|THE OLD GAMES ARE STILL HERE|$(tail -n 1 "$log" | cut -c1-60)"; fi

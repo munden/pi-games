@@ -1,8 +1,10 @@
 #!/bin/sh
 # Launcher for the native GoldenEye port built by GoldenPi (https://github.com/munden/GoldenPi). The game is not in this
 # repository. On the Pi it lives in ~/goldeneye (another folder: PG_GE_DIR):
-#   ge007.aarch64                     from GoldenPi's build-pi.sh (64-bit OS only)
-#   data/ge007.ntsc-final.z64         your own ROM, plus the files GoldenPi's prepare-assets makes from it
+#   ge007.aarch64, prepare-assets/   downloaded by "pg update" (the UPDATE button): see update.sh and package
+#   data/ge007.ntsc-final.z64         your own ROM: the one file you copy there yourself (a .z64 dropped anywhere in
+#                                     ~/goldeneye is moved into place). The files the game needs from it are made on
+#                                     the first start.
 #
 #   run.sh --check      exit 0 when the game and its ROM are there (the menu shows it only then)
 #   run.sh              play. From the menu, a PICTURE SIZE screen comes first.
@@ -16,11 +18,36 @@ dir=${PG_GE_DIR:-$HOME/goldeneye}
 . "$(dirname "$0")/../lib/res-picker.sh"
 if [ "${1:-}" = --res ]; then shift; pg_set_res "$dir" "$@"; exit $?; fi
 bin=$dir/ge007.aarch64
-if [ ! -f "$bin" ] || [ ! -f "$dir/data/ge007.ntsc-final.z64" ]; then
-    [ "${1:-}" = --check ] || echo "goldeneye: needs $bin and $dir/data/ge007.ntsc-final.z64 (see GoldenPi's PI-BUILD.md)" >&2
+rom=$dir/data/ge007.ntsc-final.z64
+if [ ! -f "$rom" ] && [ -d "$dir" ]; then            # a ROM dropped under another name
+    for f in "$dir"/*.z64 "$dir"/data/*.z64; do
+        [ -f "$f" ] || continue
+        mkdir -p "$dir/data"; mv "$f" "$rom"; break
+    done
+fi
+if [ ! -f "$bin" ] || [ ! -f "$rom" ]; then
+    [ "${1:-}" = --check ] || echo "goldeneye: needs $bin (run: pg update) and your ROM at $rom" >&2
     exit 1
 fi
 [ "${1:-}" = --check ] && exit 0
+# first start (or a new build): make the game's own files from the ROM. About a minute on the Pi; a message shows meanwhile.
+if [ ! -f "$dir/data/.prepared" ] || [ ! -f "$dir/data/pcmodels-ntsc-final/pcmodels.bin" ] || [ ! -f "$dir/data/pccg-ntsc-final/pccg.bin" ]; then
+    mpid=
+    if [ -n "${PG_MENU_BIN:-}" ]; then
+        PG_GATE=0 PG_MENU_MODE=msg PG_MENU_MSG="GETTING GOLDENEYE READY" "$PG_MENU_BIN" >/dev/null 2>&1 & mpid=$!
+    fi
+    ok=1
+    ( cd "$dir/prepare-assets" && python3 -I prepare-assets.py --rom "$rom" --out "$dir" ) >"$dir/prepare.log" 2>&1 || ok=0
+    if [ -n "$mpid" ]; then kill "$mpid" 2>/dev/null || true; wait "$mpid" 2>/dev/null || true; fi
+    if [ "$ok" = 1 ]; then : > "$dir/data/.prepared"
+    else
+        echo "goldeneye: could not prepare the game files from the ROM, see $dir/prepare.log" >&2
+        if [ -n "${PG_MENU_BIN:-}" ]; then
+            PG_MENU_MODE=msg PG_MENU_MSG="THE GOLDENEYE ROM DID NOT WORK|IT NEEDS THE USA VERSION" "$PG_MENU_BIN" --frames 360 >/dev/null 2>&1 || true
+        fi
+        exit 1
+    fi
+fi
 [ -x "$bin" ] || chmod +x "$bin" 2>/dev/null || true
 if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-kmsdrm}; export SDL_VIDEODRIVER; fi
 map=${XDG_CONFIG_HOME:-$HOME/.config}/pi-games/gamecontrollerdb.txt

@@ -11,6 +11,9 @@ extras/<id>/run.sh     POSIX sh. `run.sh --check` exits 0 when the program is pr
                        `run.sh` plays it and returns when the player leaves. The menu passes its own program in `$PG_MENU_BIN`, so a launcher can show a picker first (`PG_MENU_MODE=choose`, see `apps/menu/src/choose.c`)
 ```
 
+An optional executable `extras/<id>/update.sh` is run by `pg update` after the games are rebuilt, so an extra can fetch
+its own program (see `extras/goldeneye/update.sh`). A failure there never fails the update.
+
 The menu shows an extra only while `run.sh --check` succeeds, so a folder here costs nothing on a machine that does not
 have the program. Ids must not clash with a game in `games/`.
 
@@ -36,4 +39,4 @@ corner-hold exit, every controller and the web remote; a new port should take al
 | Extra | What it is |
 |---|---|
 | `sm64` | The sm64ex port for the Pi Zero 2 W, built with [munden/SM64pi](https://github.com/munden/SM64pi) from your own ROM. Copy `dist/sm64.us.arm64` and `dist/sm64.us.armhf` to `~/sm64/` on the Pi. No ROM and nothing built from one is stored here. SM64pi's build adds a bridge so it behaves like the other games: hold both top corners (or Start + Back) for 2 s to leave, every USB / Bluetooth controller plays, and the web remote's controller, picture and "Exit game" work. Render size: picked on screen each time the game is chosen in the menu (touch or controller), or `extras/sm64/run.sh --res MODE` (`native`, lines such as `240` `480` `720` for widescreen, or `320x240` / `640x480` for 4:3 with side bars; add `nearest` for hard pixels). Untested on the device. |
-| `goldeneye` | The native GoldenEye port for the Pi Zero 2 W from [munden/GoldenPi](https://github.com/munden/GoldenPi) (64-bit OS only). Put `ge007.aarch64` in `~/goldeneye/` with your own ROM and the generated files under `~/goldeneye/data/`. No ROM and nothing built from one is stored here. The generated files come from GoldenPi's `bundle/prepare-assets/prepare-assets.py --rom <rom> --out ~/goldeneye` (plain Python, runs on the Pi). The port honours the size chosen on the PICTURE SIZE screen and takes the bridge (corner hold, Start + Back, phone remote, every controller); it builds, and has not been tested on a Pi yet. Extra arguments for the game can go in `~/goldeneye/args` (one line). |
+| `goldeneye` | The native GoldenEye port for the Pi Zero 2 W from [munden/GoldenPi](https://github.com/munden/GoldenPi) (64-bit OS only). `pg update` (the UPDATE button) downloads the prebuilt program and its prepare-assets tool into `~/goldeneye/` (`update.sh`; the file and its sha256 are pinned in `package`). The one thing you copy yourself is your own ROM (USA version), to `~/goldeneye/data/ge007.ntsc-final.z64`; the files the game needs from it are made on the first start. No ROM and nothing built from one is stored here or in the download. The port honours the size chosen on the PICTURE SIZE screen and takes the bridge (corner hold, Start + Back, phone remote, every controller); it builds, and has not been tested on a Pi yet. Extra arguments for the game can go in `~/goldeneye/args` (one line). |
