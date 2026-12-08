@@ -629,19 +629,26 @@ static float stick(SDL_GameController *gc, SDL_GameControllerAxis a)
 
 static void pad_fake_info(int i);
 static void pad_remove(SDL_JoystickID id);
+/* Input buffer. A tick looks at what is held at that moment, which loses a tap that starts and ends between two looks
+ * (a dropped frame is enough) and merges "let go and press again" into one hold. SDL reports every press as an event, so
+ * each one is kept until a tick has shown it: a lost tap is held for one tick, a second press shows as a release for one
+ * tick and then the press. */
+static uint32_t pad_buf_down[MAX_PADS], pad_buf_redo[MAX_PADS];
+static const struct { SDL_GameControllerButton b; uint32_t bit; } pad_map[] = {
+    { SDL_CONTROLLER_BUTTON_A, PG_PAD_A }, { SDL_CONTROLLER_BUTTON_B, PG_PAD_B }, { SDL_CONTROLLER_BUTTON_X, PG_PAD_X }, { SDL_CONTROLLER_BUTTON_Y, PG_PAD_Y },
+    { SDL_CONTROLLER_BUTTON_LEFTSHOULDER, PG_PAD_LB }, { SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, PG_PAD_RB },
+    { SDL_CONTROLLER_BUTTON_BACK, PG_PAD_BACK }, { SDL_CONTROLLER_BUTTON_START, PG_PAD_START },
+    { SDL_CONTROLLER_BUTTON_DPAD_UP, PG_PAD_UP }, { SDL_CONTROLLER_BUTTON_DPAD_DOWN, PG_PAD_DOWN },
+    { SDL_CONTROLLER_BUTTON_DPAD_LEFT, PG_PAD_LEFT }, { SDL_CONTROLLER_BUTTON_DPAD_RIGHT, PG_PAD_RIGHT },
+    { SDL_CONTROLLER_BUTTON_LEFTSTICK, PG_PAD_LSTICK }, { SDL_CONTROLLER_BUTTON_RIGHTSTICK, PG_PAD_RSTICK },
+};
+
 static void pad_public(int i)
 {
-    static const struct { SDL_GameControllerButton b; uint32_t bit; } map[] = {
-        { SDL_CONTROLLER_BUTTON_A, PG_PAD_A }, { SDL_CONTROLLER_BUTTON_B, PG_PAD_B }, { SDL_CONTROLLER_BUTTON_X, PG_PAD_X }, { SDL_CONTROLLER_BUTTON_Y, PG_PAD_Y },
-        { SDL_CONTROLLER_BUTTON_LEFTSHOULDER, PG_PAD_LB }, { SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, PG_PAD_RB },
-        { SDL_CONTROLLER_BUTTON_BACK, PG_PAD_BACK }, { SDL_CONTROLLER_BUTTON_START, PG_PAD_START },
-        { SDL_CONTROLLER_BUTTON_DPAD_UP, PG_PAD_UP }, { SDL_CONTROLLER_BUTTON_DPAD_DOWN, PG_PAD_DOWN },
-        { SDL_CONTROLLER_BUTTON_DPAD_LEFT, PG_PAD_LEFT }, { SDL_CONTROLLER_BUTTON_DPAD_RIGHT, PG_PAD_RIGHT },
-        { SDL_CONTROLLER_BUTTON_LEFTSTICK, PG_PAD_LSTICK }, { SDL_CONTROLLER_BUTTON_RIGHTSTICK, PG_PAD_RSTICK },
-    };
     PG_Pad *o = &pad_state[i];
     SDL_GameController *gc = pads[i].gc;
     if (!gc) {
+        pad_buf_down[i] = pad_buf_redo[i] = 0;
         if (!spad[i].on) { memset(o, 0, sizeof *o); pad_infos[i].connected = false; return; }
         pad_fake_info(i);
         o->pressed = spad[i].held & ~o->held; o->held = spad[i].held; o->connected = true;
@@ -650,7 +657,10 @@ static void pad_public(int i)
         return;
     }
     uint32_t held = 0;
-    for (size_t k = 0; k < sizeof map / sizeof map[0]; k++) if (SDL_GameControllerGetButton(gc, map[k].b)) held |= map[k].bit;
+    for (size_t k = 0; k < sizeof pad_map / sizeof pad_map[0]; k++) if (SDL_GameControllerGetButton(gc, pad_map[k].b)) held |= pad_map[k].bit;
+    uint32_t again = pad_buf_down[i] & o->held & ~pad_buf_redo[i];           /* pressed again while still shown as held */
+    held = (held | pad_buf_down[i] | pad_buf_redo[i]) & ~again;
+    pad_buf_redo[i] = again; pad_buf_down[i] = 0;
     o->pressed = held & ~o->held; o->held = held; o->connected = true;
     o->lx = stick(gc, SDL_CONTROLLER_AXIS_LEFTX); o->ly = stick(gc, SDL_CONTROLLER_AXIS_LEFTY);
     o->rx = stick(gc, SDL_CONTROLLER_AXIS_RIGHTX); o->ry = stick(gc, SDL_CONTROLLER_AXIS_RIGHTY);
@@ -949,6 +959,11 @@ static void pump_events(void)
         case SDL_JOYDEVICEADDED:          pad_open_index(ev.jdevice.which); break;       /* also pads SDL has no mapping for */
         case SDL_CONTROLLERDEVICEREMOVED: pad_remove(ev.cdevice.which); break;
         case SDL_JOYDEVICEREMOVED:        pad_remove(ev.jdevice.which); break;
+        case SDL_CONTROLLERBUTTONDOWN: {
+            int i = pad_find_id(ev.cbutton.which);
+            for (size_t k = 0; i >= 0 && k < sizeof pad_map / sizeof pad_map[0]; k++) if (pad_map[k].b == ev.cbutton.button) pad_buf_down[i] |= pad_map[k].bit;
+            break;
+        }
         case SDL_KEYDOWN:
             if (ev.key.keysym.sym == SDLK_ESCAPE) G.quit = true;
             break;
