@@ -39,4 +39,6 @@ if [ -z "${PG_RENDER_RES:-}" ]; then
     if [ -n "$PG_FILTER" ]; then PG_RENDER_FILTER=$PG_FILTER; export PG_RENDER_FILTER; fi
 fi
 cd "$dir"
-PGR_ROM=$rom PGR_SAVE_DIR=$dir/saves exec "$bin" "$@"
+# what the game prints (start-up, a timing line every 10 s, errors) is kept in run.log, the run before it in run.log.1
+[ -f "$dir/run.log" ] && mv -f "$dir/run.log" "$dir/run.log.1"
+PGR_ROM=$rom PGR_SAVE_DIR=$dir/saves exec "$bin" "$@" > "$dir/run.log" 2>&1
