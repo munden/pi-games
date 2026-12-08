@@ -313,6 +313,16 @@ cmd_remote() {
     esac
 }
 
+# Outside games (extras/<id>/: game.ini, icon.bmp, run.sh; see extras/README.md): listed while `run.sh --check` succeeds.
+extras_list() {
+    for d in "$ROOT"/extras/*/; do
+        [ -x "$d/run.sh" ] && [ -f "$d/icon.bmp" ] || continue
+        id=$(basename "$d")
+        [ -d "$ROOT/games/$id" ] && continue
+        if "$d/run.sh" --check >/dev/null 2>&1; then printf '%s\t%s\n' "$id" "${d%/}/icon.bmp"; fi
+    done
+}
+
 cmd_menu() {
     make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} apps >/dev/null || die "could not build the menu"
     menu=$BUILD/apps/menu/menu
@@ -334,6 +344,7 @@ cmd_menu() {
                 if [ -n "$(game_exe "$id")" ] && [ -f "$d/icon.bmp" ]; then printf '%s\t%s\n' "$id" "$d/icon.bmp" >> "$list"; fi
             done
         fi
+        extras_list >> "$list"
         [ -s "$list" ] || die "no games to show: run 'make' in the repo, or 'pg subscribe ... && pg sync'"
         id=$(PG_MENU_LIST="$list" "$menu") || break
         [ -n "$id" ] || break
@@ -344,6 +355,7 @@ cmd_menu() {
             @update) cmd_update; rm -f "$list"; remote_stop; exec "$self" menu;;       # restart with the new script and menu
         esac
         bt_reconnect_bg
+        if [ -x "$ROOT/extras/$id/run.sh" ]; then "$ROOT/extras/$id/run.sh" >/dev/null 2>&1 || true; continue; fi
         if [ "$mode" = installed ]; then ( cd "$INSTALLED/$id" && "./$id" ) || true
         else exe=$(game_exe "$id"); [ -n "$exe" ] && { "$exe" || true; }; fi
     done

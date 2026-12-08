@@ -1,0 +1,19 @@
+# extras: outside games in the menu
+
+A folder here adds a program that is **not** built from this repository to the on-screen menu (`tools/pg menu`).
+Nothing in `extras/` is compiled, linted or installed by `pg sync`; the SDK's parent gate, web remote and controller
+handling do not apply inside such a program.
+
+```
+extras/<id>/game.ini   name = ... and tags = ... (the word `controller` puts it in the controller bubble)
+extras/<id>/icon.bmp   256x256 cover
+extras/<id>/run.sh     POSIX sh. `run.sh --check` exits 0 when the program is present on this machine;
+                       `run.sh` plays it and returns when the player leaves
+```
+
+The menu shows an extra only while `run.sh --check` succeeds, so a folder here costs nothing on a machine that does not
+have the program. Ids must not clash with a game in `games/`.
+
+| Extra | What it is |
+|---|---|
+| `sm64` | The sm64ex port for the Pi Zero 2 W, built with [munden/SM64pi](https://github.com/munden/SM64pi) from your own ROM. Copy `dist/sm64.us.arm64` and `dist/sm64.us.armhf` to `~/sm64/` on the Pi. No ROM and nothing built from one is stored here. Leave the game from its own pause menu (Start, Options, Exit Game). Untested on the device. |
