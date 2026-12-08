@@ -37,6 +37,9 @@ device. If HDMI is not card 0 (a USB sound card may be), set it in `/etc/asound.
 defaults.pcm.card 1
 defaults.ctl.card 1
 ```
+`tools/pg` does this by itself for the games it starts: when card 0 is not HDMI (a PS5 controller on USB is a sound
+card and can take number 0), there is a `vc4hdmi` card, and neither `$AUDIODEV` nor an `asound.conf` / `~/.asoundrc`
+chooses a device, it sets `AUDIODEV=default:CARD=vc4hdmi` for the game. Untested on the device.
 Test with `speaker-test -c 2 -t sine -f 440 -l 1`. Volume is set on the monitor/TV; the SDK already limits level.
 
 ## 4. The touch frame

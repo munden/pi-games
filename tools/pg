@@ -161,11 +161,28 @@ cmd_installed() {
     awk -F'\t' '{ printf "%-18s %-8s %s\n", $1, $2, $3 }' "$INSTALLED/index.tsv"
 }
 
+# Sound goes to the HDMI screen. Games open ALSA's "default" device, which is sound card 0. A controller can be a sound
+# card too (a PS5 pad on USB or Bluetooth has a speaker and a headphone jack) and take number 0, and then the games play
+# into the controller. If card 0 is not HDMI, there is an HDMI card, and nobody chose a device ($AUDIODEV, asound.conf),
+# point SDL at the HDMI card. PG_AUDIO_CARDS: another file than /proc/asound/cards (tests).
+audio_env() {
+    [ -z "${AUDIODEV:-}" ] || return 0
+    [ ! -e /etc/asound.conf ] && [ ! -e "$HOME/.asoundrc" ] || return 0
+    cards=${PG_AUDIO_CARDS:-/proc/asound/cards}
+    [ -r "$cards" ] || return 0
+    first=$(sed -n 's/^ *0 \[\([^] ]*\).*/\1/p' "$cards" | head -n 1)
+    case $first in vc4hdmi*|"") return 0;; esac
+    hdmi=$(sed -n 's/^ *[0-9][0-9]* \[\(vc4hdmi[^] ]*\).*/\1/p' "$cards" | head -n 1)
+    [ -n "$hdmi" ] || return 0
+    AUDIODEV="default:CARD=$hdmi"; export AUDIODEV
+}
+
 cmd_run() {
     [ $# -ge 1 ] || die "usage: pg run <id> [game options]"
     id=$1; shift
     [ -x "$INSTALLED/$id/$id" ] || die "$id is not installed (pg subscribe $id; pg sync)"
     cd "$INSTALLED/$id"
+    audio_env
     bt_reconnect_bg
     exec "./$id" "$@"
 }
@@ -330,6 +347,7 @@ extras_list() {
 cmd_menu() {
     make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} apps >/dev/null || die "could not build the menu"
     menu=$BUILD/apps/menu/menu
+    PG_AUDIODEV_USER=${AUDIODEV:-}                                 # what the grown-up set, if anything
     remote_start
     bt_reconnect_bg                                               # a paired pad that went to sleep: reach out to it, in the background
     { printf '\033[?25l' > /dev/tty; } 2>/dev/null || true      # no blinking text cursor behind or between games
@@ -359,6 +377,7 @@ cmd_menu() {
             @update) cmd_update; rm -f "$list"; remote_stop; exec "$self" menu;;       # restart with the new script and menu
         esac
         bt_reconnect_bg
+        AUDIODEV=${PG_AUDIODEV_USER:-}; [ -n "$AUDIODEV" ] || unset AUDIODEV; audio_env      # looked at again for every game: a pad may have joined
         if [ -x "$ROOT/extras/$id/run.sh" ]; then PG_MENU_BIN=$menu "$ROOT/extras/$id/run.sh" >/dev/null 2>&1 || true; continue; fi   # PG_MENU_BIN: for its own picker screens
         if [ "$mode" = installed ]; then ( cd "$INSTALLED/$id" && "./$id" ) || true
         else exe=$(game_exe "$id"); [ -n "$exe" ] && { "$exe" || true; }; fi
