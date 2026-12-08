@@ -26,7 +26,7 @@ sudo usermod -aG video,render,input,audio "$USER"     # DRM, input devices, ALSA
 ```
 video=HDMI-A-1:1920x1080@60
 ```
-Check what the game sees: `build/games/<id>/<id> --info` (video driver must say `kmsdrm`).
+Check what the game sees: `build/games/<id>/<id> --info` (video driver must say `KMSDRM`).
 
 ## 3. Audio over HDMI
 

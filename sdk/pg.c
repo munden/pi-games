@@ -1405,7 +1405,7 @@ static bool init_video(const char *title)
     }
     pad_diag_refresh();                                /* the first line of the controller story: what /dev/input holds */
     const char *drv = SDL_GetCurrentVideoDriver();
-    G.kms =drv && !strcmp(drv, "kmsdrm");
+    G.kms = drv && !SDL_strcasecmp(drv, "kmsdrm");     /* SDL spells its name "KMSDRM" */
     const char *pp = getenv("PG_PAD_POINTER");
     pad_pointer_allowed = pp && atoi(pp) != 0;
     const char *mt = getenv("PG_MOUSE_TOUCH");
@@ -1417,8 +1417,29 @@ static bool init_video(const char *title)
         G.ren = SDL_CreateSoftwareRenderer(G.hsurf);
     } else {
         Uint32 wf = SDL_WINDOW_SHOWN;
-        if ((G.kms || G.fullscreen) && !G.windowed) wf |= SDL_WINDOW_FULLSCREEN_DESKTOP; else wf |= SDL_WINDOW_RESIZABLE;
-        G.win = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, PG_W, PG_H, wf);
+        int ww = PG_W, wh = PG_H;
+        SDL_DisplayMode want, desk;
+        bool own_mode = false;
+        if (G.kms && !G.windowed && SDL_GetDesktopDisplayMode(0, &desk) == 0) {
+            /* On KMS/DRM the "desktop" mode is whatever mode the display was left in, and a program that ran before
+             * (an outside game in a small window) can leave it in a 4:3 one. Ask for the monitor's best mode up to
+             * 1920x1080 instead (SDL lists the largest first; PG_VIDEO_MODE=WxH names another). */
+            int fw = 1920, fh = 1080, n = SDL_GetNumDisplayModes(0);
+            const char *vm = getenv("PG_VIDEO_MODE");
+            bool forced = vm && sscanf(vm, "%dx%d", &fw, &fh) == 2 && fw >= 320 && fh >= 200;
+            if (!forced) { fw = 1920; fh = 1080; }
+            for (int i = 0; i < n && !own_mode; i++) {
+                if (SDL_GetDisplayMode(0, i, &want) != 0 || want.refresh_rate > 60) continue;
+                if (forced ? (want.w == fw && want.h == fh) : (want.w <= fw && want.h <= fh)) own_mode = true;
+            }
+            if (own_mode && want.w == desk.w && want.h == desk.h) own_mode = false;      /* already there */
+            if (own_mode) pg_log("display was left at %dx%d; using %dx%d @%dHz", desk.w, desk.h, want.w, want.h, want.refresh_rate);
+        }
+        if (own_mode) { wf |= SDL_WINDOW_FULLSCREEN; ww = want.w; wh = want.h; }
+        else if ((G.kms || G.fullscreen) && !G.windowed) wf |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+        else wf |= SDL_WINDOW_RESIZABLE;
+        G.win = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ww, wh, wf);
+        if (G.win && own_mode) SDL_SetWindowDisplayMode(G.win, &want);
         if (!G.win) { pg_log("window: %s", SDL_GetError()); return false; }
         if (G.kms && !getenv("SDL_RENDER_DRIVER")) SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengles2");
         G.ren = SDL_CreateRenderer(G.win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
