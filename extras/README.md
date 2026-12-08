@@ -14,6 +14,26 @@ extras/<id>/run.sh     POSIX sh. `run.sh --check` exits 0 when the program is pr
 The menu shows an extra only while `run.sh --check` succeeds, so a folder here costs nothing on a machine that does not
 have the program. Ids must not clash with a game in `games/`.
 
+## Render size
+
+An outside game that can draw at a lower resolution and scale the picture up gets the menu's **PICTURE SIZE** screen
+by sourcing `extras/lib/res-picker.sh` in its `run.sh` (see `extras/sm64/run.sh`). The screen comes up each time the
+game is chosen; the choice is remembered in the game's own folder and handed to the game in environment variables.
+The game's build has to honour them:
+
+| Variable | Value | What the game must do |
+|---|---|---|
+| `PG_RENDER_RES` | unset | Draw straight to the screen at its own size. |
+| | a number of lines: `240`, `360`, `480`, `540`, `720` | Draw that many lines, as wide as the screen's shape needs (427x240 on 16:9), into an off-screen picture; scale it up to fill the screen. |
+| | an exact size: `320x240`, `640x480` | Draw exactly that size and frame the scene for that shape. Scale it up as far as it fits and centre it: a 4:3 size on a 16:9 screen gets black bars left and right. |
+| `PG_RENDER_FILTER` | unset, or `nearest` | Smooth scaling, or hard pixels. |
+
+`sm64` reads them as `PG_SM64_RES` / `PG_SM64_FILTER` (`pi/controller_pg.c` in SM64pi is the reference: one off-screen
+framebuffer, one full-screen triangle, a depth buffer as deep as the screen's). `goldeneye` gets `PG_RENDER_RES` /
+`PG_RENDER_FILTER` and the same values as `GE_RENDER_RES` / `GE_RENDER_FILTER`. The same bridge also gives a game the
+corner-hold exit, every controller and the web remote; a new port should take all of it.
+
 | Extra | What it is |
 |---|---|
 | `sm64` | The sm64ex port for the Pi Zero 2 W, built with [munden/SM64pi](https://github.com/munden/SM64pi) from your own ROM. Copy `dist/sm64.us.arm64` and `dist/sm64.us.armhf` to `~/sm64/` on the Pi. No ROM and nothing built from one is stored here. SM64pi's build adds a bridge so it behaves like the other games: hold both top corners (or Start + Back) for 2 s to leave, every USB / Bluetooth controller plays, and the web remote's controller, picture and "Exit game" work. Render size: picked on screen each time the game is chosen in the menu (touch or controller), or `extras/sm64/run.sh --res MODE` (`native`, lines such as `240` `480` `720` for widescreen, or `320x240` / `640x480` for 4:3 with side bars; add `nearest` for hard pixels). Untested on the device. |
+| `goldeneye` | The native GoldenEye port for the Pi Zero 2 W from [munden/GoldenPi](https://github.com/munden/GoldenPi) (64-bit OS only). Put `ge007.aarch64` in `~/goldeneye/` with your own ROM and the generated files under `~/goldeneye/data/`. No ROM and nothing built from one is stored here. The menu entry and the PICTURE SIZE screen are ready; **the port is not**: its OpenGL ES 2.0 renderer is still being written, and until GoldenPi honours the render-size variables and takes the bridge, the chosen size has no effect and the corner hold does not leave the game. Extra arguments for the game can go in `~/goldeneye/args` (one line). |
