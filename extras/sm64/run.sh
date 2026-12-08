@@ -4,8 +4,28 @@
 # (another folder: PG_SM64_DIR).
 #   run.sh --check    exit 0 when the game is there (the menu shows it only then)
 #   run.sh            play; leave by holding both top corners of the screen, or Start + Back, for 2 s
+#   run.sh --res MODE render size, remembered in ~/sm64/resolution. MODE is one of:
+#                       native            the screen's own size (1920x1080 on a 1080p screen); the default
+#                       240 360 480 540 720   that many lines, wide like the screen (240 = 427x240 on 16:9), fills the screen
+#                       320x240 640x480   an exact size; 4:3 sizes keep their shape, with black bars left and right
+#                     add the word `nearest` for hard pixels: run.sh --res 320x240 nearest
+#   run.sh --res      show the current mode
 set -eu
 dir=${PG_SM64_DIR:-$HOME/sm64}
+if [ "${1:-}" = --res ]; then
+    if [ $# -lt 2 ]; then
+        if [ -s "$dir/resolution" ]; then cat "$dir/resolution"; else echo native; fi
+        exit 0
+    fi
+    case $2 in
+        native) rm -f "$dir/resolution"; echo "sm64: native resolution"; exit 0;;
+        [1-9]*x[1-9]*|[1-9]*) ;;
+        *) echo "sm64: use native, a number of lines (240 360 480 540 720) or a size (320x240 640x480)" >&2; exit 1;;
+    esac
+    case ${3:-} in ""|nearest|smooth) ;; *) echo "sm64: the second word can only be nearest or smooth" >&2; exit 1;; esac
+    mkdir -p "$dir" && echo "$2 ${3:-}" > "$dir/resolution" && echo "sm64: render size $2 ${3:-}"
+    exit 0
+fi
 case $(uname -m) in
     aarch64) bin=$dir/sm64.us.arm64;;
     arm*)    bin=$dir/sm64.us.armhf;;
@@ -26,5 +46,11 @@ if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then SDL_VIDEODRIVER=${SDL_VIDEODR
 # controllers taught on the menu's GAMEPAD > OTHER screen
 map=${XDG_CONFIG_HOME:-$HOME/.config}/pi-games/gamecontrollerdb.txt
 if [ -f "$map" ] && [ -z "${SDL_GAMECONTROLLERCONFIG_FILE:-}" ]; then SDL_GAMECONTROLLERCONFIG_FILE=$map; export SDL_GAMECONTROLLERCONFIG_FILE; fi
+# render size chosen with `run.sh --res` (the game's bridge reads these; see pi/controller_pg.c in SM64pi)
+if [ -s "$dir/resolution" ] && [ -z "${PG_SM64_RES:-}" ]; then
+    read -r res filt < "$dir/resolution" || true
+    case ${res:-} in [1-9]*) PG_SM64_RES=$res; export PG_SM64_RES;; esac
+    if [ "${filt:-}" = nearest ]; then PG_SM64_FILTER=nearest; export PG_SM64_FILTER; fi
+fi
 cd "$dir"
 exec "$bin" --fullscreen "$@"
