@@ -1,4 +1,4 @@
-/* menu.h - what the files of the menu's main screen share: main.c (games list, backdrop, rescue reset), bubbles.c (the
+/* menu.h - what the files of the menu's main screen share: main.c (games list, backdrop), bubbles.c (the
  * bubbles and the cards inside them) and settings.c (the grown-up settings and their saved state). */
 #ifndef MENU_H
 #define MENU_H
@@ -50,7 +50,6 @@ void gear_icon(SDL_Renderer *r, float cx, float cy, float size, float angle_deg,
 
 /* settings.c: the grown-up settings */
 void settings_load(void);                /* read the saved settings and apply the ticks to items[] */
-void settings_defaults(void);            /* every game ticked, gear shown; saved; settings closed */
 bool settings_gear_shown(void);
 void settings_open(void);
 bool settings_is_open(void);

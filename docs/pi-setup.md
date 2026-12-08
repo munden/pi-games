@@ -105,11 +105,6 @@ bubble to close it. A bubble whose games are all unticked is left out, and the o
 The settings are saved in `~/.local/share/pi-games/saves/menu/settings.sav`, only when they change. New games start
 ticked.
 
-**Rescue reset:** hold one finger still anywhere in the menu for 25 s. A bubble grows from the finger until it fills
-the screen; at 15 s and at 20 s a chime and a banner warn (let go to cancel). At 25 s every setting goes back to its
-default: all games ticked, gear shown. Any finger anywhere counts, so it works even when the touch calibration is off
-and nothing else can be hit. It does not touch the screen-fit and touch calibration (use **SCREEN** for those).
-
 ## 7. Game controllers (PS5, Xbox, others): USB first, then Bluetooth
 
 Games that use a controller read it through the SDK (`pg_pad()`, `pg_pad_info()` in `sdk/pg.h`). Nothing is written about the

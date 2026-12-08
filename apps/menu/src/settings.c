@@ -63,15 +63,6 @@ void settings_load(void)
     for (int i = 0; i < n_items; i++) items[i].hidden = listed(items[i].id);
 }
 
-void settings_defaults(void)
-{
-    blank();
-    for (int i = 0; i < n_items; i++) items[i].hidden = false;
-    dirty = true;
-    settings_flush();
-    is_open = false;
-}
-
 bool settings_gear_shown(void) { return !(sv.flags & GEAR_HIDDEN); }
 bool settings_is_open(void) { return is_open; }
 
@@ -213,7 +204,6 @@ void settings_render(SDL_Renderer *r)
     }
     text_c(r, PG_W * 0.5f, 410, 2, dim, settings_gear_shown() ? "GEAR ON: THE SETTINGS BUBBLE SHOWS ON THE MAIN SCREEN"
                                                               : "GEAR OFF: HOLD BOTH BOTTOM CORNERS FOR 1.5 S TO OPEN SETTINGS");
-    text_c(r, PG_W * 0.5f, 430, 2, pg_rgb(120, 130, 175), "RESCUE: HOLD ONE FINGER STILL ANYWHERE FOR 25 S TO RESET EVERYTHING");
     for (int b = 0; b < BUTTONS; b++) {
         float x = btn_x(b);
         bool gear_on = settings_gear_shown();

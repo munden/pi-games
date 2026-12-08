@@ -4,8 +4,6 @@
  * cards; tap a card to play, or the back bubble to close it again. A small gear bubble opens the grown-up settings
  * (settings.c): tick games on or off, show or hide the gear, Wi-Fi, screen, update, gamepad. With the gear hidden, hold
  * both bottom corners for 1.5 s to get to the settings.
- * Rescue: hold one finger still anywhere for 25 s. A bubble grows from it until it fills the screen; at 15 s and 20 s
- * a chime and a banner warn, and at 25 s every setting goes back to its default (all games ticked, gear shown).
  * The menu does not start games itself: it prints the chosen id (or @wifi, @setup, @update, @pad) on stdout and exits
  * 0; `tools/pg menu` runs it and then starts the menu again, so a parent leaving a game (both top corners) lands back
  * here, and leaving the menu the same way ends the loop.
@@ -17,22 +15,12 @@
 
 #define ICON 256
 #define HOLD_TICKS 90                    /* both bottom corners held for 1.5 s: the settings */
-#define RESCUE_SHOW 180                  /* one finger held still: the rescue bubble appears after 3 s, */
-#define RESCUE_WARN1 900                 /* warns at 15 s */
-#define RESCUE_WARN2 1200                /* and at 20 s, */
-#define RESCUE_RESET 1500                /* and at 25 s puts every setting back to its default */
-#define RESCUE_SLOP 48.0f                /* a finger that wanders further than this from where it pressed starts over */
-#define RESCUE_DONE 240                  /* how long "settings reset" stays up */
 
 Item items[MAX_ITEMS];
 int n_items;
 SDL_Texture *t_mask;
 
 static int corner_hold;
-static int hold_t[PG_MAX_TOUCH];         /* ticks each finger has been held still; -1: it already reset, wait for release */
-static float hold_x[PG_MAX_TOUCH], hold_y[PG_MAX_TOUCH];
-static int rescue_t, rescue_done;
-static float rescue_x = PG_W * 0.5f, rescue_y = PG_H * 0.5f;
 
 /* rounded-square coverage 0..1 for a pixel of an n x n image with corner radius rad */
 static float round_cov(int x, int y, int n, float rad)
@@ -196,74 +184,6 @@ void backdrop(SDL_Renderer *r, float tm, PG_Color tint, float k)
     }
 }
 
-/* ---------------------------------------------------------------- rescue */
-static void full_reset(void)
-{
-    settings_defaults();
-    bubbles_layout();
-    bubbles_home();
-    pg_log("menu: rescue reset, every setting is back to its default");
-}
-
-/* The finger held still the longest drives the rescue. Any finger counts, on any screen of the menu, so it works even
- * if the touch calibration is off and nothing else can be hit. */
-static void rescue_update(const PG_Touch *t)
-{
-    int best = -1, bt = 0, prev = rescue_t;
-    for (int i = 0; i < PG_MAX_TOUCH; i++) {
-        if (t[i].state == PG_TOUCH_NONE || t[i].state == PG_TOUCH_UP) { hold_t[i] = 0; continue; }
-        if (t[i].state == PG_TOUCH_DOWN) { hold_t[i] = 1; hold_x[i] = t[i].x; hold_y[i] = t[i].y; }
-        else if (hold_t[i] >= 0) {
-            if (hypotf(t[i].x - hold_x[i], t[i].y - hold_y[i]) > RESCUE_SLOP) { hold_t[i] = 1; hold_x[i] = t[i].x; hold_y[i] = t[i].y; }
-            else hold_t[i]++;
-        }
-        if (hold_t[i] > bt) { bt = hold_t[i]; best = i; }
-    }
-    rescue_t = bt;
-    if (best >= 0) { rescue_x = t[best].x; rescue_y = t[best].y; }
-    if (prev < RESCUE_WARN1 && rescue_t >= RESCUE_WARN1) pg_sfx_chime(4, 0.5f);       /* first warning */
-    if (prev < RESCUE_WARN2 && rescue_t >= RESCUE_WARN2) pg_sfx_chime(2, 0.55f);      /* second warning */
-    if (rescue_t >= RESCUE_RESET && best >= 0) {
-        full_reset();
-        hold_t[best] = -1;                                       /* one reset per hold: let go to start another */
-        rescue_t = 0;
-        rescue_done = RESCUE_DONE;
-        pg_sfx_sparkle(0.6f);
-    }
-    if (rescue_done > 0) rescue_done--;
-}
-
-static void rescue_render(SDL_Renderer *r)
-{
-    bool growing = rescue_t >= RESCUE_SHOW, after = rescue_done > RESCUE_DONE - 60;
-    if (growing || after) {
-        float k = growing ? (float)(rescue_t - RESCUE_SHOW) / (float)(RESCUE_RESET - RESCUE_SHOW) : 1.0f;
-        float fade = growing ? 1.0f : (float)(rescue_done - (RESCUE_DONE - 60)) / 60.0f;    /* the full bubble melts away */
-        float warn = growing ? fminf(1.0f, fmaxf(0.0f, (float)(rescue_t - RESCUE_WARN1) / (float)(RESCUE_RESET - RESCUE_WARN1))) : 1.0f;
-        float dx = fmaxf(rescue_x, PG_W - rescue_x), dy = fmaxf(rescue_y, PG_H - rescue_y);
-        float full = hypotf(dx, dy) + 40.0f;                     /* big enough to cover every corner of the screen */
-        float rad = 40.0f + (full - 40.0f) * powf(k, 1.6f);
-        PG_Color tint = pg_color_lerp(pg_rgb(80, 200, 255), pg_rgb(255, 150, 70), warn);     /* cool blue, warming to amber */
-        bubble_draw(r, rescue_x, rescue_y, rad, tint, (0.30f + 0.45f * k) * fade, (1.0f - 0.5f * k) * fade);
-    }
-    if (rescue_t >= RESCUE_WARN1) {
-        int secs = (RESCUE_RESET - rescue_t + 59) / 60;
-        float a = fminf(1.0f, (float)(rescue_t - RESCUE_WARN1) / 20.0f);
-        bool second = rescue_t >= RESCUE_WARN2;
-        char buf[64];
-        panel(r, 480, 270, 760, 150, 18, second ? pg_rgb(110, 46, 30) : pg_rgb(34, 40, 90));
-        snprintf(buf, sizeof buf, "RESET IN %d", secs);
-        text_c(r, 480, 214, 5, pg_rgba(255, second ? 210 : 235, second ? 150 : 255, (uint8_t)(255.0f * a)), buf);
-        text_c(r, 480, 274, 2, pg_rgba(235, 240, 255, (uint8_t)(255.0f * a)), "KEEP HOLDING TO PUT EVERY SETTING BACK TO DEFAULT");
-        text_c(r, 480, 298, 2, pg_rgba(180, 190, 230, (uint8_t)(255.0f * a)), "ALL GAMES TICKED, SETTINGS BUBBLE SHOWN. LET GO TO CANCEL");
-    } else if (rescue_done > 0) {
-        float a = fminf(1.0f, (float)rescue_done / 30.0f);
-        panel(r, 480, 270, 760, 130, 18, pg_rgb(30, 90, 70));
-        text_c(r, 480, 226, 5, pg_rgba(235, 255, 240, (uint8_t)(255.0f * a)), "SETTINGS RESET");
-        text_c(r, 480, 288, 2, pg_rgba(200, 240, 215, (uint8_t)(255.0f * a)), "ALL GAMES ARE TICKED AND THE SETTINGS BUBBLE IS BACK");
-    }
-}
-
 /* ------------------------------------------------------------- the game */
 static int init(SDL_Renderer *r)
 {
@@ -280,7 +200,6 @@ static int init(SDL_Renderer *r)
 static void update(void)
 {
     const PG_Touch *t = pg_touches();
-    rescue_update(t);
     if (settings_is_open()) { corner_hold = 0; settings_update(); return; }
     bool bl = false, br = false;                                 /* grown-up hold: both bottom corners for 1.5 s */
     for (int i = 0; i < PG_MAX_TOUCH; i++) {
@@ -310,7 +229,6 @@ static void render(SDL_Renderer *r)
             pg_ring(r, PG_W, PG_H, 40, 3, pg_rgba(190, 200, 255, 46));
         }
     }
-    rescue_render(r);
 }
 
 static void shutdown(void)
