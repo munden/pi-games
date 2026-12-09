@@ -45,4 +45,6 @@ cd "$dir"
 [ -f "$dir/run.log" ] && mv -f "$dir/run.log" "$dir/run.log.1"
 # A file named "nothread" in the game folder switches the renderer back to one thread (if the picture misbehaves).
 [ -e "$dir/nothread" ] && export PGR_GFX_THREADEDVIDEO=0
+# A file named "nativemode" keeps the display at its own resolution instead of switching it to 1280x720 for the game.
+[ -e "$dir/nativemode" ] && export PGR_VIDEO_MODE=native
 PGR_ROM=$rom PGR_SAVE_DIR=$dir/saves exec "$bin" "$@" > "$dir/run.log" 2>&1
