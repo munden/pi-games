@@ -43,4 +43,6 @@ fi
 cd "$dir"
 # what the game prints (start-up, a timing line every 10 s, errors) is kept in run.log, the run before it in run.log.1
 [ -f "$dir/run.log" ] && mv -f "$dir/run.log" "$dir/run.log.1"
+# A file named "nothread" in the game folder switches the renderer back to one thread (if the picture misbehaves).
+[ -e "$dir/nothread" ] && export PGR_GFX_THREADEDVIDEO=0
 PGR_ROM=$rom PGR_SAVE_DIR=$dir/saves exec "$bin" "$@" > "$dir/run.log" 2>&1
