@@ -643,15 +643,48 @@ static const struct { SDL_GameControllerButton b; uint32_t bit; } pad_map[] = {
     { SDL_CONTROLLER_BUTTON_LEFTSTICK, PG_PAD_LSTICK }, { SDL_CONTROLLER_BUTTON_RIGHTSTICK, PG_PAD_RSTICK },
 };
 
+/* A keyboard, when one is plugged in, also works as the first controller's buttons: arrows = d-pad, Enter / Space = A,
+ * Backspace = B, X and Y = X and Y, Tab = START. So every menu and every controller game can be driven with it. It counts
+ * as a connected controller from the first of those keys on. (Esc still leaves, as before.) */
+static const struct { SDL_Scancode sc; uint32_t bit; } kb_map[] = {
+    { SDL_SCANCODE_UP, PG_PAD_UP }, { SDL_SCANCODE_DOWN, PG_PAD_DOWN }, { SDL_SCANCODE_LEFT, PG_PAD_LEFT }, { SDL_SCANCODE_RIGHT, PG_PAD_RIGHT },
+    { SDL_SCANCODE_RETURN, PG_PAD_A }, { SDL_SCANCODE_KP_ENTER, PG_PAD_A }, { SDL_SCANCODE_SPACE, PG_PAD_A },
+    { SDL_SCANCODE_BACKSPACE, PG_PAD_B }, { SDL_SCANCODE_X, PG_PAD_X }, { SDL_SCANCODE_Y, PG_PAD_Y }, { SDL_SCANCODE_TAB, PG_PAD_START },
+};
+static uint32_t kb_down;       /* presses since the last tick, so a quick tap is never lost */
+static bool kb_seen;
+static void kb_press(SDL_Scancode sc)
+{
+    for (size_t k = 0; k < sizeof kb_map / sizeof kb_map[0]; k++) if (kb_map[k].sc == sc) { kb_down |= kb_map[k].bit; kb_seen = true; }
+}
+static uint32_t kb_bits(void)
+{
+    uint32_t held = kb_down;
+    kb_down = 0;
+    if (!kb_seen || G.headless) return held;
+    const Uint8 *ks = SDL_GetKeyboardState(NULL);
+    for (size_t k = 0; ks && k < sizeof kb_map / sizeof kb_map[0]; k++) if (ks[kb_map[k].sc]) held |= kb_map[k].bit;
+    return held;
+}
+
 static void pad_public(int i)
 {
     PG_Pad *o = &pad_state[i];
     SDL_GameController *gc = pads[i].gc;
+    uint32_t kb = i == 0 ? kb_bits() : 0;
     if (!gc) {
         pad_buf_down[i] = pad_buf_redo[i] = 0;
+        if (!spad[i].on && i == 0 && kb_seen) {
+            PG_PadInfo *pi = &pad_infos[i];
+            if (!pi->connected || strcmp(pi->name, "KEYBOARD")) { memset(pi, 0, sizeof *pi); snprintf(pi->name, sizeof pi->name, "KEYBOARD"); pi->connected = true; pi->bus = PG_PAD_BUS_USB; pi->battery = -1; pi->mapped = true; }
+            uint32_t was = o->connected ? o->held : 0;
+            memset(o, 0, sizeof *o);
+            o->pressed = kb & ~was; o->held = kb; o->connected = true;
+            return;
+        }
         if (!spad[i].on) { memset(o, 0, sizeof *o); pad_infos[i].connected = false; return; }
         pad_fake_info(i);
-        o->pressed = spad[i].held & ~o->held; o->held = spad[i].held; o->connected = true;
+        o->pressed = (spad[i].held | kb) & ~o->held; o->held = spad[i].held | kb; o->connected = true;
         o->lx = spad[i].ax[0]; o->ly = spad[i].ax[1]; o->rx = spad[i].ax[2]; o->ry = spad[i].ax[3];
         o->lt = spad[i].ax[4] < 0 ? 0 : spad[i].ax[4]; o->rt = spad[i].ax[5] < 0 ? 0 : spad[i].ax[5];
         return;
@@ -659,7 +692,7 @@ static void pad_public(int i)
     uint32_t held = 0;
     for (size_t k = 0; k < sizeof pad_map / sizeof pad_map[0]; k++) if (SDL_GameControllerGetButton(gc, pad_map[k].b)) held |= pad_map[k].bit;
     uint32_t again = pad_buf_down[i] & o->held & ~pad_buf_redo[i];           /* pressed again while still shown as held */
-    held = (held | pad_buf_down[i] | pad_buf_redo[i]) & ~again;
+    held = ((held | pad_buf_down[i] | pad_buf_redo[i]) & ~again) | kb;
     pad_buf_redo[i] = again; pad_buf_down[i] = 0;
     o->pressed = held & ~o->held; o->held = held; o->connected = true;
     o->lx = stick(gc, SDL_CONTROLLER_AXIS_LEFTX); o->ly = stick(gc, SDL_CONTROLLER_AXIS_LEFTY);
@@ -966,6 +999,7 @@ static void pump_events(void)
         }
         case SDL_KEYDOWN:
             if (ev.key.keysym.sym == SDLK_ESCAPE) G.quit = true;
+            else if (!ev.key.repeat) kb_press(ev.key.keysym.scancode);
             break;
         case SDL_FINGERDOWN:   touch_down(ev.tfinger.fingerId, ev.tfinger.x, ev.tfinger.y, true); break;
         case SDL_FINGERMOTION: touch_move(ev.tfinger.fingerId, ev.tfinger.x, ev.tfinger.y, true); break;

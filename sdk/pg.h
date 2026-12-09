@@ -179,6 +179,7 @@ typedef struct PG_Pad {
     uint32_t held, pressed;        /* PG_PAD_* bits: down now / went down this tick */
 } PG_Pad;
 const PG_Pad *pg_pad(int index);   /* 0..PG_MAX_PADS-1; valid inside update()/render() */
+/* A plugged-in keyboard also drives pad 0: arrows = d-pad, Enter / Space = A, Backspace = B, X / Y = X / Y, Tab = START. */
 void pg_pad_pointer(bool on);      /* only has an effect with $PG_PAD_POINTER=1 */
 void pg_pad_rumble(int index, float low, float high, int ms);   /* 0..1 motors, <= 2000 ms; silently nothing if unsupported */
 
