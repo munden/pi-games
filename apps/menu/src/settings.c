@@ -13,20 +13,24 @@
 #define GEAR_HIDDEN 1u
 #define AUTO_CLOSE (90 * 60)
 #define BTN_Y 490.0f
-#define BTN_W 118.0f
+#define BTN_W 104.0f
 #define BTN_H 68.0f
 
 typedef struct { uint32_t magic, flags; char hidden[MAX_HIDDEN][48]; } Saved;
-enum { B_WIFI, B_SCREEN, B_UPDATE, B_PAD, B_GEAR, B_DONE, BUTTONS };
+enum { B_WIFI, B_SCREEN, B_UPDATE, B_PAD, B_FPS, B_OC, B_GEAR, B_DONE, BUTTONS };
 
 static Saved sv;
 static bool dirty, is_open, warned;
 static int idle, order[MAX_ITEMS], n_tiles, foc;   /* foc: a tile, or n_tiles + a button */
 static float tile_x[MAX_ITEMS], tile_y[MAX_ITEMS], tile_w, tile_h, tile_icon;
-static const char *btn_label[BUTTONS] = { "WI-FI", "SCREEN", "UPDATE", "GAMEPAD", NULL, "DONE" };
-static const char *btn_out[BUTTONS] = { "@wifi", "@setup", "@update", "@pad", NULL, NULL };
+static const char *btn_label[BUTTONS] = { "WI-FI", "SCREEN", "UPDATE", "GAMEPAD", NULL, NULL, NULL, "DONE" };
+static const char *btn_out[BUTTONS] = { "@wifi", "@setup", "@update", "@pad", "@fps", "@oc", NULL, NULL };
 
-static float btn_x(int b) { return PG_W * 0.5f + ((float)b - 2.5f) * (BTN_W + 10.0f); }
+/* tools/pg says how these two stand when it starts the menu (PG_MENU_FPS, PG_MENU_OC) and acts on "@fps" / "@oc":
+ * the FPS readout is a marker file, the overclock a line in the firmware's config.txt followed by a restart. */
+static bool env_on(const char *name) { const char *e = getenv(name); return e && *e == '1'; }
+
+static float btn_x(int b) { return PG_W * 0.5f + ((float)b - (float)(BUTTONS - 1) * 0.5f) * (BTN_W + 10.0f); }
 
 static bool listed(const char *id)
 {
@@ -213,6 +217,10 @@ void settings_render(SDL_Renderer *r)
         if (b == B_GEAR) {
             gear_icon(r, x, BTN_Y - 9.0f, 34, 0, gear_on ? 1.0f : 0.5f);
             text_c(r, x, BTN_Y + 14.0f, 2, w, gear_on ? "GEAR ON" : "GEAR OFF");
+        } else if (b == B_FPS || b == B_OC) {
+            bool on = env_on(b == B_FPS ? "PG_MENU_FPS" : "PG_MENU_OC");
+            text_c(r, x, BTN_Y - 16.0f, 2, w, b == B_FPS ? "FPS" : "TURBO");
+            text_c(r, x, BTN_Y + 6.0f, 2, on ? pg_rgb(120, 240, 150) : dim, on ? "ON" : "OFF");
         } else text_c(r, x, BTN_Y - 7.0f, 2, w, btn_label[b]);
     }
     if (nav_active()) {

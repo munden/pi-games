@@ -112,6 +112,52 @@ PG_Color pg_color_lerp(PG_Color a, PG_Color b, float t)
 uint64_t     pg_ticks(void)     { return G.tick; }
 float        pg_time(void)      { return (float)G.tick * PG_DT; }
 float        pg_frame_ms(void)  { return G.frame_ms; }
+
+/* ---- the small FPS readout, top left --------------------------------------------------------------------------
+ * For the grown-up tuning the Pi, not for the child: off unless the file ~/.config/pi-games/fps exists ("pg fps on")
+ * or PG_FPS=1. Shows the frames presented in the last second and, when the Pi is overclocked (its top CPU speed is
+ * above the stock 1000 MHz of the Zero 2 W), the CPU temperature. Both files are read once a second, never per frame. */
+static struct { int on; double t0; int frames, fps, temp, oc; } hud = { -1, 0, 0, 0, 0, 0 };
+
+static long hud_read_long(const char *path)
+{
+    long v = -1;
+    FILE *f = fopen(path, "r");
+    if (!f) return -1;
+    if (fscanf(f, "%ld", &v) != 1) v = -1;
+    fclose(f);
+    return v;
+}
+
+static void hud_draw(SDL_Renderer *r)
+{
+    if (hud.on < 0) {
+        const char *e = getenv("PG_FPS"), *x = getenv("XDG_CONFIG_HOME"), *h = getenv("HOME");
+        char path[600];
+        if (x && *x) snprintf(path, sizeof path, "%s/pi-games/fps", x);
+        else snprintf(path, sizeof path, "%s/.config/pi-games/fps", h && *h ? h : ".");
+        hud.on = e ? atoi(e) != 0 : 0;
+        if (!e) { FILE *f = fopen(path, "r"); if (f) { hud.on = 1; fclose(f); } }
+        if (G.headless && !e) hud.on = 0;                 /* screenshots and tests stay clean */
+        hud.oc = hud_read_long("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq") > 1000000;
+        hud.t0 = now_s();
+    }
+    if (!hud.on) return;
+    hud.frames++;
+    double t = now_s();
+    if (t - hud.t0 >= 1.0) {
+        hud.fps = (int)((double)hud.frames / (t - hud.t0) + 0.5);
+        hud.frames = 0; hud.t0 = t;
+        if (hud.oc) { long m = hud_read_long("/sys/class/thermal/thermal_zone0/temp"); hud.temp = m > 0 ? (int)(m / 1000) : 0; }
+    }
+    char txt[32];
+    if (hud.oc && hud.temp > 0) snprintf(txt, sizeof txt, "%d FPS %dC", hud.fps, hud.temp);
+    else snprintf(txt, sizeof txt, "%d FPS", hud.fps);
+    float w = (float)pg_text_width_px(txt, 2) + 8;
+    pg_rect(r, 4 + w * 0.5f, 13, w, 20, 0, pg_rgba(0, 0, 0, 150));
+    pg_text(r, 8, 6, 2, hud.oc && hud.temp >= 75 ? pg_rgb(255, 110, 60) : pg_rgb(255, 235, 90), "%s", txt);
+}
+
 void         pg_quit(void)      { G.quit = true; }
 SDL_Texture *pg_canvas(void)    { return G.canvas; }
 int  pg_canvas_scale(void)      { return G.cscale > 1 ? G.cscale : 1; }
@@ -1552,6 +1598,7 @@ static void render_frame(const PG_Game *g)
     gate_draw(G.ren);
     pads_draw(G.ren);
     if (G.show_fps && !G.headless) pg_text(G.ren, 8, PG_H - 18, 2, pg_rgb(255, 255, 0), "%.1f MS", G.frame_ms);
+    hud_draw(G.ren);
     double upd_ms = G.work_acc_ms;
     double work = G.work_acc_ms + (now_s() - t0) * 1000.0;
     G.work_acc_ms = 0;

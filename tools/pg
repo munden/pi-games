@@ -15,6 +15,10 @@
 #   pg gamepad-doctor [--sdl]     checklist of everything a controller needs (Bluetooth, groups, /dev/input, batteries)
 #   pg gamepad-reconnect          connect every paired controller now (also done at menu and game start)
 #   pg remote on|off|status       web remote: see and touch the screen from a browser at http://<pi address>:8080
+#   pg fps on|off|status          small frames-per-second readout, top left, in every game (and the CPU temperature
+#                                 when the Pi is overclocked); also in the menu's settings
+#   pg overclock on|off|status    run the Pi Zero 2 W at 1200 MHz instead of 1000 (needs sudo, restarts the Pi); also
+#                                 in the menu's settings
 #   pg wifi                       on-screen Wi-Fi setup (network list + keyboard); also in the menu's settings
 #   pg menu                       on-screen menu: touch games and controller games in two bubbles, settings behind the gear
 #   pg run ID [game options]      run an installed game (cwd = its install directory)
@@ -321,6 +325,59 @@ remote_start() {
     ip=$(remote_ip)
     if [ -n "$ip" ]; then PG_REMOTE_URL="http://$ip:$REMOTE_PORT"; export PG_REMOTE_URL; fi
 }
+# The FPS readout is a marker file the SDK looks for (sdk/pg.c, hud_draw); the N64 ports read the same file.
+FPS_FILE=${XDG_CONFIG_HOME:-$HOME/.config}/pi-games/fps
+fps_on() { [ -f "$FPS_FILE" ]; }
+cmd_fps() {
+    case ${1:-status} in
+    on)     mkdir -p "$(dirname "$FPS_FILE")"; : > "$FPS_FILE"; echo "fps readout on";;
+    off)    rm -f "$FPS_FILE"; echo "fps readout off";;
+    toggle) if fps_on; then cmd_fps off; else cmd_fps on; fi;;
+    status) if fps_on; then echo on; else echo off; fi;;
+    *) die "usage: pg fps on|off|status";;
+    esac
+}
+
+# Overclock: a marked block at the end of the firmware's config.txt. 1200 MHz with a little more core voltage is the
+# usual safe step for the Zero 2 W (stock is 1000 MHz); the firmware still slows the CPU down by itself above 80 C.
+# If the Pi ever fails to start with it, put the SD card in a computer and delete the block from config.txt.
+OC_BEGIN="# pi-games overclock begin"; OC_END="# pi-games overclock end"
+oc_config() { if [ -f /boot/firmware/config.txt ]; then echo /boot/firmware/config.txt; else echo /boot/config.txt; fi; }
+oc_on() { grep -qF "$OC_BEGIN" "${PG_OC_CONFIG:-$(oc_config)}" 2>/dev/null; }
+oc_sudo() { if [ "$(id -u)" = 0 ] || [ -n "${PG_OC_CONFIG:-}" ]; then "$@"; else sudo -n "$@"; fi; }
+oc_set() {   # oc_set on|off : rewrite the block; 0 when the file changed
+    cfg=${PG_OC_CONFIG:-$(oc_config)}
+    [ -f "$cfg" ] || { echo "overclock: no $cfg here (not a Raspberry Pi?)" >&2; return 1; }
+    tmp=$(mktemp)
+    sed "/^$OC_BEGIN\$/,/^$OC_END\$/d" "$cfg" > "$tmp"
+    if [ "$1" = on ]; then
+        printf '%s\n[all]\narm_freq=%s\nover_voltage=%s\n%s\n' "$OC_BEGIN" "${PG_OC_MHZ:-1200}" "${PG_OC_VOLT:-4}" "$OC_END" >> "$tmp"
+    fi
+    if oc_sudo cp "$tmp" "$cfg"; then rm -f "$tmp"; return 0; fi
+    rm -f "$tmp"; echo "overclock: could not write $cfg (needs sudo)" >&2; return 1
+}
+cmd_overclock() {
+    case ${1:-status} in
+    on|off) oc_set "$1" || exit 1
+            echo "overclock $1: restart the Pi for it to take effect (sudo reboot)";;
+    status) if oc_on; then s=on; else s=off; fi
+            f=$(cat /sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq 2>/dev/null || echo 0)
+            t=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo 0)
+            echo "overclock $s (top speed now $((f / 1000)) MHz, $((t / 1000)) C)";;
+    *) die "usage: pg overclock on|off|status";;
+    esac
+}
+# from the menu's settings: switch, say so on screen, restart the Pi
+menu_overclock() {
+    if oc_on; then want=off; m="OVERCLOCK OFF|THE PI RESTARTS NOW"; else want=on; m="OVERCLOCK ON  1200 MHZ|THE PI RESTARTS NOW"; fi
+    if oc_set "$want" 2>/dev/null; then
+        PG_MENU_MODE=msg PG_MENU_MSG="$m" "$BUILD/apps/menu/menu" --frames 240 >/dev/null 2>&1 || true
+        [ -n "${PG_OC_CONFIG:-}" ] || oc_sudo reboot || true
+    else
+        PG_MENU_MODE=msg PG_MENU_MSG="COULD NOT CHANGE THE OVERCLOCK|TRY: PG OVERCLOCK ON  OVER SSH" "$BUILD/apps/menu/menu" --frames 300 >/dev/null 2>&1 || true
+    fi
+}
+
 cmd_remote() {
     mkdir -p "$PG_HOME"
     case ${1:-status} in
@@ -368,12 +425,16 @@ cmd_menu() {
         fi
         extras_list >> "$list"
         [ -s "$list" ] || die "no games to show: run 'make' in the repo, or 'pg subscribe ... && pg sync'"
-        id=$(PG_MENU_LIST="$list" "$menu") || break
+        if fps_on; then fpsst=1; else fpsst=0; fi
+        if oc_on; then ocst=1; else ocst=0; fi
+        id=$(PG_MENU_FPS=$fpsst PG_MENU_OC=$ocst PG_MENU_LIST="$list" "$menu") || break
         [ -n "$id" ] || break
         case $id in
             @wifi)  cmd_wifi; continue;;
             @setup) "$menu" --setup || true; continue;;
             @pad)   cmd_pad; continue;;
+            @fps)   cmd_fps toggle >/dev/null; continue;;
+            @oc)    menu_overclock; continue;;
             @update) cmd_update; rm -f "$list"; remote_stop; exec "$self" menu;;       # restart with the new script and menu
         esac
         bt_reconnect_bg
@@ -398,6 +459,8 @@ case $cmd in
     menu)          cmd_menu;;
     wifi)          cmd_wifi;;
     remote)        cmd_remote "$@";;
+    fps)           cmd_fps "$@";;
+    overclock)     cmd_overclock "$@";;
     gamepad-doctor|doctor) gamepad_doctor "$@";;
     gamepad-reconnect) bt_reconnect;;
     gamepad)       make -C "$ROOT" --no-print-directory BUILD="$BUILD" ${PG_MAKE_ARGS:-} apps >/dev/null; cmd_pad;;
@@ -407,6 +470,6 @@ case $cmd in
     catalog)       cat_ catalog;;
     validate)      cat_ validate "$@";;
     env)           echo "repo:      $ROOT"; echo "home:      $PG_HOME"; echo "installed: $INSTALLED"; echo "build:     $BUILD";;
-    help|-h|--help) sed -n '2,26p' "$self" | sed 's/^# \{0,1\}//';;
+    help|-h|--help) sed -n '2,30p' "$self" | sed 's/^# \{0,1\}//';;
     *)             die "unknown command '$cmd' (try: pg help)";;
 esac

@@ -236,3 +236,17 @@ There is no password: anyone on your network can open the page. `tools/pg remote
 (`on` to bring it back), `PG_REMOTE_PORT` changes the port. How it is built: the games never use the network; the
 server (`tools/pgweb.c`) passes commands to the running program through a local pipe (`sdk/pg_remote.c`).
 Not yet verified on the device.
+
+## FPS readout and overclock
+
+Both are in the menu's settings (the gear): **FPS** and **TURBO**. From SSH: `pg fps on|off|status` and
+`pg overclock on|off|status`.
+
+- **FPS**: a small frames-per-second number in the top left corner of every game built with the SDK, and of Conker and
+  Pilotwings. It is a marker file, `~/.config/pi-games/fps`; a game reads it when it starts. When the Pi is overclocked
+  the CPU temperature is shown next to it (it turns red from 75 C; the firmware slows the CPU down by itself at 80 C).
+- **TURBO** (overclock): adds a marked block to the end of `/boot/firmware/config.txt` (`arm_freq=1200`,
+  `over_voltage=4`; stock is 1000 MHz) and restarts the Pi; pressing it again removes the block and restarts. It needs
+  `sudo` without a password, which the default Raspberry Pi OS user has. Other values: `PG_OC_MHZ=1300 PG_OC_VOLT=6
+  pg overclock on`. Use a heat sink. If the Pi ever fails to start, put the SD card in a computer and delete the lines
+  between `# pi-games overclock begin` and `# pi-games overclock end` in `config.txt`. Untested on the device.
