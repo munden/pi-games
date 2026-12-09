@@ -1,6 +1,6 @@
 # The prebuilt game that "pg update" (the UPDATE button) unpacks into ~/goldeneye. It holds the program and the tool
 # that prepares the game files from your own ROM. No ROM and nothing made from a ROM is in it.
 # Built from github.com/munden/GoldenPi at this commit with its build-pi.sh (arm64).
-version = 3c2dc7a-online
+version = 7e876cc-online-opt
 file = dist/goldeneye-pi-arm64.tar.gz
-sha256 = 6847790d91447649d1c24e7b1c23f186933bb2795125952333fe55913be06d7c
+sha256 = 254b0aa7034a1b8a1e52b5289268083ea62f9c2a11245e9137a197bda51117ea
