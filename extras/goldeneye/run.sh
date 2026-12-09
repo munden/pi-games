@@ -61,5 +61,28 @@ cd "$dir"
 # extra arguments for the game, one line (for example: --gl-version 2.0es), while the port is being finished
 args=
 [ -s "$dir/args" ] && read -r args < "$dir/args"
+# What the game says goes to ~/goldeneye/ge007.log (the run before: ge007.log.1). Every 5 s a line with the free memory,
+# the game's own memory and the load is added and written through to the card, so the file still tells what happened
+# after a freeze that needed the power pulled. Nothing about the player is in it.
+log=$dir/ge007.log
+[ -f "$log" ] && mv -f "$log" "$log.1"
 # shellcheck disable=SC2086
-exec "$bin" $args "$@"
+"$bin" $args "$@" >"$log" 2>&1 &
+gp=$!
+trap 'kill "$gp" 2>/dev/null' TERM INT HUP
+(
+    while kill -0 "$gp" 2>/dev/null; do
+        m=$(sed -n 's/^MemAvailable: *//p;s/^CmaFree: */cma /p;s/^SwapFree: */swap /p' /proc/meminfo | tr '\n' ' ')
+        r=$(sed -n 's/^VmRSS: *//p' "/proc/$gp/status" 2>/dev/null)
+        t=$(sed -n 's/^Threads: *//p' "/proc/$gp/status" 2>/dev/null)
+        temp=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo 0)
+        echo "[watch] $(date +%H:%M:%S) avail $m game $r threads $t load $(cut -d' ' -f1 /proc/loadavg) temp $((temp / 1000))C" >>"$log"
+        sync "$log" 2>/dev/null || sync
+        sleep 5
+    done
+) &
+wp=$!
+rc=0
+wait "$gp" || rc=$?
+kill "$wp" 2>/dev/null || true
+exit "$rc"
