@@ -1,4 +1,6 @@
-/* pilobby.c - lobby and relay server for pi-games network play (GoldenEye deathmatch first). See PROTOCOL.md.
+/* pilobby.c - lobby and relay server for pi-games network play. See PROTOCOL.md. Speaks protocol version 1
+ * (GoldenEye, Super Mario 64: every player's input goes to every other player) and version 2 (the host is the
+ * authority) on the same port; a client says which in HELLO and only meets clients of the same version.
  * One process, one thread, poll(). No files, no accounts, nothing stored: lobbies live in memory only.
  *   pilobby [-p port] [-v]        default port 27007
  * Build: cc -O2 -Wall -Wextra -o pilobby pilobby.c */
@@ -20,26 +22,37 @@
 #include <time.h>
 #include <unistd.h>
 
-#define PROTO        1
+#define PROTO        2
 #define MAX_CLIENTS  128
 #define MAX_LOBBIES  32
 #define MAX_SLOTS    4
-#define MAX_MSG      1024
-#define MAX_SETTINGS 64
-#define MAX_INPUT    256
+#define MAX_MSG      1400
+#define MAX_SETTINGS 128
+#define MAX_RELAY    1200
+#define GAME_LEN     16
+#define HELLO_SECS   5
+#define IDLE_SECS_V1  90            /* version 1 games send nothing while a level loads (slow on a Pi Zero) */
+#define V1_SETTINGS  64
+#define V1_INPUT     256
 #define OUT_CAP      65536
 #define IDLE_SECS    30
 #define MAX_PER_IP   8
 
-enum { C_HELLO = 1, C_LIST, C_CREATE, C_JOIN, C_LEAVE, C_SETTINGS, C_READY, C_START, C_INPUT, C_END, C_PING };
-enum { S_WELCOME = 64, S_ERROR, S_LOBBIES, S_LOBBY, S_START, S_INPUT, S_DROP, S_PONG, S_ENDED };
-enum { E_BAD = 1, E_VERSION, E_FULL, E_NOLOBBY, E_LOBBYFULL, E_PLAYING, E_DENIED, E_TOOMANY };
+enum { C_HELLO = 1, C_LIST, C_CREATE, C_JOIN, C_LEAVE, C_SETTINGS, C_READY, C_START, C_BCAST, C_END, C_PING, C_TO, C_TOHOST };
+enum { S_WELCOME = 64, S_ERROR, S_LOBBIES, S_LOBBY, S_START, S_RELAY, S_DROP, S_PONG, S_ENDED };
+enum { E_BAD = 1, E_VERSION, E_FULL, E_NOLOBBY, E_LOBBYFULL, E_PLAYING, E_DENIED, E_TOOMANY, E_RATE, E_GAME };
 
 typedef struct {
     int fd;                              /* -1: free */
     uint32_t id, build, ip;
-    char name[16];
+    char name[16], game[GAME_LEN + 1];
     bool hello, ready, dead;
+    uint8_t proto;                       /* 1 or 2, from HELLO */
+    double tok_msg, tok_bytes, tok_mgmt;   /* flood limits: token buckets */
+    struct timespec tok_t;
+    unsigned strikes;
+    time_t strike_t;
+    uint16_t seq;                        /* stamped on this client's relayed messages */
     int lobby, slot;                     /* lobby index or -1; slot in it */
     int player;                          /* number in the running match, or -1 */
     time_t last;
@@ -51,7 +64,9 @@ typedef struct {
 
 typedef struct {
     bool used, playing;
+    uint8_t proto;
     uint32_t id, build;
+    char game[GAME_LEN + 1];
     int max, host;                       /* host: slot */
     int member[MAX_SLOTS];               /* client index or -1 */
     char title[24];
@@ -84,6 +99,15 @@ static void clean(char *dst, const uint8_t *src, size_t n)
     size_t k = 0;
     for (size_t i = 0; i < n && src[i]; i++) dst[k++] = (src[i] >= 32 && src[i] < 127) ? (char)src[i] : '?';
     for (; k < n; k++) dst[k] = 0;
+}
+
+/* game id: 1..16 of a-z 0-9 . _ - */
+static bool valid_game(const char *g)
+{
+    size_t n = 0;
+    for (; n < GAME_LEN && g[n]; n++)
+        if (!((g[n] >= 'a' && g[n] <= 'z') || (g[n] >= '0' && g[n] <= '9') || g[n] == '.' || g[n] == '_' || g[n] == '-')) return false;
+    return n > 0;
 }
 
 static void send_msg(Client *c, int type, const uint8_t *payload, size_t n)
@@ -132,7 +156,7 @@ static void send_list(Client *c)
     int n = 0;
     for (int i = 0; i < MAX_LOBBIES && n < 20; i++) {            /* 20 fit in one message */
         const Lobby *l = &lob[i];
-        if (!l->used || l->build != c->build) continue;
+        if (!l->used || l->proto != c->proto || l->build != c->build || strncmp(l->game, c->game, GAME_LEN)) continue;
         put32(p, l->id); p += 4;
         *p++ = (uint8_t)lobby_count(l); *p++ = (uint8_t)l->max; *p++ = l->playing;
         memcpy(p, l->title, 24); p += 24;
@@ -152,8 +176,12 @@ static void leave(Client *c)
     l->member[c->slot] = -1;
     c->lobby = -1; c->player = -1; c->ready = false;
     if (lobby_count(l) == 0) { logf_("lobby %u closed", (unsigned)l->id); l->used = false; return; }
+    bool host_left = l->host == c->slot;                         /* c->slot is still valid here */
     if (l->member[l->host] < 0) for (int s = 0; s < MAX_SLOTS; s++) if (l->member[s] >= 0) { l->host = s; break; }
-    if (l->playing && player >= 0) {
+    if (l->playing && player >= 0 && host_left && l->proto >= 2) {                /* the host is the authority: no host, no match */
+        l->playing = false;
+        for (int s = 0; s < MAX_SLOTS; s++) if (l->member[s] >= 0) { cl[l->member[s]].player = -1; cl[l->member[s]].ready = false; send_msg(&cl[l->member[s]], S_ENDED, NULL, 0); }
+    } else if (l->playing && player >= 0) {
         uint8_t b = (uint8_t)player;
         for (int s = 0; s < MAX_SLOTS; s++) if (l->member[s] >= 0) send_msg(&cl[l->member[s]], S_DROP, &b, 1);
         if (lobby_count(l) < 2) {                                /* nobody left to play against: open the lobby again */
@@ -177,16 +205,21 @@ static void handle(Client *c, int type, const uint8_t *p, size_t n)
 {
     int ci = (int)(c - cl);
     if (!c->hello) {
-        if (type != C_HELLO || n < 21) { send_err(c, E_BAD, "HELLO FIRST"); c->dead = true; return; }
-        if (p[0] != PROTO) { send_err(c, E_VERSION, "UPDATE THE GAME"); c->dead = true; return; }
+        if (type != C_HELLO || n < 1) { send_err(c, E_BAD, "HELLO FIRST"); c->dead = true; return; }
+        if (p[0] != 1 && p[0] != PROTO) { send_err(c, E_VERSION, "UPDATE THE GAME"); c->dead = true; return; }
+        if (n < (p[0] == 1 ? 5u + 16 : 5u + 16 + GAME_LEN)) { send_err(c, E_BAD, "BAD HELLO"); c->dead = true; return; }
+        c->proto = p[0];
         c->build = get32(p + 1);
         clean(c->name, p + 5, 16);
+        if (c->proto == 1) memcpy(c->game, "v1", 3);             /* version 1 has no game id: the build id keeps games apart */
+        else clean(c->game, p + 21, GAME_LEN);
+        if (!valid_game(c->game)) { send_err(c, E_GAME, "UNKNOWN GAME"); c->dead = true; return; }
         if (!c->name[0]) memcpy(c->name, "PLAYER", 7);
         c->hello = true;
-        uint8_t b[5] = { PROTO };
+        uint8_t b[5] = { c->proto };
         put32(b + 1, c->id);
         send_msg(c, S_WELCOME, b, 5);
-        logf_("client %u hello '%.16s' build %08x", (unsigned)c->id, c->name, (unsigned)c->build);
+        logf_("client %u hello '%.16s' v%d game %s build %08x", (unsigned)c->id, c->name, c->proto, c->game, (unsigned)c->build);
         return;
     }
     Lobby *l = c->lobby >= 0 ? &lob[c->lobby] : NULL;
@@ -203,6 +236,8 @@ static void handle(Client *c, int type, const uint8_t *p, size_t n)
         l = &lob[li];
         memset(l, 0, sizeof *l);
         l->used = true; l->id = next_lobby++; l->build = c->build;
+        memcpy(l->game, c->game, sizeof l->game);
+        l->proto = c->proto;
         l->max = p[0] < 2 ? 2 : p[0] > MAX_SLOTS ? MAX_SLOTS : p[0];
         clean(l->title, p + 1, 24);
         for (int s = 0; s < MAX_SLOTS; s++) l->member[s] = -1;
@@ -216,7 +251,7 @@ static void handle(Client *c, int type, const uint8_t *p, size_t n)
         if (n < 4) { send_err(c, E_BAD, "BAD MESSAGE"); break; }
         uint32_t id = get32(p);
         Lobby *t = NULL;
-        for (int i = 0; i < MAX_LOBBIES; i++) if (lob[i].used && lob[i].id == id && lob[i].build == c->build) t = &lob[i];
+        for (int i = 0; i < MAX_LOBBIES; i++) if (lob[i].used && lob[i].id == id && lob[i].proto == c->proto && lob[i].build == c->build && !strncmp(lob[i].game, c->game, GAME_LEN)) t = &lob[i];
         if (!t) { send_err(c, E_NOLOBBY, "THAT GAME IS GONE"); break; }
         if (t == l) { send_lobby(l); break; }
         if (t->playing) { send_err(c, E_PLAYING, "THAT GAME HAS STARTED"); break; }
@@ -231,7 +266,7 @@ static void handle(Client *c, int type, const uint8_t *p, size_t n)
     }
     case C_LEAVE: leave(c); break;
     case C_SETTINGS:
-        if (!host || l->playing || n > MAX_SETTINGS) { send_err(c, E_DENIED, "NOT ALLOWED"); break; }
+        if (!host || l->playing || n > (c->proto == 1 ? V1_SETTINGS : MAX_SETTINGS)) { send_err(c, E_DENIED, "NOT ALLOWED"); break; }
         memcpy(l->settings, p, n); l->settings_n = (int)n;
         send_lobby(l);
         break;
@@ -252,21 +287,43 @@ static void handle(Client *c, int type, const uint8_t *p, size_t n)
         for (int s = 0; s < MAX_SLOTS; s++) if (l->member[s] >= 0) cl[l->member[s]].player = k++;
         for (int s = 0; s < MAX_SLOTS; s++) {
             if (l->member[s] < 0) continue;
-            uint8_t b[8 + MAX_SETTINGS];
-            put32(b, seed); b[4] = (uint8_t)cnt; b[5] = (uint8_t)cl[l->member[s]].player; b[6] = (uint8_t)l->settings_n;
-            memcpy(b + 7, l->settings, (size_t)l->settings_n);
-            send_msg(&cl[l->member[s]], S_START, b, 7 + (size_t)l->settings_n);
+            uint8_t b[9 + MAX_SETTINGS], *q = b + 6;
+            put32(b, seed); b[4] = (uint8_t)cnt; b[5] = (uint8_t)cl[l->member[s]].player;
+            if (l->proto >= 2) *q++ = (uint8_t)cl[l->member[l->host]].player;   /* version 1 has no host_player */
+            *q++ = (uint8_t)l->settings_n;
+            memcpy(q, l->settings, (size_t)l->settings_n);
+            send_msg(&cl[l->member[s]], S_START, b, (size_t)(q - b) + (size_t)l->settings_n);
         }
         logf_("lobby %u started, %d players", (unsigned)l->id, cnt);
         send_lobby(l);
         break;
     }
-    case C_INPUT: {
-        if (!l || !l->playing || c->player < 0 || n < 1 || n > MAX_INPUT) break;
-        uint8_t b[1 + MAX_INPUT];
-        b[0] = (uint8_t)c->player;
-        memcpy(b + 1, p, n);
-        for (int s = 0; s < MAX_SLOTS; s++) if (l->member[s] >= 0 && l->member[s] != ci) send_msg(&cl[l->member[s]], S_INPUT, b, n + 1);
+    case C_BCAST:                                                /* host to every other player */
+    case C_TO:                                                   /* host to one player: u8 player, bytes */
+    case C_TOHOST: {                                             /* any other player to the host */
+        if (!l || !l->playing || c->player < 0) break;
+        if (c->proto == 1) {                                     /* version 1 INPUT (type 9): from anyone to everyone else */
+            if (type != C_BCAST) { send_err(c, E_BAD, "BAD MESSAGE"); break; }
+            if (n < 1 || n > V1_INPUT) break;
+            uint8_t v[1 + V1_INPUT];
+            v[0] = (uint8_t)c->player;
+            memcpy(v + 1, p, n);
+            for (int s = 0; s < MAX_SLOTS; s++) if (l->member[s] >= 0 && l->member[s] != ci) send_msg(&cl[l->member[s]], S_RELAY, v, n + 1);
+            break;
+        }
+        size_t skip = type == C_TO ? 1 : 0;
+        if (n < 1 + skip || n - skip > MAX_RELAY) { send_err(c, E_BAD, "BAD MESSAGE"); break; }
+        if ((type == C_TOHOST) == host) { send_err(c, E_DENIED, "NOT ALLOWED"); break; }
+        uint8_t b[4 + MAX_RELAY];
+        c->seq++;
+        b[0] = (uint8_t)c->player; b[1] = (uint8_t)c->seq; b[2] = (uint8_t)(c->seq >> 8); b[3] = (uint8_t)(type == C_BCAST ? 0 : type == C_TO ? 1 : 2);
+        memcpy(b + 4, p + skip, n - skip);
+        for (int s = 0; s < MAX_SLOTS; s++) {
+            if (l->member[s] < 0 || l->member[s] == ci) continue;
+            if (type == C_TO && cl[l->member[s]].player != p[0]) continue;
+            if (type == C_TOHOST && s != l->host) continue;
+            send_msg(&cl[l->member[s]], S_RELAY, b, 4 + n - skip);
+        }
         break;
     }
     case C_END:
@@ -277,6 +334,29 @@ static void handle(Client *c, int type, const uint8_t *p, size_t n)
         break;
     default: send_err(c, E_BAD, "BAD MESSAGE"); break;
     }
+}
+
+/* Flood limits, per connection, token buckets: relay traffic 200 messages/s and 150 KB/s (bursts of 1 s); lobby
+ * management (LIST, CREATE, JOIN, LEAVE, SETTINGS, READY, START, END) 10/s with a burst of 30. A message over the
+ * limit is dropped; more than 100 drops in 10 s closes the connection. */
+static bool allow(Client *c, int type, size_t bytes)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    double dt = (double)(now.tv_sec - c->tok_t.tv_sec) + (double)(now.tv_nsec - c->tok_t.tv_nsec) / 1e9;
+    if (dt < 0 || dt > 2) dt = 2;
+    c->tok_t = now;
+    c->tok_msg = c->tok_msg + dt * 200 > 200 ? 200 : c->tok_msg + dt * 200;
+    c->tok_bytes = c->tok_bytes + dt * 150000 > 150000 ? 150000 : c->tok_bytes + dt * 150000;
+    double mrate = c->proto == 1 ? 30 : 10, mcap = c->proto == 1 ? 90 : 30;   /* version 1 menus resend more often */
+    c->tok_mgmt = c->tok_mgmt + dt * mrate > mcap ? mcap : c->tok_mgmt + dt * mrate;
+    bool relay = type == C_BCAST || type == C_TO || type == C_TOHOST || type == C_PING;
+    bool ok = relay ? (c->tok_msg >= 1 && c->tok_bytes >= (double)bytes) : c->tok_mgmt >= 1;
+    if (ok) { if (relay) { c->tok_msg -= 1; c->tok_bytes -= (double)bytes; } else c->tok_mgmt -= 1; return true; }
+    if (now.tv_sec - c->strike_t > 10) { c->strikes = 0; c->strike_t = now.tv_sec; }
+    if (!relay && c->strikes == 0) send_err(c, E_RATE, "SLOW DOWN");
+    if (++c->strikes > 100) { logf_("client %u flooding, closed", (unsigned)c->id); c->dead = true; }
+    return false;
 }
 
 static void on_readable(Client *c)
@@ -291,7 +371,7 @@ static void on_readable(Client *c)
         size_t len = (size_t)c->in[off] | (size_t)c->in[off + 1] << 8;
         if (len < 1 || len > MAX_MSG) { c->dead = true; break; }
         if (c->in_n - off < len + 2) break;
-        handle(c, c->in[off + 2], c->in + off + 3, len - 1);
+        if (allow(c, c->in[off + 2], len + 2)) handle(c, c->in[off + 2], c->in + off + 3, len - 1);
         off += len + 2;
     }
     memmove(c->in, c->in + off, c->in_n - off);
@@ -326,6 +406,7 @@ static void on_accept(int ls)
     uint8_t *out = c->out;
     memset(c, 0, sizeof *c);
     c->out = out; c->fd = fd; c->id = next_client++; c->ip = a.sin_addr.s_addr; c->lobby = -1; c->player = -1; c->last = time(NULL);
+    c->tok_msg = 200; c->tok_bytes = 150000; c->tok_mgmt = 30; clock_gettime(CLOCK_MONOTONIC, &c->tok_t);
 }
 
 static void on_signal(int s) { (void)s; stop = 1; }
@@ -354,7 +435,7 @@ int main(int argc, char **argv)
     a.sin_family = AF_INET; a.sin_addr.s_addr = htonl(INADDR_ANY); a.sin_port = htons((uint16_t)port);
     if (bind(ls, (struct sockaddr *)&a, sizeof a) < 0 || listen(ls, 16) < 0) { perror("pilobby: bind/listen"); return 1; }
     fcntl(ls, F_SETFL, fcntl(ls, F_GETFL, 0) | O_NONBLOCK);
-    fprintf(stderr, "pilobby: listening on port %d\n", port);
+    fprintf(stderr, "pilobby: listening on port %d (protocol versions 1 and 2)\n", port);
 
     struct pollfd pf[MAX_CLIENTS + 1];
     int who[MAX_CLIENTS + 1];
@@ -378,7 +459,7 @@ int main(int argc, char **argv)
             Client *c = &cl[i];
             if (c->fd < 0) continue;
             if (c->out_n) on_writable(c);
-            if (now - c->last > IDLE_SECS) c->dead = true;
+            if (now - c->last > (c->proto == 1 ? IDLE_SECS_V1 : IDLE_SECS) || (!c->hello && now - c->last > HELLO_SECS)) c->dead = true;
             if (c->dead) drop(c);
         }
     }

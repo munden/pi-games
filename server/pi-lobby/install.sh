@@ -46,5 +46,6 @@ systemctl restart pilobby
 if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then ufw allow "$PORT/tcp" >/dev/null && echo "== opened port $PORT in ufw"; fi
 sleep 1
 if systemctl is-active --quiet pilobby; then echo "== pilobby is running on TCP port $PORT"
+    journalctl -u pilobby -n 5 --no-pager 2>/dev/null | grep "listening" | tail -n 1 || true
 else echo "== pilobby did not start: journalctl -u pilobby -n 20"; exit 1; fi
 echo "If the droplet has a DigitalOcean cloud firewall, also allow inbound TCP $PORT there (Networking > Firewalls)."
